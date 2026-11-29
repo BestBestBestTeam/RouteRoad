@@ -1,8 +1,8 @@
 package com.routeroad.execution.api.dto;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
-import com.routeroad.shared.api.Actor;
-import com.routeroad.shared.api.Change;
+import com.routeroad.shared.api.dto.Actor;
+import com.routeroad.shared.api.dto.Change;
 import org.jspecify.annotations.Nullable;
 import java.time.Instant;
 import java.util.List;

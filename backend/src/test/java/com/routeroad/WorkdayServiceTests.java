@@ -1,8 +1,8 @@
 package com.routeroad;
 
-import com.routeroad.simulation.application.ScenarioNotInitializedException;
-import com.routeroad.workday.application.WorkdayReader;
-import com.routeroad.workday.application.WorkdayService;
+import com.routeroad.simulation.application.exception.ScenarioNotInitializedException;
+import com.routeroad.workday.application.reader.WorkdayReader;
+import com.routeroad.workday.application.service.WorkdayService;
 import org.junit.jupiter.api.Test;
 import java.time.Clock;
 import java.time.Instant;
@@ -16,14 +16,14 @@ import static org.mockito.Mockito.*;
 
 class WorkdayServiceTests {
     private final WorkdayReader reader = mock(WorkdayReader.class);
-    private final com.routeroad.simulation.application.ScenarioReader scenarioReader = mock(com.routeroad.simulation.application.ScenarioReader.class);
+    private final com.routeroad.simulation.application.reader.ScenarioReader scenarioReader = mock(com.routeroad.simulation.application.reader.ScenarioReader.class);
     private final Instant realNow = Instant.parse("2026-11-15T10:00:01.250Z");
     private final Instant modelAnchor = Instant.parse("2026-11-15T23:59:59Z");
     private final LocalDate date = LocalDate.of(2026, 11, 15);
-    private final WorkdayService service = new WorkdayService(reader, new com.routeroad.simulation.application.ScenarioClockQuery(scenarioReader, Clock.fixed(realNow, ZoneOffset.UTC)));
+    private final WorkdayService service = new WorkdayService(reader, new com.routeroad.simulation.application.service.ScenarioClockQuery(scenarioReader, Clock.fixed(realNow, ZoneOffset.UTC)));
 
     private void scenario(Instant realAnchor, double speed) {
-        when(scenarioReader.findCurrent()).thenReturn(Optional.of(new com.routeroad.simulation.application.ScenarioReader.Scenario(UUID.randomUUID(), date,
+        when(scenarioReader.findCurrent()).thenReturn(Optional.of(new com.routeroad.simulation.application.reader.ScenarioReader.Scenario(UUID.randomUUID(), date,
                 modelAnchor, realAnchor, speed, 9_007_199_254_740_993L, java.util.Map.of())));
         when(reader.count(any())).thenReturn(new WorkdayReader.Counts(0, 0, 0, 0, 0, false));
         when(reader.findOffices()).thenReturn(List.of());

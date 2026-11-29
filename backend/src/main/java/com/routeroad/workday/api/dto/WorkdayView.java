@@ -2,7 +2,7 @@ package com.routeroad.workday.api.dto;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.routeroad.offices.api.OfficeView;
-import com.routeroad.shared.api.Clock;
+import com.routeroad.shared.api.dto.Clock;
 import java.time.LocalDate;
 import java.util.List;
 

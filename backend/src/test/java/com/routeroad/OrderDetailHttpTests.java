@@ -5,7 +5,7 @@ import com.routeroad.shared.domain.AppUserRole;
 import com.routeroad.shared.infrastructure.entity.AppUserEntity;
 import com.routeroad.shared.infrastructure.repository.AppUserRepository;
 import com.routeroad.simulation.infrastructure.repository.ScenarioStateRepository;
-import com.routeroad.workday.application.WorkdayReader;
+import com.routeroad.workday.application.reader.WorkdayReader;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -33,22 +33,22 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @ActiveProfiles("context-smoke")
 class OrderDetailHttpTests {
     @org.springframework.test.context.bean.override.mockito.MockitoBean
-    com.routeroad.execution.application.HistoryReader historyReader;
+    com.routeroad.execution.application.reader.HistoryReader historyReader;
 
     @org.springframework.test.context.bean.override.mockito.MockitoBean
-    com.routeroad.execution.application.AlertReader alertReader;
+    com.routeroad.execution.application.reader.AlertReader alertReader;
 
     @org.springframework.test.context.bean.override.mockito.MockitoBean
-    com.routeroad.workday.application.WorkdayMapReader mapReader;
+    com.routeroad.workday.application.reader.WorkdayMapReader mapReader;
 
     @org.springframework.test.context.bean.override.mockito.MockitoBean
-    com.routeroad.couriers.application.CourierScheduleReader scheduleReader;
+    com.routeroad.couriers.application.reader.CourierScheduleReader scheduleReader;
 
     @org.springframework.test.context.bean.override.mockito.MockitoBean
-    com.routeroad.execution.application.OrderAlerts orderAlerts;
+    com.routeroad.execution.application.reader.OrderAlerts orderAlerts;
 
     @org.springframework.test.context.bean.override.mockito.MockitoBean
-    com.routeroad.orders.application.OrderReader orderReader;
+    com.routeroad.orders.application.reader.OrderReader orderReader;
 
     private static final UUID SCENARIO = UUID.randomUUID();
     private static final LocalDate DATE = LocalDate.of(2026, 11, 15);
@@ -58,7 +58,7 @@ class OrderDetailHttpTests {
     @MockitoBean CourierRepository couriers;
     @MockitoBean ScenarioStateRepository scenarios;
     @MockitoBean WorkdayReader reader;
-    @MockitoBean com.routeroad.simulation.application.ScenarioReader scenarioReader;
+    @MockitoBean com.routeroad.simulation.application.reader.ScenarioReader scenarioReader;
     @MockitoBean java.time.Clock realClock;
     @Autowired MockMvc mvc;
     @Autowired JsonMapper json;
@@ -72,16 +72,16 @@ class OrderDetailHttpTests {
         when(users.findByLogin("representative")).thenReturn(Optional.of(new AppUserEntity(UUID.randomUUID(),
                 "representative", hash, "Representative", AppUserRole.REPRESENTATIVE, UUID.randomUUID())));
         when(realClock.instant()).thenReturn(Instant.parse("2026-11-15T07:00:10Z"));
-        when(scenarioReader.findCurrent()).thenReturn(Optional.of(new com.routeroad.simulation.application.ScenarioReader.Scenario(SCENARIO, DATE,
+        when(scenarioReader.findCurrent()).thenReturn(Optional.of(new com.routeroad.simulation.application.reader.ScenarioReader.Scenario(SCENARIO, DATE,
                 Instant.parse("2026-11-15T07:00:00Z"), Instant.parse("2026-11-15T07:00:00Z"), 0.5, 9_007_199_254_740_993L, java.util.Map.of())));
         when(reader.count(any())).thenReturn(new WorkdayReader.Counts(10, 7, 2, 5, 3, true));
         when(reader.findOffices()).thenReturn(List.of(new WorkdayReader.Office(UUID.randomUUID(), "Office", "Address", 55, 82)));
         when(orderReader.find(any(), anyInt(), anyLong(), anyBoolean(), any()))
-                .thenReturn(new com.routeroad.orders.application.OrderReader.Result(List.of(), 0));
+                .thenReturn(new com.routeroad.orders.application.reader.OrderReader.Result(List.of(), 0));
     }
 
     private com.routeroad.orders.api.dto.OrderView view(UUID courier, List<String> actions) {
-        var actor=new com.routeroad.shared.api.Actor(null,"Система",com.routeroad.shared.api.Actor.Role.SYSTEM);
+        var actor=new com.routeroad.shared.api.dto.Actor(null,"Система",com.routeroad.shared.api.dto.Actor.Role.SYSTEM);
         var assignment=new com.routeroad.orders.api.dto.AssignmentView(ORDER,courier,UUID.randomUUID(),9007199254740993L,
                 9007199254740993L,com.routeroad.planning.domain.AssignmentReasonCode.NEAREST,"Reason",
                 com.routeroad.planning.domain.AssignmentDecidedBy.SYSTEM,Instant.EPOCH,"Courier",actor);
@@ -96,7 +96,7 @@ class OrderDetailHttpTests {
         when(orderReader.currentDate(ORDER)).thenReturn(Optional.of(DATE));
         when(orderReader.findOne(eq(ORDER), eq(DATE), anyBoolean(), any())).thenAnswer(call -> Optional.of(view(courier,
                 Boolean.TRUE.equals(call.getArgument(2)) ? List.of("REASSIGN") : List.of())));
-        when(orderReader.actionContext(ORDER,courier,DATE)).thenReturn(new com.routeroad.orders.application.OrderReader.ActionContext(false, false, false));
+        when(orderReader.actionContext(ORDER,courier,DATE)).thenReturn(new com.routeroad.orders.application.reader.OrderReader.ActionContext(false, false, false));
         when(orderAlerts.find(any(), any(), any(), anyBoolean(), any())).thenReturn(List.of());
     }
 
@@ -139,7 +139,7 @@ class OrderDetailHttpTests {
 
     @Test void refusedOrderCanBeReadButNoCommandsAreOffered() throws Exception {
         UUID courier=ownCourier();setupOrder(courier);
-        when(orderReader.actionContext(ORDER,courier,DATE)).thenReturn(new com.routeroad.orders.application.OrderReader.ActionContext(true, false, false));
+        when(orderReader.actionContext(ORDER,courier,DATE)).thenReturn(new com.routeroad.orders.application.reader.OrderReader.ActionContext(true, false, false));
         mvc.perform(get("/api/orders/"+ORDER).session(login("representative"))).andExpect(status().isOk())
                 .andExpect(jsonPath("$.order.assignment.courier_id").value(courier.toString()))
                 .andExpect(jsonPath("$.order.available_actions").isEmpty());

@@ -1,10 +1,11 @@
 package com.routeroad;
 
 import com.routeroad.execution.api.dto.HistoryEntry;
-import com.routeroad.execution.application.*;
+import com.routeroad.execution.application.mapper.HistoryPresentation;
+import com.routeroad.execution.application.service.HistoryQueryService;
 import com.routeroad.execution.domain.BusinessEventType;
 import com.routeroad.execution.infrastructure.sql.HistoryReadSql;
-import com.routeroad.shared.api.Page;
+import com.routeroad.shared.api.dto.Page;
 import com.routeroad.simulation.infrastructure.repository.ScenarioStateRepository;
 import jakarta.persistence.EntityManagerFactory;
 import org.hibernate.SessionFactory;
@@ -112,8 +113,8 @@ class HistoryPostgresTests {
         assertThat(view.title()).isEqualTo("Офлайн-действие отклонено");
         assertThat(view.reason()).isEqualTo(stored.getReason());
         assertThat(view.createdAt()).isEqualTo(stored.getCreatedAt());
-        assertThat(view.actor()).isEqualTo(new com.routeroad.shared.api.Actor(id(0x600,2),
-                "Имя на момент конфликта",com.routeroad.shared.api.Actor.Role.REPRESENTATIVE));
+        assertThat(view.actor()).isEqualTo(new com.routeroad.shared.api.dto.Actor(id(0x600,2),
+                "Имя на момент конфликта",com.routeroad.shared.api.dto.Actor.Role.REPRESENTATIVE));
         assertThat(view.orderId()).isNull();assertThat(view.alertId()).isNull();
         assertThat(view.changes()).hasSize(1);
         assertThat(view.changes().getFirst().field()).isEqualTo("attempted_status");

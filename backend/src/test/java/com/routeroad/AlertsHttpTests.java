@@ -5,7 +5,7 @@ import com.routeroad.shared.domain.AppUserRole;
 import com.routeroad.shared.infrastructure.entity.AppUserEntity;
 import com.routeroad.shared.infrastructure.repository.AppUserRepository;
 import com.routeroad.simulation.infrastructure.repository.ScenarioStateRepository;
-import com.routeroad.workday.application.WorkdayReader;
+import com.routeroad.workday.application.reader.WorkdayReader;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -33,22 +33,22 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @ActiveProfiles("context-smoke")
 class AlertsHttpTests {
     @org.springframework.test.context.bean.override.mockito.MockitoBean
-    com.routeroad.execution.application.HistoryReader historyReader;
+    com.routeroad.execution.application.reader.HistoryReader historyReader;
 
     @org.springframework.test.context.bean.override.mockito.MockitoBean
-    com.routeroad.execution.application.AlertReader alertReader;
+    com.routeroad.execution.application.reader.AlertReader alertReader;
 
     @org.springframework.test.context.bean.override.mockito.MockitoBean
-    com.routeroad.workday.application.WorkdayMapReader mapReader;
+    com.routeroad.workday.application.reader.WorkdayMapReader mapReader;
 
     @org.springframework.test.context.bean.override.mockito.MockitoBean
-    com.routeroad.couriers.application.CourierScheduleReader scheduleReader;
+    com.routeroad.couriers.application.reader.CourierScheduleReader scheduleReader;
 
     @org.springframework.test.context.bean.override.mockito.MockitoBean
-    com.routeroad.execution.application.OrderAlerts orderAlerts;
+    com.routeroad.execution.application.reader.OrderAlerts orderAlerts;
 
     @org.springframework.test.context.bean.override.mockito.MockitoBean
-    com.routeroad.orders.application.OrderReader orderReader;
+    com.routeroad.orders.application.reader.OrderReader orderReader;
 
     private static final UUID SCENARIO = UUID.randomUUID();
     private static final LocalDate DATE = LocalDate.of(2026, 11, 15);
@@ -58,7 +58,7 @@ class AlertsHttpTests {
     @MockitoBean CourierRepository couriers;
     @MockitoBean ScenarioStateRepository scenarios;
     @MockitoBean WorkdayReader reader;
-    @MockitoBean com.routeroad.simulation.application.ScenarioReader scenarioReader;
+    @MockitoBean com.routeroad.simulation.application.reader.ScenarioReader scenarioReader;
     @MockitoBean java.time.Clock realClock;
     @Autowired MockMvc mvc;
     @Autowired JsonMapper json;
@@ -71,7 +71,7 @@ class AlertsHttpTests {
         when(users.findByLogin("representative")).thenReturn(Optional.of(new AppUserEntity(UUID.randomUUID(),
                 "representative", hash, "Representative", AppUserRole.REPRESENTATIVE, UUID.randomUUID())));
         when(realClock.instant()).thenReturn(Instant.parse("2026-11-15T07:00:10Z"));
-        when(scenarioReader.findCurrent()).thenReturn(Optional.of(new com.routeroad.simulation.application.ScenarioReader.Scenario(SCENARIO, DATE,
+        when(scenarioReader.findCurrent()).thenReturn(Optional.of(new com.routeroad.simulation.application.reader.ScenarioReader.Scenario(SCENARIO, DATE,
                 Instant.parse("2026-11-15T07:00:00Z"), Instant.parse("2026-11-15T07:00:00Z"), 0.5, 9_007_199_254_740_993L, java.util.Map.of())));
         when(reader.count(any())).thenReturn(new WorkdayReader.Counts(10, 7, 2, 5, 3, true));
         when(reader.findOffices()).thenReturn(List.of(new WorkdayReader.Office(UUID.randomUUID(), "Office", "Address", 55, 82)));
@@ -91,8 +91,8 @@ class AlertsHttpTests {
     private static final UUID ORDER2=UUID.randomUUID();
     @BeforeEach void alertsSetup() {
         var now=Instant.parse("2026-11-15T07:00:00Z");
-        var resolution=new com.routeroad.shared.api.Resolution(now,
-                new com.routeroad.shared.api.Actor(null,"Система",com.routeroad.shared.api.Actor.Role.SYSTEM),"");
+        var resolution=new com.routeroad.shared.api.dto.Resolution(now,
+                new com.routeroad.shared.api.dto.Actor(null,"Система",com.routeroad.shared.api.dto.Actor.Role.SYSTEM),"");
         var alert=new com.routeroad.execution.api.dto.AlertView(ALERT,UUID.randomUUID(),DATE,null,
                 "refusal","courier_day","critical","open","COURIER_REFUSED","Причина",now,now.plusSeconds(600),
                 null,null,null,List.of(ORDER1,ORDER2),List.of(
@@ -101,7 +101,7 @@ class AlertsHttpTests {
                 "Отказ от заявок на день",List.of("Затронуто заявок: 2","Ожидают решения: 1"),null,
                 List.of("REASSIGN","AUTO_REASSIGN"));
         when(alertReader.find(any(), anyInt(), anyLong(), anyBoolean(), any()))
-                .thenReturn(new com.routeroad.execution.application.AlertReader.Result(List.of(alert),1));
+                .thenReturn(new com.routeroad.execution.application.reader.AlertReader.Result(List.of(alert),1));
     }
 
     @Test void dispatcherReceivesPageOfFullGroupsWithoutCsrf() throws Exception {
@@ -119,14 +119,14 @@ class AlertsHttpTests {
         assertThat(root.size()).isEqualTo(5);assertThat(root.get("items").get(0).size()).isEqualTo(21);
         assertThat(root.get("items").get(0).get("orders").get(1).size()).isEqualTo(3);
         assertThat(root.get("items").get(0).get("resolution").isNull()).isTrue();
-        verify(alertReader).find(new com.routeroad.execution.application.AlertReader.Filter(DATE,null,null,null), 10, 0, true, java.time.Instant.parse("2026-11-15T07:00:05Z"));
+        verify(alertReader).find(new com.routeroad.execution.application.reader.AlertReader.Filter(DATE,null,null,null), 10, 0, true, java.time.Instant.parse("2026-11-15T07:00:05Z"));
     }
 
     @Test void acceptedFiltersReachTheReaderAsSqlParameters() throws Exception {
         mvc.perform(get("/api/alerts").param("date","2026-11-16").param("search"," NAME_%! ")
                 .param("status","resolved").param("severity","warning").param("page","3").param("page_size","2")
                 .session(login("dispatcher"))).andExpect(status().isOk());
-        verify(alertReader).find(new com.routeroad.execution.application.AlertReader.Filter(DATE.plusDays(1),"%name!_!%!!%",
+        verify(alertReader).find(new com.routeroad.execution.application.reader.AlertReader.Filter(DATE.plusDays(1),"%name!_!%!!%",
                 com.routeroad.execution.domain.AlertStatus.RESOLVED,com.routeroad.execution.domain.AlertSeverity.WARNING), 2, 4, false, java.time.Instant.parse("2026-11-15T07:00:05Z"));
     }
 
@@ -157,7 +157,7 @@ class AlertsHttpTests {
 
     @Test void emptyPageKeepsFilteredTotalAndRequestedPage() throws Exception {
         when(alertReader.find(any(), anyInt(), anyLong(), anyBoolean(), any()))
-                .thenReturn(new com.routeroad.execution.application.AlertReader.Result(List.of(),12));
+                .thenReturn(new com.routeroad.execution.application.reader.AlertReader.Result(List.of(),12));
         mvc.perform(get("/api/alerts").param("page","3").session(login("dispatcher"))).andExpect(status().isOk())
                 .andExpect(jsonPath("$.items").isEmpty()).andExpect(jsonPath("$.total").value(12)).andExpect(jsonPath("$.page").value(3));
     }

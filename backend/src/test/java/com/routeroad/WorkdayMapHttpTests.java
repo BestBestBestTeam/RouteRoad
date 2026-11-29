@@ -5,7 +5,7 @@ import com.routeroad.shared.domain.AppUserRole;
 import com.routeroad.shared.infrastructure.entity.AppUserEntity;
 import com.routeroad.shared.infrastructure.repository.AppUserRepository;
 import com.routeroad.simulation.infrastructure.repository.ScenarioStateRepository;
-import com.routeroad.workday.application.WorkdayReader;
+import com.routeroad.workday.application.reader.WorkdayReader;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -33,22 +33,22 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @ActiveProfiles("context-smoke")
 class WorkdayMapHttpTests {
     @org.springframework.test.context.bean.override.mockito.MockitoBean
-    com.routeroad.execution.application.HistoryReader historyReader;
+    com.routeroad.execution.application.reader.HistoryReader historyReader;
 
     @org.springframework.test.context.bean.override.mockito.MockitoBean
-    com.routeroad.execution.application.AlertReader alertReader;
+    com.routeroad.execution.application.reader.AlertReader alertReader;
 
     @org.springframework.test.context.bean.override.mockito.MockitoBean
-    com.routeroad.workday.application.WorkdayMapReader mapReader;
+    com.routeroad.workday.application.reader.WorkdayMapReader mapReader;
 
     @org.springframework.test.context.bean.override.mockito.MockitoBean
-    com.routeroad.couriers.application.CourierScheduleReader scheduleReader;
+    com.routeroad.couriers.application.reader.CourierScheduleReader scheduleReader;
 
     @org.springframework.test.context.bean.override.mockito.MockitoBean
-    com.routeroad.execution.application.OrderAlerts orderAlerts;
+    com.routeroad.execution.application.reader.OrderAlerts orderAlerts;
 
     @org.springframework.test.context.bean.override.mockito.MockitoBean
-    com.routeroad.orders.application.OrderReader orderReader;
+    com.routeroad.orders.application.reader.OrderReader orderReader;
 
     private static final UUID SCENARIO = UUID.randomUUID();
     private static final LocalDate DATE = LocalDate.of(2026, 11, 15);
@@ -58,7 +58,7 @@ class WorkdayMapHttpTests {
     @MockitoBean CourierRepository couriers;
     @MockitoBean ScenarioStateRepository scenarios;
     @MockitoBean WorkdayReader reader;
-    @MockitoBean com.routeroad.simulation.application.ScenarioReader scenarioReader;
+    @MockitoBean com.routeroad.simulation.application.reader.ScenarioReader scenarioReader;
     @MockitoBean java.time.Clock realClock;
     @Autowired MockMvc mvc;
     @Autowired JsonMapper json;
@@ -71,7 +71,7 @@ class WorkdayMapHttpTests {
         when(users.findByLogin("representative")).thenReturn(Optional.of(new AppUserEntity(UUID.randomUUID(),
                 "representative", hash, "Representative", AppUserRole.REPRESENTATIVE, UUID.randomUUID())));
         when(realClock.instant()).thenReturn(Instant.parse("2026-11-15T07:00:10Z"));
-        when(scenarioReader.findCurrent()).thenReturn(Optional.of(new com.routeroad.simulation.application.ScenarioReader.Scenario(SCENARIO, DATE,
+        when(scenarioReader.findCurrent()).thenReturn(Optional.of(new com.routeroad.simulation.application.reader.ScenarioReader.Scenario(SCENARIO, DATE,
                 Instant.parse("2026-11-15T07:00:00Z"), Instant.parse("2026-11-15T07:00:00Z"), 0.5, 9_007_199_254_740_993L, java.util.Map.of())));
         when(reader.count(any())).thenReturn(new WorkdayReader.Counts(10, 7, 2, 5, 3, true));
         when(reader.findOffices()).thenReturn(List.of(new WorkdayReader.Office(UUID.randomUUID(), "Office", "Address", 55, 82)));
@@ -96,7 +96,7 @@ class WorkdayMapHttpTests {
                 null,OFFICE,NOW,NOW,0,0);
         var stop2 = new com.routeroad.planning.api.RouteStop(ROUTE,2,com.routeroad.planning.domain.RouteStopType.ORDER,
                 ORDER,null,NOW.plusSeconds(600),NOW.plusSeconds(1200),500,0);
-        when(mapReader.read(any())).thenReturn(new com.routeroad.workday.application.WorkdayMapReader.Result(
+        when(mapReader.read(any())).thenReturn(new com.routeroad.workday.application.reader.WorkdayMapReader.Result(
                 List.of(new com.routeroad.workday.api.dto.MapView.MapOrder(ORDER,"A-1","Address","Client",55.1,82.2,
                         com.routeroad.orders.domain.ServiceOrderStatus.ASSIGNED)),
                 List.of(new com.routeroad.workday.api.dto.MapView.MapCourier(COURIER,"Courier",null)),
@@ -161,7 +161,7 @@ class WorkdayMapHttpTests {
     }
 
     @Test void initializedEmptyScenarioReturnsFiveEmptyArraysAndClock() throws Exception {
-        when(mapReader.read(any())).thenReturn(new com.routeroad.workday.application.WorkdayMapReader.Result(
+        when(mapReader.read(any())).thenReturn(new com.routeroad.workday.application.reader.WorkdayMapReader.Result(
                 List.of(),List.of(),List.of(),List.of(),List.of()));
         mvc.perform(get("/api/workday/map").session(login("dispatcher"))).andExpect(status().isOk())
                 .andExpect(jsonPath("$.orders").isEmpty()).andExpect(jsonPath("$.couriers").isEmpty())

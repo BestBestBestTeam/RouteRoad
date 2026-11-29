@@ -1,15 +1,15 @@
 package com.routeroad;
 
-import com.routeroad.couriers.application.CourierQueryService;
+import com.routeroad.couriers.application.service.CourierQueryService;
 import com.routeroad.execution.api.dto.AlertView;
-import com.routeroad.execution.application.AlertQueryService;
+import com.routeroad.execution.application.service.AlertQueryService;
 import com.routeroad.execution.domain.AlertSeverity;
 import com.routeroad.execution.domain.AlertStatus;
-import com.routeroad.orders.application.OrderQueryService;
-import com.routeroad.shared.api.Page;
+import com.routeroad.orders.application.service.OrderQueryService;
+import com.routeroad.shared.api.dto.Page;
 import com.routeroad.simulation.infrastructure.repository.ScenarioStateRepository;
-import com.routeroad.workday.application.WorkdayMapService;
-import com.routeroad.workday.application.WorkdayService;
+import com.routeroad.workday.application.service.WorkdayMapService;
+import com.routeroad.workday.application.service.WorkdayService;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.EntityManagerFactory;
 import org.hibernate.SessionFactory;

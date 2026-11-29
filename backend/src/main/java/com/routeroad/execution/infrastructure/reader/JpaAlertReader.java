@@ -2,7 +2,7 @@ package com.routeroad.execution.infrastructure.reader;
 
 import java.time.Instant;
 import com.routeroad.execution.api.dto.AlertView;
-import com.routeroad.execution.application.AlertReader;
+import com.routeroad.execution.application.reader.AlertReader;
 import com.routeroad.execution.infrastructure.mapper.AlertViewAssembler;
 import com.routeroad.execution.infrastructure.repository.AlertRepository;
 import org.springframework.stereotype.Component;

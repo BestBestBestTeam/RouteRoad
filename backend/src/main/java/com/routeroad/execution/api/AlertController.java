@@ -2,12 +2,12 @@ package com.routeroad.execution.api;
 
 import com.routeroad.auth.api.dto.ApiError;
 import com.routeroad.execution.api.dto.AlertView;
-import com.routeroad.execution.application.AlertQueryService;
+import com.routeroad.execution.application.service.AlertQueryService;
 import com.routeroad.execution.domain.AlertSeverity;
 import com.routeroad.execution.domain.AlertStatus;
-import com.routeroad.shared.api.Page;
-import com.routeroad.shared.api.QueryParameters;
-import com.routeroad.simulation.application.ScenarioNotInitializedException;
+import com.routeroad.shared.api.dto.Page;
+import com.routeroad.shared.api.mapper.QueryParameters;
+import com.routeroad.simulation.application.exception.ScenarioNotInitializedException;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import java.time.format.DateTimeParseException;

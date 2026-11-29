@@ -1,12 +1,12 @@
 package com.routeroad.execution.infrastructure.reader;
 
 import com.routeroad.execution.api.dto.HistoryEntry;
-import com.routeroad.execution.application.HistoryPresentation;
-import com.routeroad.execution.application.HistoryReader;
+import com.routeroad.execution.application.mapper.HistoryPresentation;
+import com.routeroad.execution.application.reader.HistoryReader;
 import com.routeroad.execution.domain.BusinessEventType;
 import com.routeroad.execution.infrastructure.mapper.HistoryChanges;
 import com.routeroad.execution.infrastructure.sql.HistoryReadSql;
-import com.routeroad.shared.api.Actor;
+import com.routeroad.shared.api.dto.Actor;
 import java.sql.Types;
 import java.util.Locale;
 import java.util.UUID;

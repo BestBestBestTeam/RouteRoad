@@ -1,6 +1,6 @@
 package com.routeroad;
 
-import com.routeroad.auth.application.AccountService;
+import com.routeroad.auth.application.service.AccountService;
 import com.routeroad.shared.infrastructure.repository.AppUserRepository;
 import com.routeroad.simulation.infrastructure.repository.ScenarioStateRepository;
 import org.junit.jupiter.api.BeforeAll;

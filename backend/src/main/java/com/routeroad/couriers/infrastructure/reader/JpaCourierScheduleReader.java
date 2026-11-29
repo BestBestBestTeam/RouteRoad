@@ -1,7 +1,7 @@
 package com.routeroad.couriers.infrastructure.reader;
 
-import com.routeroad.couriers.application.CourierScheduleReader;
-import com.routeroad.couriers.application.InvalidScheduleException;
+import com.routeroad.couriers.application.reader.CourierScheduleReader;
+import com.routeroad.couriers.application.exception.InvalidScheduleException;
 import com.routeroad.couriers.infrastructure.repository.CourierRepository;
 import com.routeroad.execution.domain.AlertStatus;
 import com.routeroad.execution.domain.BusinessEventType;
@@ -13,7 +13,7 @@ import com.routeroad.orders.api.dto.OrderView;
 import com.routeroad.planning.infrastructure.repository.RouteRepository;
 import com.routeroad.planning.infrastructure.mapper.RouteViewAssembler;
 import com.routeroad.planning.infrastructure.repository.RouteStopRepository;
-import com.routeroad.shared.api.Position;
+import com.routeroad.shared.api.dto.Position;
 import org.springframework.stereotype.Component;
 import java.time.LocalDate;
 import java.util.*;

@@ -36,25 +36,25 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @AutoConfigureMockMvc
 class AuthenticationHttpTests {
     @org.springframework.test.context.bean.override.mockito.MockitoBean
-    com.routeroad.execution.application.HistoryReader historyReader;
+    com.routeroad.execution.application.reader.HistoryReader historyReader;
 
     @org.springframework.test.context.bean.override.mockito.MockitoBean
-    com.routeroad.execution.application.AlertReader alertReader;
+    com.routeroad.execution.application.reader.AlertReader alertReader;
 
     @org.springframework.test.context.bean.override.mockito.MockitoBean
-    com.routeroad.workday.application.WorkdayMapReader mapReader;
+    com.routeroad.workday.application.reader.WorkdayMapReader mapReader;
 
     @org.springframework.test.context.bean.override.mockito.MockitoBean
-    com.routeroad.couriers.application.CourierScheduleReader scheduleReader;
+    com.routeroad.couriers.application.reader.CourierScheduleReader scheduleReader;
 
     @org.springframework.test.context.bean.override.mockito.MockitoBean
-    com.routeroad.execution.application.OrderAlerts orderAlerts;
+    com.routeroad.execution.application.reader.OrderAlerts orderAlerts;
 
     @org.springframework.test.context.bean.override.mockito.MockitoBean
-    com.routeroad.orders.application.OrderReader orderReader;
+    com.routeroad.orders.application.reader.OrderReader orderReader;
 
     @org.springframework.test.context.bean.override.mockito.MockitoBean
-    com.routeroad.workday.application.WorkdayReader workdayReader;
+    com.routeroad.workday.application.reader.WorkdayReader workdayReader;
 
     private static final UUID DISPATCHER = UUID.randomUUID();
     private static final UUID COURIER = UUID.randomUUID();

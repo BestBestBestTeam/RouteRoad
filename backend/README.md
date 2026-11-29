@@ -275,8 +275,13 @@ com.routeroad
 ├── simulation
 └── shared
     ├── api
+    │   ├── controller
+    │   ├── dto
+    │   └── mapper
+    ├── application
     ├── config
-    └── error
+    ├── domain
+    └── infrastructure
 ```
 
 Функциональные пакеты создаются по мере реализации, без пустых классов и заглушек.
@@ -298,6 +303,9 @@ orders/
 ├── api/
 │   └── dto/
 ├── application/
+│   ├── exception/
+│   ├── reader/
+│   └── service/
 ├── domain/
 └── infrastructure/
     ├── entity/
@@ -310,9 +318,11 @@ orders/
 | Слой | Назначение |
 |---|---|
 | `api` | REST-контроллеры; в пакетах с несколькими DTO модели HTTP находятся в `api.dto` |
-| `application` | Сценарии использования и управление транзакциями |
+| `application` | Сценарии использования и границы транзакций в `service`, контракты чтения в `reader`, прикладные исключения в `exception` |
 | `domain` | Бизнес-модели и правила |
 | `infrastructure` | JPA, репозитории, внешние интеграции |
+
+Прочие прикладные контракты находятся в `application.interfaces`, преобразователи — в `application.mapper`. В `shared.api` контроллер, преобразователь параметров запроса и общие DTO разделены между `controller`, `mapper` и `dto`.
 
 В каждом модуле `infrastructure` делится по назначению классов: `entity` для сущностей и ключей, `repository` для доступа к данным, `reader` для реализаций Reader, `sql` для SQL, `projection` для проекций запросов и `mapper` для преобразователей. Подпакет создаётся только при наличии классов. В `auth.infrastructure` дополнительно выделены `security` для Spring Security и `bootstrap` для инициализации диспетчера.
 
@@ -398,7 +408,7 @@ Login требует `Origin` с точным origin сервера (схема,
 
 `GET /api/workday?date=YYYY-MM-DD` доступен только диспетчеру: без сессии — 401, представитель — 403. GET не требует CSRF. При отсутствии `date` используется `scenario_state.service_date`, включая случай перехода вычисленных часов через полночь: автоматическая смена рабочего дня в MVP не реализуется. Пустой или некорректный `date` возвращает 400.
 
-Модуль `workday` содержит `api` (контроллер, `WorkdayView`, `WorkdayCounts`), `application` (`WorkdayService`, контракт `WorkdayReader`) и `infrastructure` (JPA-адаптер существующих репозиториев). Общий DTO `Clock` находится в `shared.api`, `OfficeView` — в `offices.api`. JPA-сущности в HTTP не возвращаются; зависимости и схема БД не изменены.
+Модуль `workday` содержит `api` (контроллер, `WorkdayView`, `WorkdayCounts`), `application` (`WorkdayService`, контракт `WorkdayReader`) и `infrastructure` (JPA-адаптер существующих репозиториев). Общий DTO `Clock` находится в `shared.api.dto`, `OfficeView` — в `offices.api`. JPA-сущности в HTTP не возвращаются; зависимости и схема БД не изменены.
 
 Ответ `WorkdayView` содержит ровно `{date, counts, has_routes, algorithm, offices, clock}`. Поле `algorithm`
 читается из `scenario_state.config.algorithm` через `JpaScenarioReader` → `ScenarioClockQuery` из того же снимка сценария,
@@ -429,9 +439,9 @@ Login требует `Origin` с точным origin сервера (схема,
 
 ## Список заявок
 
-`GET /api/orders` доступен только dispatcher (без сессии 401, представитель 403), CSRF для GET не требуется. Параметры: необязательные date/search/status/courier_id/assigned, page от 1, page_size 1–100 (по умолчанию 10). Дата по умолчанию и Clock вычисляются общим `simulation.application.ScenarioClockQuery`, который используется также сводкой. Отсутствующий сценарий даёт прежний 409 SCENARIO_NOT_INITIALIZED.
+`GET /api/orders` доступен только dispatcher (без сессии 401, представитель 403), CSRF для GET не требуется. Параметры: необязательные date/search/status/courier_id/assigned, page от 1, page_size 1–100 (по умолчанию 10). Дата по умолчанию и Clock вычисляются общим `simulation.application.service.ScenarioClockQuery`, который используется также сводкой. Отсутствующий сценарий даёт прежний 409 SCENARIO_NOT_INITIALIZED.
 
-В `orders` реализованы OrderController → OrderQueryService → OrderReader → JpaOrderReader и DTO OrderView/AssignmentView. Page<T> и Actor находятся в shared.api, Clock переиспользуется. JPA-сущности не сериализуются; version, plan_version, source_order_version и revision передаются строками. Actor берётся из выбранного PLAN_ACTIVATED и app_user, для actor_id=NULL возвращается `{id:null,name:"Система",role:"system"}`. courier_name берётся из courier; reason_text передаётся без пересборки.
+В `orders` реализованы OrderController → OrderQueryService → OrderReader → JpaOrderReader и DTO OrderView/AssignmentView. Page<T> и Actor находятся в `shared.api.dto`, Clock переиспользуется. JPA-сущности не сериализуются; version, plan_version, source_order_version и revision передаются строками. Actor берётся из выбранного PLAN_ACTIVATED и app_user, для actor_id=NULL возвращается `{id:null,name:"Система",role:"system"}`. courier_name берётся из courier; reason_text передаётся без пересборки.
 
 `planning.infrastructure.sql.ConfirmedOrderSnapshotSql` — единое правило переноса и назначения для списка/карточки заявок, счётчиков workday и представителей; `OrderReadSql` использует этот общий фрагмент. Перенесённая заявка остаётся в исходном дне с day_status=RESCHEDULED; её текущие status и service_date не подменяются. Повторные события переноса не создают дубликаты. Новая заявка имеет assignment=null; подтверждённое неназначенное решение возвращается отдельным объектом с причиной и NULL-ссылками.
 
@@ -459,7 +469,7 @@ Resolution строится из resolved_at/by/reason и app_user; NULL resolve
 
 `GET /api/couriers` доступен только dispatcher: без сессии 401, представитель 403; CSRF для GET не требуется. Параметры: date, search, is_available, has_open_alerts, workload=assigned|unassigned, page от 1 и page_size 1–100 (по умолчанию 10). Дата по умолчанию и Clock берутся через ScenarioClockQuery; отсутствие сценария даёт 409 SCENARIO_NOT_INITIALIZED.
 
-Цепочка `CourierController → CourierQueryService → CourierReader → JpaCourierReader → CourierRepository` возвращает Page<CourierView>. DTO содержит id, name, office_id, shift_start, shift_end, position (lat/lon/at либо null), is_available, total_orders, completed_orders, open_alert_count, available_actions. Общие Page/Clock переиспользуются, Position находится в shared.api. revision передаётся строкой. Для диспетчера available_actions пуст: REFUSE_WORKDAY относится к действиям представителя.
+Цепочка `CourierController → CourierQueryService → CourierReader → JpaCourierReader → CourierRepository` возвращает Page<CourierView>. DTO содержит id, name, office_id, shift_start, shift_end, position (lat/lon/at либо null), is_available, total_orders, completed_orders, open_alert_count, available_actions. Общие Page/Clock переиспользуются, Position находится в `shared.api.dto`. revision передаётся строкой. Для диспетчера available_actions пуст: REFUSE_WORKDAY относится к действиям представителя.
 
 total_orders включает все текущие подтверждённые назначения выбранного дня, в том числе COMPLETED/CANCELLED и необычные NEW/UNASSIGNED с сохранённым назначением. completed_orders — их подмножество COMPLETED. workload=assigned означает наличие ASSIGNED/EN_ROUTE/ARRIVED/IN_PROGRESS; unassigned — отсутствие таких встреч. Перенесённые с выбранного дня заявки и неподтверждённые планы не учитываются. Доступность независима от нагрузки и относится к текущему сценарию; отдельной истории доступности по датам нет.
 

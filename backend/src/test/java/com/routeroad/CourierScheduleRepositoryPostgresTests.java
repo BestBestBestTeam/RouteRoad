@@ -1,6 +1,6 @@
 package com.routeroad;
 
-import com.routeroad.orders.application.OrderReader;
+import com.routeroad.orders.application.reader.OrderReader;
 import com.routeroad.orders.api.dto.OrderView;
 import com.routeroad.planning.infrastructure.repository.RouteRepository;
 import com.routeroad.planning.infrastructure.entity.RouteStopId;

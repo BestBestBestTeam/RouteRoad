@@ -94,6 +94,6 @@ class RouteGeometryTests {
 
     @Test void missingStopTargetIsStillADataErrorRatherThanAReplacementCoordinate() {
         assertThatThrownBy(()->assembler.assemble(route(),List.of(stop(1,UUID.randomUUID())),List.of(),Map.of()))
-                .isInstanceOf(com.routeroad.couriers.application.InvalidScheduleException.class);
+                .isInstanceOf(com.routeroad.couriers.application.exception.InvalidScheduleException.class);
     }
 }

@@ -2,7 +2,7 @@ package com.routeroad;
 
 import com.routeroad.execution.infrastructure.mapper.AlertViewAssembler;
 import com.routeroad.execution.infrastructure.projection.OrderAlertRow;
-import com.routeroad.shared.api.Actor;
+import com.routeroad.shared.api.dto.Actor;
 import org.junit.jupiter.api.Test;
 import java.time.Instant;
 import java.time.LocalDate;

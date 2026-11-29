@@ -1,6 +1,6 @@
 package com.routeroad.planning.infrastructure.mapper;
 
-import com.routeroad.couriers.application.InvalidScheduleException;
+import com.routeroad.couriers.application.exception.InvalidScheduleException;
 import com.routeroad.offices.api.OfficeView;
 import com.routeroad.orders.api.dto.OrderView;
 import com.routeroad.orders.domain.ServiceOrderStatus;

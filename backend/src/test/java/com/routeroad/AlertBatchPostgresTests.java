@@ -1,7 +1,7 @@
 package com.routeroad;
 
 import com.routeroad.execution.api.dto.AlertView;
-import com.routeroad.execution.application.OrderAlerts;
+import com.routeroad.execution.application.reader.OrderAlerts;
 import com.routeroad.execution.infrastructure.repository.AlertRepository;
 import com.routeroad.execution.infrastructure.mapper.AlertViewAssembler;
 import com.routeroad.simulation.infrastructure.repository.ScenarioStateRepository;

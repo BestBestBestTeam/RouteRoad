@@ -6,7 +6,7 @@ import com.routeroad.execution.infrastructure.repository.AlertRepository;
 import com.routeroad.offices.infrastructure.repository.OfficeRepository;
 import com.routeroad.orders.infrastructure.repository.ServiceOrderRepository;
 import com.routeroad.planning.infrastructure.repository.RouteRepository;
-import com.routeroad.workday.application.WorkdayReader;
+import com.routeroad.workday.application.reader.WorkdayReader;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Component;
 import java.time.LocalDate;

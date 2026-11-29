@@ -1,6 +1,6 @@
 package com.routeroad.execution.infrastructure.mapper;
 
-import com.routeroad.shared.api.Change;
+import com.routeroad.shared.api.dto.Change;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;

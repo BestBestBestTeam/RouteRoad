@@ -4,7 +4,7 @@ import com.fasterxml.jackson.annotation.JsonFormat;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.routeroad.planning.domain.AssignmentDecidedBy;
 import com.routeroad.planning.domain.AssignmentReasonCode;
-import com.routeroad.shared.api.Actor;
+import com.routeroad.shared.api.dto.Actor;
 import java.time.Instant;
 import java.util.UUID;
 

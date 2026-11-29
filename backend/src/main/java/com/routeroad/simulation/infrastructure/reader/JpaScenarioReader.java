@@ -1,6 +1,6 @@
 package com.routeroad.simulation.infrastructure.reader;
 
-import com.routeroad.simulation.application.ScenarioReader;
+import com.routeroad.simulation.application.reader.ScenarioReader;
 import com.routeroad.simulation.infrastructure.repository.ScenarioStateRepository;
 import org.springframework.stereotype.Component;
 import java.util.Optional;

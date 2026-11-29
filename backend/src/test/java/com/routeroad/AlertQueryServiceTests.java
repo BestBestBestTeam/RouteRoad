@@ -1,8 +1,11 @@
 package com.routeroad;
 
-import com.routeroad.execution.application.*;
+import com.routeroad.execution.application.reader.AlertReader;
+import com.routeroad.execution.application.service.AlertQueryService;
 import com.routeroad.execution.domain.*;
-import com.routeroad.simulation.application.*;
+import com.routeroad.simulation.application.exception.ScenarioNotInitializedException;
+import com.routeroad.simulation.application.reader.ScenarioReader;
+import com.routeroad.simulation.application.service.ScenarioClockQuery;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.transaction.annotation.Isolation;

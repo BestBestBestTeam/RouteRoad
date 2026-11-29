@@ -2,13 +2,13 @@ package com.routeroad.orders.infrastructure.reader;
 
 import com.routeroad.orders.api.dto.AssignmentView;
 import com.routeroad.orders.api.dto.OrderView;
-import com.routeroad.orders.application.OrderReader;
+import com.routeroad.orders.application.reader.OrderReader;
 import com.routeroad.orders.domain.ServiceOrderStatus;
 import com.routeroad.orders.infrastructure.projection.OrderListRow;
 import com.routeroad.orders.infrastructure.repository.ServiceOrderRepository;
 import com.routeroad.planning.domain.AssignmentDecidedBy;
 import com.routeroad.planning.domain.AssignmentReasonCode;
-import com.routeroad.shared.api.Actor;
+import com.routeroad.shared.api.dto.Actor;
 import org.springframework.stereotype.Component;
 import java.util.List;
 import java.util.Locale;

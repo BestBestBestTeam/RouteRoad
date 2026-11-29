@@ -1,7 +1,7 @@
 package com.routeroad.execution.api.dto;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
-import com.routeroad.shared.api.Resolution;
+import com.routeroad.shared.api.dto.Resolution;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;

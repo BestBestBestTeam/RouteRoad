@@ -1,11 +1,11 @@
 package com.routeroad;
 
-import com.routeroad.simulation.application.ScenarioClockQuery;
+import com.routeroad.simulation.application.service.ScenarioClockQuery;
 import com.routeroad.simulation.infrastructure.reader.JpaScenarioReader;
 import com.routeroad.simulation.infrastructure.entity.ScenarioStateEntity;
 import com.routeroad.simulation.infrastructure.repository.ScenarioStateRepository;
-import com.routeroad.workday.application.WorkdayReader;
-import com.routeroad.workday.application.WorkdayService;
+import com.routeroad.workday.application.reader.WorkdayReader;
+import com.routeroad.workday.application.service.WorkdayService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;

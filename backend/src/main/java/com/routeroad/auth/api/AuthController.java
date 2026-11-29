@@ -3,7 +3,7 @@ package com.routeroad.auth.api;
 import com.routeroad.auth.api.dto.AuthRequests;
 import com.routeroad.auth.api.dto.RegisteredUser;
 import com.routeroad.auth.api.dto.UserView;
-import com.routeroad.auth.application.AccountService;
+import com.routeroad.auth.application.service.AccountService;
 import com.routeroad.auth.infrastructure.security.SessionAuthentication;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;

@@ -1,6 +1,8 @@
 package com.routeroad;
 
-import com.routeroad.auth.application.*;
+import com.routeroad.auth.application.Account;
+import com.routeroad.auth.application.interfaces.AccountStore;
+import com.routeroad.auth.application.service.AccountService;
 import com.routeroad.shared.domain.AppUserRole;
 import org.junit.jupiter.api.Test;
 import org.springframework.security.crypto.password.PasswordEncoder;

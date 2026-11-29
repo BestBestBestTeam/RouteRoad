@@ -1,11 +1,11 @@
 package com.routeroad.workday.api;
 
 import com.routeroad.auth.api.dto.ApiError;
-import com.routeroad.simulation.application.ScenarioNotInitializedException;
+import com.routeroad.simulation.application.exception.ScenarioNotInitializedException;
 import com.routeroad.workday.api.dto.MapView;
 import com.routeroad.workday.api.dto.WorkdayView;
-import com.routeroad.workday.application.WorkdayService;
-import com.routeroad.workday.application.WorkdayMapService;
+import com.routeroad.workday.application.service.WorkdayService;
+import com.routeroad.workday.application.service.WorkdayMapService;
 import org.jspecify.annotations.Nullable;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -27,12 +27,12 @@ public class WorkdayController {
 
     @GetMapping("/api/workday")
     public WorkdayView get(@RequestParam(required = false) @Nullable String date) {
-        return service.get(com.routeroad.shared.api.QueryParameters.date(date));
+        return service.get(com.routeroad.shared.api.mapper.QueryParameters.date(date));
     }
 
     @GetMapping("/api/workday/map")
     public MapView map(@RequestParam(required = false) @Nullable String date) {
-        return map.get(com.routeroad.shared.api.QueryParameters.date(date));
+        return map.get(com.routeroad.shared.api.mapper.QueryParameters.date(date));
     }
 
     @ExceptionHandler({DateTimeParseException.class, IllegalArgumentException.class})

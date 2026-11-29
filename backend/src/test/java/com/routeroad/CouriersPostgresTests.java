@@ -1,13 +1,13 @@
 package com.routeroad;
 
-import com.routeroad.orders.application.OrderQueryService;
+import com.routeroad.orders.application.service.OrderQueryService;
 import com.routeroad.orders.api.dto.OrderView;
 import com.routeroad.couriers.api.dto.CourierView;
 import com.routeroad.orders.domain.ServiceOrderStatus;
-import com.routeroad.shared.api.Actor;
-import com.routeroad.shared.api.Page;
+import com.routeroad.shared.api.dto.Actor;
+import com.routeroad.shared.api.dto.Page;
 import com.routeroad.simulation.infrastructure.repository.ScenarioStateRepository;
-import com.routeroad.workday.application.WorkdayService;
+import com.routeroad.workday.application.service.WorkdayService;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -48,7 +48,7 @@ class CouriersPostgresTests {
     private final String password = UUID.randomUUID().toString();
     private String hash;
     @Autowired OrderQueryService orders;
-    @Autowired com.routeroad.couriers.application.CourierQueryService service;
+    @Autowired com.routeroad.couriers.application.service.CourierQueryService service;
     @Autowired WorkdayService workday;
     @Autowired MockMvc mvc;
     @Autowired JsonMapper json;

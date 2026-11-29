@@ -1,16 +1,16 @@
 package com.routeroad;
 
-import com.routeroad.couriers.application.CourierQueryService;
-import com.routeroad.couriers.application.CourierScheduleService;
-import com.routeroad.orders.application.OrderQueryService;
+import com.routeroad.couriers.application.service.CourierQueryService;
+import com.routeroad.couriers.application.service.CourierScheduleService;
+import com.routeroad.orders.application.service.OrderQueryService;
 import com.routeroad.orders.domain.ServiceOrderStatus;
 import com.routeroad.planning.api.RouteStop;
 import com.routeroad.planning.infrastructure.repository.RouteRepository;
 import com.routeroad.simulation.infrastructure.repository.ScenarioStateRepository;
 import com.routeroad.workday.api.dto.MapView;
 import com.routeroad.workday.api.dto.MapView.*;
-import com.routeroad.workday.application.WorkdayMapService;
-import com.routeroad.workday.application.WorkdayService;
+import com.routeroad.workday.application.service.WorkdayMapService;
+import com.routeroad.workday.application.service.WorkdayService;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.EntityManagerFactory;
 import org.hibernate.SessionFactory;
@@ -207,7 +207,7 @@ class WorkdayMapPostgresTests {
         mvc.perform(get("/api/workday/map").session(login("repo-dispatcher"))).andExpect(status().isInternalServerError())
                 .andExpect(jsonPath("$.error.code").value("INTERNAL_ERROR")).andExpect(jsonPath("$.orders").doesNotExist());
         assertThatThrownBy(()->schedules.get(id(0x200,1),DATE,"repo-dispatcher"))
-                .isInstanceOf(com.routeroad.couriers.application.InvalidScheduleException.class);
+                .isInstanceOf(com.routeroad.couriers.application.exception.InvalidScheduleException.class);
     }
 
     @Test void missingOrderCoordinatesAreRejectedByExistingSchemaWithoutInventingAPoint() {

@@ -1,8 +1,8 @@
 package com.routeroad.auth.infrastructure.repository;
 
 import com.routeroad.auth.application.Account;
-import com.routeroad.auth.application.AccountException;
-import com.routeroad.auth.application.AccountStore;
+import com.routeroad.auth.application.exception.AccountException;
+import com.routeroad.auth.application.interfaces.AccountStore;
 import com.routeroad.couriers.infrastructure.repository.CourierRepository;
 import com.routeroad.shared.domain.AppUserRole;
 import com.routeroad.shared.infrastructure.entity.AppUserEntity;

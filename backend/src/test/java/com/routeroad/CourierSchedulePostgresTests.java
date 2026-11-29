@@ -1,10 +1,10 @@
 package com.routeroad;
 
 import com.routeroad.couriers.api.dto.ScheduleView;
-import com.routeroad.couriers.application.CourierScheduleService;
-import com.routeroad.couriers.application.CourierQueryService;
+import com.routeroad.couriers.application.service.CourierScheduleService;
+import com.routeroad.couriers.application.service.CourierQueryService;
 import com.routeroad.orders.api.dto.OrderView;
-import com.routeroad.orders.application.OrderQueryService;
+import com.routeroad.orders.application.service.OrderQueryService;
 import com.routeroad.planning.api.RouteStop;
 import com.routeroad.planning.domain.RouteStopType;
 import com.routeroad.simulation.infrastructure.repository.ScenarioStateRepository;
@@ -218,7 +218,7 @@ class CourierSchedulePostgresTests {
     @Test void liveAssignmentMissingAStopIsDataError() {
         jdbc.update("delete from route_stop where route_id=? and order_id=?", id(0x500,1), id(0x300,5));
         org.assertj.core.api.Assertions.assertThatThrownBy(() -> schedule(1))
-                .isInstanceOf(com.routeroad.couriers.application.InvalidScheduleException.class);
+                .isInstanceOf(com.routeroad.couriers.application.exception.InvalidScheduleException.class);
     }
 
     @Test void completedOrCancelledAssignmentsMayBeOmittedAfterARebuild() {
@@ -251,7 +251,7 @@ class CourierSchedulePostgresTests {
         var actor = schedule(2).orders().getFirst().assignment().actor();
         assertThat(actor.id()).isNull();
         assertThat(actor.name()).isEqualTo("Система");
-        assertThat(actor.role()).isEqualTo(com.routeroad.shared.api.Actor.Role.SYSTEM);
+        assertThat(actor.role()).isEqualTo(com.routeroad.shared.api.dto.Actor.Role.SYSTEM);
     }
 
     @Test void scheduleOrdersAndCountersAgreeWithBothExistingGetServices() {

@@ -1,6 +1,6 @@
 package com.routeroad.execution.infrastructure.sql;
 
-import com.routeroad.execution.application.HistoryPresentation;
+import com.routeroad.execution.application.mapper.HistoryPresentation;
 import com.routeroad.execution.domain.BusinessEventType;
 import java.util.function.Function;
 

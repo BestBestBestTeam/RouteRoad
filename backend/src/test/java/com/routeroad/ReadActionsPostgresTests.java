@@ -1,10 +1,10 @@
 package com.routeroad;
 
-import com.routeroad.couriers.application.CourierScheduleService;
+import com.routeroad.couriers.application.service.CourierScheduleService;
 import com.routeroad.execution.api.dto.AlertView;
-import com.routeroad.execution.application.AlertQueryService;
+import com.routeroad.execution.application.service.AlertQueryService;
 import com.routeroad.orders.api.dto.OrderView;
-import com.routeroad.orders.application.OrderQueryService;
+import com.routeroad.orders.application.service.OrderQueryService;
 import com.routeroad.simulation.infrastructure.repository.ScenarioStateRepository;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.EntityManagerFactory;

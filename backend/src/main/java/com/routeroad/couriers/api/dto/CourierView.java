@@ -1,7 +1,7 @@
 package com.routeroad.couriers.api.dto;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
-import com.routeroad.shared.api.Position;
+import com.routeroad.shared.api.dto.Position;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
