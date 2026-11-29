@@ -6,10 +6,9 @@ import com.routeroad.planning.domain.PlanningRunType;
 import jakarta.persistence.Access;
 import jakarta.persistence.AccessType;
 import jakarta.persistence.Column;
-import jakarta.persistence.Convert;
-import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
+import jakarta.persistence.Entity;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import org.hibernate.annotations.Immutable;
@@ -20,6 +19,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.util.UUID;
 
+/** Python-owned run metadata. The metrics JSON belongs to the run and preserves its original result. */
 @Entity
 @Table(name = "planning_run")
 @Access(AccessType.FIELD)
@@ -43,7 +43,7 @@ public class PlanningRunEntity {
     @Column(name = "event_type", nullable = true, length = 32, updatable = false)
     private PlanningEventType eventType;
 
-    @Convert(converter = PlanningAlgorithmConverter.class)
+    @Enumerated(EnumType.STRING)
     @JdbcTypeCode(SqlTypes.VARCHAR)
     @Column(name = "algorithm", nullable = false, length = 16, updatable = false)
     private PlanningAlgorithm algorithm;

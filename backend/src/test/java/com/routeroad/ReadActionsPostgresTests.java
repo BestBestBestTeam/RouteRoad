@@ -51,7 +51,7 @@ class ReadActionsPostgresTests {
     @BeforeAll void preserveScenario() {assumeTrue(scenarios.count()==0,"Existing scenario must be preserved");}
     @BeforeEach void prepareConcretePendingGroup() {
         // Keep one open group: order 5 pending, order 4 resolved. Other alerts cannot affect the cases below.
-        jdbc.update("update alert set status='resolved',resolved_at=created_at where status='open' and id<>?",id(0x800,3));
+        jdbc.update("update alert set status='RESOLVED',resolved_at=created_at where status='OPEN' and id<>?",id(0x800,3));
         jdbc.update("update service_order set status='ARRIVED' where id in (?,?)",id(0x300,4),id(0x300,5));
         clock(DEADLINE.minusSeconds(1),1);
     }
@@ -75,13 +75,13 @@ class ReadActionsPostgresTests {
         assertThat(orders.get(DATE,null,null,null,null,1,100).items()).allSatisfy(o->assertThat(o.availableActions()).doesNotContain("IN_PROGRESS"));
     }
     @Test void resolvingOneElementRestoresOnlyItsMeetingAndFullyResolvedGroupHasNoActions() {
-        jdbc.update("update alert_order set status='resolved',resolved_at=? where alert_id=? and order_id=?",DEADLINE.atOffset(ZoneOffset.UTC),id(0x800,3),id(0x300,5));
+        jdbc.update("update alert_order set status='RESOLVED',resolved_at=? where alert_id=? and order_id=?",DEADLINE.atOffset(ZoneOffset.UTC),id(0x800,3),id(0x300,5));
         assertThat(card(5,"repo-representative").availableActions()).contains("IN_PROGRESS");
         assertThat(scheduled(5,"repo-representative").availableActions()).contains("IN_PROGRESS");
         assertThat(group().availableActions()).isEmpty();
     }
     @Test void closedHeaderDoesNotBlockEvenIfAnElementStillSaysPending() {
-        jdbc.update("update alert set status='resolved',resolved_at=? where id=?",DEADLINE.atOffset(ZoneOffset.UTC),id(0x800,3));
+        jdbc.update("update alert set status='RESOLVED',resolved_at=? where id=?",DEADLINE.atOffset(ZoneOffset.UTC),id(0x800,3));
         assertThat(card(5,"repo-representative").availableActions()).contains("IN_PROGRESS");
         assertThat(scheduled(5,"repo-representative").availableActions()).contains("IN_PROGRESS");
         assertThat(group().availableActions()).isEmpty();
@@ -93,8 +93,8 @@ class ReadActionsPostgresTests {
         assertThat(group().availableActions()).isEmpty();
     }
     @Test void changingPendingMemberDoesNotBlockTheWholeCourier() {
-        jdbc.update("update alert_order set status='resolved',resolved_at=? where alert_id=? and order_id=?",DEADLINE.atOffset(ZoneOffset.UTC),id(0x800,3),id(0x300,5));
-        jdbc.update("update alert_order set status='pending',resolved_at=null,resolved_by=null,resolution_reason=null where alert_id=? and order_id=?",id(0x800,3),id(0x300,4));
+        jdbc.update("update alert_order set status='RESOLVED',resolved_at=? where alert_id=? and order_id=?",DEADLINE.atOffset(ZoneOffset.UTC),id(0x800,3),id(0x300,5));
+        jdbc.update("update alert_order set status='PENDING',resolved_at=null,resolved_by=null,resolution_reason=null where alert_id=? and order_id=?",id(0x800,3),id(0x300,4));
         assertThat(card(4,"repo-representative").availableActions()).doesNotContain("IN_PROGRESS");
         assertThat(card(5,"repo-representative").availableActions()).contains("IN_PROGRESS");
     }
@@ -122,15 +122,15 @@ class ReadActionsPostgresTests {
     }
     @Test void anotherUnexpiredPendingAlertCanOfferManualActionWithoutRevivingAnExpiredHeader() {
         clock(DEADLINE,0);
-        jdbc.update("update alert set status='open',resolved_at=null,resolved_by=null,resolution_reason=null where id=?",id(0x800,5));
-        jdbc.update("update alert_order set status='pending',resolved_at=null,resolved_by=null,resolution_reason=null where alert_id=? and order_id=?",id(0x800,5),id(0x300,5));
+        jdbc.update("update alert set status='OPEN',resolved_at=null,resolved_by=null,resolution_reason=null where id=?",id(0x800,5));
+        jdbc.update("update alert_order set status='PENDING',resolved_at=null,resolved_by=null,resolution_reason=null where alert_id=? and order_id=?",id(0x800,5),id(0x300,5));
         assertThat(card(5,"repo-dispatcher").availableActions()).containsExactly("REASSIGN");
         assertThat(group().availableActions()).containsExactly("AUTO_REASSIGN");
     }
     @Test void reassignmentRevokesTheFormerCouriersAccessAndActions() {
         jdbc.update("insert into assignment(order_id,plan_version,courier_id,route_id,source_order_version,reason_code,reason_text,decided_by,created_at) values(?,?,?,?,1,'OPTIMIZED','Transferred','SYSTEM','2099-11-09T09:02:00Z')",id(0x300,5),PLAN+1,id(0x200,2),id(0x500,2));
         jdbc.update("update business_event set payload=jsonb_set(payload,'{order_ids}',(payload->'order_ids')||to_jsonb(cast(? as text))) where id=?",id(0x300,5).toString(),id(0x700,2));
-        jdbc.update("update alert_order set status='resolved',resolved_at=? where alert_id=? and order_id=?",DEADLINE.atOffset(ZoneOffset.UTC),id(0x800,3),id(0x300,5));
+        jdbc.update("update alert_order set status='RESOLVED',resolved_at=? where alert_id=? and order_id=?",DEADLINE.atOffset(ZoneOffset.UTC),id(0x800,3),id(0x300,5));
         jdbc.update("delete from route_stop where route_id=? and order_id=?",id(0x500,1),id(0x300,5));
         assertThatThrownBy(()->card(5,"repo-representative")).isInstanceOf(AccessDeniedException.class);
         assertThat(schedules.get(id(0x200,1),DATE,"repo-representative").orders()).noneMatch(o->o.id().equals(id(0x300,5)));
@@ -160,7 +160,7 @@ class ReadActionsPostgresTests {
                     select ?,n,'ORDER',md5('actions-'||n)::uuid,'2099-11-09T13:00:00Z','2099-11-09T13:10:00Z',100,0 from generate_series(100,299) n
                     """,id(0x500,1));
             jdbc.update("update business_event set payload=jsonb_set(payload,'{order_ids}',(payload->'order_ids')||(select jsonb_agg(md5('actions-'||n)::uuid::text) from generate_series(100,299) n)) where id=?",id(0x700,1));
-            jdbc.update("insert into alert_order(alert_id,order_id,status) select ?,md5('actions-'||n)::uuid,'pending' from generate_series(100,299) n",id(0x800,3));
+            jdbc.update("insert into alert_order(alert_id,order_id,status) select ?,md5('actions-'||n)::uuid,'PENDING' from generate_series(100,299) n",id(0x800,3));
             assertThat(queryCounts(stats)).isEqualTo(before);
             assertThat(schedules.get(id(0x200,1),DATE,"repo-representative").orders()).hasSize(204);
             System.out.println("Action SQL queries before/after 200 extra pending orders: "+before);

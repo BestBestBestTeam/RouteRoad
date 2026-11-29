@@ -207,6 +207,12 @@ PostgreSQL-тесты сохраняют офлайн-конфликт чере�
 Live HTTP-тест читает `GET /api/history?type=sync_conflict` через Tomcat и cookie-сессию диспетчера.
 Публичный DTO, семь UI-категорий, авторизация и будущая POST /sync не меняются.
 
+### Миграция V4 — хранение перечислений
+
+`V4__normalize_enum_values.sql` приводит девять enum-колонок к именам Java-констант и обновляет связанные CHECK, DEFAULT и индекс открытых алертов по дедлайну. Java использует `@Enumerated(EnumType.STRING)`. Публичные JSON-значения, параметры запроса и документы JSONB сохраняют контрактный формат.
+
+Для общей БД адаптер Python должен записывать и читать `GREEDY` / `ORTOOLS` в `planning_run.algorithm` и `route.algorithm`. В Python-модели, HTTP и конфигурации сценария остаются `greedy` / `ortools`. Версию писателей нужно согласовать до применения V4 в общей среде.
+
 ### Порядок применения
 
 При запуске Spring Boot с профилем `local` Flyway:
@@ -327,7 +333,7 @@ Java отвечает за проверку и активацию результ
 | `shared` | `AppUserEntity`, `ApiCommandEntity` |
 | `simulation` | `ScenarioStateEntity` |
 
-Перечисления находятся в `domain` соответствующих модулей. Составные ключи — `RouteStopId`, `AssignmentId`, `AlertOrderId`; lowercase-перечисления отображаются явными converters. `AssignmentEntity.planningRun` использует `@MapsId("planVersion")`, остальные межмодульные ссылки остаются скалярными UUID.
+Перечисления находятся в `domain` соответствующих модулей. Составные ключи — `RouteStopId`, `AssignmentId`, `AlertOrderId`; реляционные перечисления хранятся как имена констант через `@Enumerated(EnumType.STRING)`. `AssignmentEntity.planningRun` использует `@MapsId("planVersion")`, остальные межмодульные ссылки остаются скалярными UUID.
 
 JSONB отображается через `@JdbcTypeCode(SqlTypes.JSON)`: метрики — типизированный `PlanningMetrics` с ключами snake_case, объекты событий/запросов/конфигурации — `Map<String, Object>`, произвольный результат и ошибка команды — Jackson `JsonNode`. Метрики и история планирования читаются без изменения; `BusinessEventEntity` также помечена `@Immutable`. Времена передаются явно: business_event.created_at — реальное время создания Java-события, occurred_at — модельное; времена результатов Python остаются модельными. Автоматические временные аннотации не используются.
 
@@ -663,7 +669,7 @@ Origin и остальные правила доступа не меняются
 - Базовая вертикальная архитектура.
 - PostgreSQL 18.6 через Docker Compose.
 - JDBC-подключение и настройки Hibernate.
-- Успешно применённые миграции Flyway V1, V2 и V3.
+- Миграции Flyway V1–V4, проверенные на PostgreSQL.
 - 13 предметных таблиц и ограничения целостности.
 - 13 JPA-сущностей, проверенных на PostgreSQL с `ddl-auto=validate`.
 - 13 репозиториев и откатываемые PostgreSQL-проверки запросов.

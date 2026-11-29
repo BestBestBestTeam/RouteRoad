@@ -21,6 +21,7 @@ import org.hibernate.type.SqlTypes;
 import java.time.Instant;
 import java.util.UUID;
 
+/** Python-owned historical decision. Activation is represented separately in the Java audit log. */
 @Entity
 @Table(name = "assignment")
 @Access(AccessType.FIELD)

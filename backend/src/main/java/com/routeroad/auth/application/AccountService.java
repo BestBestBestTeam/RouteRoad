@@ -29,6 +29,10 @@ public class AccountService {
         return accounts.rename(login, validName(name));
     }
 
+    /**
+     * Locks the requested scenario while binding a representative account to an existing courier.
+     * The server assigns the role; clients cannot use registration to create dispatchers.
+     */
     @Transactional
     public Account register(UUID scenarioId, String login, String password, String name, UUID courierId) {
         if (!accounts.lockCurrentScenario(scenarioId)) {

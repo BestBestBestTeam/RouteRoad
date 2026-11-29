@@ -6,9 +6,9 @@ INSERT INTO courier(id,name,office_id,shift_start,shift_end,position_lat,positio
 
 INSERT INTO courier(id,name,office_id,shift_start,shift_end,position_lat,position_lon,position_at,is_available) VALUES ('a0f8d200-0000-4000-8000-000000000005','Иван Тест_%!','a0f8d100-0000-4000-8000-000000000001','2099-11-09T09:00:00Z','2099-11-09T18:00:00Z',NULL,NULL,NULL,true);
 
-INSERT INTO route(id,courier_id,plan_date,plan_version,is_active,algorithm,total_distance_m,violated_windows,created_at) VALUES ('a0f8d500-0000-4000-8000-000000000004','a0f8d200-0000-4000-8000-000000000003','2099-11-09',9000000000000000001,true,'greedy',0,0,'2099-11-09T09:00:00Z');
+INSERT INTO route(id,courier_id,plan_date,plan_version,is_active,algorithm,total_distance_m,violated_windows,created_at) VALUES ('a0f8d500-0000-4000-8000-000000000004','a0f8d200-0000-4000-8000-000000000003','2099-11-09',9000000000000000001,true,'GREEDY',0,0,'2099-11-09T09:00:00Z');
 
-INSERT INTO route(id,courier_id,plan_date,plan_version,is_active,algorithm,total_distance_m,violated_windows,created_at) VALUES ('a0f8d500-0000-4000-8000-000000000005','a0f8d200-0000-4000-8000-000000000004','2099-11-09',9000000000000000002,true,'greedy',0,0,'2099-11-09T09:00:00Z');
+INSERT INTO route(id,courier_id,plan_date,plan_version,is_active,algorithm,total_distance_m,violated_windows,created_at) VALUES ('a0f8d500-0000-4000-8000-000000000005','a0f8d200-0000-4000-8000-000000000004','2099-11-09',9000000000000000002,true,'GREEDY',0,0,'2099-11-09T09:00:00Z');
 
 INSERT INTO service_order(id,number,client_name,address,product,lat,lon,window_from,window_to,service_duration_s,status,service_date,version) VALUES ('a0f8d300-0000-4000-8000-000000000009','courier-test-9','Client','Address','Card',55,82,'2099-11-09T09:00:00Z','2099-11-09T12:00:00Z',600,'CANCELLED','2099-11-09',2);
 
@@ -42,20 +42,20 @@ INSERT INTO business_event(id,type,service_date,order_id,courier_id,occurred_at,
 
 INSERT INTO business_event(id,type,service_date,order_id,courier_id,occurred_at,created_at,reason,payload) VALUES ('a0f8d700-0000-4000-8000-000000000009','ALERT_CREATED','2099-11-10','a0f8d300-0000-4000-8000-000000000003','a0f8d200-0000-4000-8000-000000000003','2099-11-10T09:00:00Z','2099-11-10T09:00:00Z','Courier alert','{}');
 
-INSERT INTO alert(id,source_event_id,service_date,courier_id,kind,scope,severity,status,reason_code,reason_text,created_at,deadline_at) VALUES ('a0f8d800-0000-4000-8000-000000000003','a0f8d700-0000-4000-8000-000000000006','2099-11-09','a0f8d200-0000-4000-8000-000000000001','conflict','courier_day','warning','open','CONFLICT','Courier alert','2099-11-09T09:00:00Z','2099-11-09T09:10:00Z');
+INSERT INTO alert(id,source_event_id,service_date,courier_id,kind,scope,severity,status,reason_code,reason_text,created_at,deadline_at) VALUES ('a0f8d800-0000-4000-8000-000000000003','a0f8d700-0000-4000-8000-000000000006','2099-11-09','a0f8d200-0000-4000-8000-000000000001','CONFLICT','COURIER_DAY','WARNING','OPEN','CONFLICT','Courier alert','2099-11-09T09:00:00Z','2099-11-09T09:10:00Z');
 
-INSERT INTO alert_order(alert_id,order_id,status) VALUES ('a0f8d800-0000-4000-8000-000000000003','a0f8d300-0000-4000-8000-000000000001','pending');
+INSERT INTO alert_order(alert_id,order_id,status) VALUES ('a0f8d800-0000-4000-8000-000000000003','a0f8d300-0000-4000-8000-000000000001','PENDING');
 
-INSERT INTO alert_order(alert_id,order_id,status) VALUES ('a0f8d800-0000-4000-8000-000000000003','a0f8d300-0000-4000-8000-00000000000a','pending');
+INSERT INTO alert_order(alert_id,order_id,status) VALUES ('a0f8d800-0000-4000-8000-000000000003','a0f8d300-0000-4000-8000-00000000000a','PENDING');
 
-INSERT INTO alert(id,source_event_id,service_date,courier_id,kind,scope,severity,status,reason_code,reason_text,created_at,deadline_at) VALUES ('a0f8d800-0000-4000-8000-000000000004','a0f8d700-0000-4000-8000-000000000007','2099-11-09','a0f8d200-0000-4000-8000-000000000002','conflict','order','warning','open','CONFLICT','Courier alert','2099-11-09T09:00:00Z','2099-11-09T09:10:00Z');
+INSERT INTO alert(id,source_event_id,service_date,courier_id,kind,scope,severity,status,reason_code,reason_text,created_at,deadline_at) VALUES ('a0f8d800-0000-4000-8000-000000000004','a0f8d700-0000-4000-8000-000000000007','2099-11-09','a0f8d200-0000-4000-8000-000000000002','CONFLICT','ORDER','WARNING','OPEN','CONFLICT','Courier alert','2099-11-09T09:00:00Z','2099-11-09T09:10:00Z');
 
-INSERT INTO alert_order(alert_id,order_id,status) VALUES ('a0f8d800-0000-4000-8000-000000000004','a0f8d300-0000-4000-8000-000000000002','pending');
+INSERT INTO alert_order(alert_id,order_id,status) VALUES ('a0f8d800-0000-4000-8000-000000000004','a0f8d300-0000-4000-8000-000000000002','PENDING');
 
-INSERT INTO alert(id,source_event_id,service_date,courier_id,kind,scope,severity,status,reason_code,reason_text,created_at,deadline_at) VALUES ('a0f8d800-0000-4000-8000-000000000005','a0f8d700-0000-4000-8000-000000000008','2099-11-09',NULL,'conflict','order','warning','open','CONFLICT','Courier alert','2099-11-09T09:00:00Z','2099-11-09T09:10:00Z');
+INSERT INTO alert(id,source_event_id,service_date,courier_id,kind,scope,severity,status,reason_code,reason_text,created_at,deadline_at) VALUES ('a0f8d800-0000-4000-8000-000000000005','a0f8d700-0000-4000-8000-000000000008','2099-11-09',NULL,'CONFLICT','ORDER','WARNING','OPEN','CONFLICT','Courier alert','2099-11-09T09:00:00Z','2099-11-09T09:10:00Z');
 
-INSERT INTO alert_order(alert_id,order_id,status) VALUES ('a0f8d800-0000-4000-8000-000000000005','a0f8d300-0000-4000-8000-000000000001','pending');
+INSERT INTO alert_order(alert_id,order_id,status) VALUES ('a0f8d800-0000-4000-8000-000000000005','a0f8d300-0000-4000-8000-000000000001','PENDING');
 
-INSERT INTO alert(id,source_event_id,service_date,courier_id,kind,scope,severity,status,reason_code,reason_text,created_at,deadline_at) VALUES ('a0f8d800-0000-4000-8000-000000000006','a0f8d700-0000-4000-8000-000000000009','2099-11-10','a0f8d200-0000-4000-8000-000000000003','conflict','order','warning','open','CONFLICT','Courier alert','2099-11-10T09:00:00Z','2099-11-10T09:10:00Z');
+INSERT INTO alert(id,source_event_id,service_date,courier_id,kind,scope,severity,status,reason_code,reason_text,created_at,deadline_at) VALUES ('a0f8d800-0000-4000-8000-000000000006','a0f8d700-0000-4000-8000-000000000009','2099-11-10','a0f8d200-0000-4000-8000-000000000003','CONFLICT','ORDER','WARNING','OPEN','CONFLICT','Courier alert','2099-11-10T09:00:00Z','2099-11-10T09:10:00Z');
 
-INSERT INTO alert_order(alert_id,order_id,status) VALUES ('a0f8d800-0000-4000-8000-000000000006','a0f8d300-0000-4000-8000-000000000003','pending');
+INSERT INTO alert_order(alert_id,order_id,status) VALUES ('a0f8d800-0000-4000-8000-000000000006','a0f8d300-0000-4000-8000-000000000003','PENDING');

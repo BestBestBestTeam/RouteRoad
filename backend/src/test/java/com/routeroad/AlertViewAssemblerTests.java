@@ -19,11 +19,11 @@ class AlertViewAssemblerTests {
         when(row.getId()).thenReturn(alert);when(row.getOrderId()).thenReturn(order);
         when(row.getSourceEventId()).thenReturn(UUID.randomUUID());
         when(row.getServiceDate()).thenReturn(LocalDate.of(2026,11,21));
-        when(row.getKind()).thenReturn("refusal");when(row.getScope()).thenReturn("courier_day");
-        when(row.getSeverity()).thenReturn("critical");when(row.getStatus()).thenReturn("open");
+        when(row.getKind()).thenReturn("REFUSAL");when(row.getScope()).thenReturn("COURIER_DAY");
+        when(row.getSeverity()).thenReturn("CRITICAL");when(row.getStatus()).thenReturn("OPEN");
         when(row.getReasonCode()).thenReturn("COURIER_REFUSED");when(row.getReasonText()).thenReturn("Причина");
         when(row.getCreatedAt()).thenReturn(NOW);when(row.getDeadlineAt()).thenReturn(NOW.plusSeconds(600));
-        when(row.getItemStatus()).thenReturn(itemStatus);when(row.getItemCanReassign()).thenReturn(eligible);
+        when(row.getItemStatus()).thenReturn(itemStatus == null ? null : itemStatus.toUpperCase(Locale.ROOT));when(row.getItemCanReassign()).thenReturn(eligible);
         return row;
     }
     @Test void partialGroupHasOneHeaderFullMembershipAndIndependentItemResolutions() {
@@ -32,7 +32,7 @@ class AlertViewAssemblerTests {
         var actor=UUID.randomUUID();
         when(a.getItemResolvedAt()).thenReturn(NOW);
         when(a.getItemResolvedBy()).thenReturn(actor);when(a.getItemResolverName()).thenReturn("Dispatcher");
-        when(a.getItemResolverRole()).thenReturn("dispatcher");when(a.getItemResolutionReason()).thenReturn("Передано");
+        when(a.getItemResolverRole()).thenReturn("DISPATCHER");when(a.getItemResolutionReason()).thenReturn("Передано");
         var result=assembler.assemble(List.of(a,b), true, NOW);
         assertThat(result).hasSize(1);
         var view=result.getFirst();
@@ -51,7 +51,7 @@ class AlertViewAssemblerTests {
     }
     @Test void closedHeaderHasNoActionsAndRetainsTheGeneralResolution() {
         var row=row(ALERT,UUID.randomUUID(),"pending",true);
-        when(row.getStatus()).thenReturn("resolved");when(row.getResolvedAt()).thenReturn(NOW);
+        when(row.getStatus()).thenReturn("RESOLVED");when(row.getResolvedAt()).thenReturn(NOW);
         when(row.getResolutionReason()).thenReturn("Решено системой");
         var view=assembler.assemble(List.of(row), true, NOW).getFirst();
         assertThat(view.availableActions()).isEmpty();assertThat(view.status()).isEqualTo("resolved");
@@ -61,7 +61,7 @@ class AlertViewAssemblerTests {
     }
     @Test void nullableSourceResolutionReasonRemainsNullWhileRequiredDisplayReasonRemainsAString() {
         var row=row(ALERT,UUID.randomUUID(),"resolved",false);
-        when(row.getStatus()).thenReturn("resolved");when(row.getResolvedAt()).thenReturn(NOW);
+        when(row.getStatus()).thenReturn("RESOLVED");when(row.getResolvedAt()).thenReturn(NOW);
         when(row.getItemResolvedAt()).thenReturn(NOW);when(row.getReasonText()).thenReturn("");
         var view=assembler.assemble(List.of(row), true, NOW).getFirst();
         assertThat(view.reasonText()).isEmpty();assertThat(view.resolutionReason()).isNull();
@@ -80,7 +80,7 @@ class AlertViewAssemblerTests {
                 "conflict/order","Конфликт назначения","conflict/courier_day","Конфликт назначения");
         for(var entry:expected.entrySet()) {
             var parts=entry.getKey().split("/");var row=row(ALERT,UUID.randomUUID(),"pending",true);
-            when(row.getKind()).thenReturn(parts[0]);when(row.getScope()).thenReturn(parts[1]);
+            when(row.getKind()).thenReturn(parts[0].toUpperCase(Locale.ROOT));when(row.getScope()).thenReturn(parts[1].toUpperCase(Locale.ROOT));
             assertThat(assembler.assemble(List.of(row), true, NOW).getFirst().title()).isEqualTo(entry.getValue());
         }
     }

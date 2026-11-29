@@ -4,7 +4,8 @@ import com.routeroad.execution.domain.AlertOrderStatus;
 import jakarta.persistence.Access;
 import jakarta.persistence.AccessType;
 import jakarta.persistence.Column;
-import jakarta.persistence.Convert;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
 import jakarta.persistence.EmbeddedId;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Table;
@@ -22,7 +23,7 @@ public class AlertOrderEntity {
     @EmbeddedId
     private AlertOrderId id;
 
-    @Convert(converter = AlertOrderStatusConverter.class)
+    @Enumerated(EnumType.STRING)
     @JdbcTypeCode(SqlTypes.VARCHAR)
     @Column(name = "status", nullable = false, length = 16)
     private AlertOrderStatus status;

@@ -168,15 +168,15 @@ class OrderDetailPostgresTests {
         assertThat(alert.availableActions()).isEmpty();
     }
     @Test void systemResolutionHandlesNullableStoredReasonWithoutInventingOne() {
-        jdbc.update("update alert set status='resolved',resolved_at='2099-11-09T09:05:00Z' where id=?",id(0x800,4));
-        jdbc.update("update alert_order set status='resolved',resolved_at='2099-11-09T09:05:00Z' where alert_id=?",id(0x800,4));
+        jdbc.update("update alert set status='RESOLVED',resolved_at='2099-11-09T09:05:00Z' where id=?",id(0x800,4));
+        jdbc.update("update alert_order set status='RESOLVED',resolved_at='2099-11-09T09:05:00Z' where alert_id=?",id(0x800,4));
         var alert=detail(9,"repo-representative",DATE).alerts().getFirst();
         assertThat(alert.resolution().actor()).isEqualTo(new Actor(null,"Система",Actor.Role.SYSTEM));
         assertThat(alert.resolution().reason()).isEmpty();
         assertThat(alert.resolutionReason()).isNull();
     }
     @Test void groupLikeMalformedSingleAlertCannotLeakOtherMembers() {
-        jdbc.update("update alert set scope='order' where id=?",id(0x800,3));
+        jdbc.update("update alert set scope='ORDER' where id=?",id(0x800,3));
         var detail=detail(9,"repo-representative",DATE);
         assertThat(detail.alerts()).extracting(a->a.id()).containsExactly(id(0x800,4));
     }
@@ -254,9 +254,9 @@ class OrderDetailPostgresTests {
     @Test void representativeCannotReadHistoricalDateEvenWhileStillOwningTheOrder() throws Exception {
         jdbc.update("update service_order set service_date=? where id=?",DATE.plusDays(1),id(0x300,9));
         jdbc.update("insert into planning_run(plan_version,request_id,run_type,event_type,algorithm,plan_date,model_now,created_at,metrics) "
-                + "values(?,?,'ASSIGN',null,'greedy',?,'2099-11-10T09:00:00Z','2099-11-10T09:00:00Z','{\"total_distance_m\":0,\"violated_windows\":0,\"unassigned_count\":0,\"solve_time_ms\":0}')",PLAN+3,UUID.randomUUID(),DATE.plusDays(1));
+                + "values(?,?,'ASSIGN',null,'GREEDY',?,'2099-11-10T09:00:00Z','2099-11-10T09:00:00Z','{\"total_distance_m\":0,\"violated_windows\":0,\"unassigned_count\":0,\"solve_time_ms\":0}')",PLAN+3,UUID.randomUUID(),DATE.plusDays(1));
         jdbc.update("insert into route(id,courier_id,plan_date,plan_version,is_active,algorithm,total_distance_m,violated_windows,created_at) "
-                + "values(?,?,?,?,true,'greedy',0,0,'2099-11-10T09:00:00Z')",id(0x500,4),id(0x200,1),DATE.plusDays(1),PLAN+3);
+                + "values(?,?,?,?,true,'GREEDY',0,0,'2099-11-10T09:00:00Z')",id(0x500,4),id(0x200,1),DATE.plusDays(1),PLAN+3);
         jdbc.update("insert into assignment(order_id,plan_version,courier_id,route_id,source_order_version,reason_code,reason_text,decided_by,created_at) "
                 + "values(?,?,?,?,1,'NEAREST','New day','SYSTEM','2099-11-10T09:00:00Z')",id(0x300,9),PLAN+3,id(0x200,1),id(0x500,4));
         jdbc.update("insert into business_event(id,type,service_date,occurred_at,created_at,reason,payload) "

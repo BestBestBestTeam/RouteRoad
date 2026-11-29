@@ -44,6 +44,7 @@ public class OrderQueryService {
         var viewer = accounts.current(sessionLogin);
         var context = scenario.get(date).orElseThrow(com.routeroad.simulation.application.ScenarioNotInitializedException::new);
         var currentDate = reader.currentDate(id).orElseThrow(OrderNotFoundException::new);
+        // Use the account courier binding and confirmed assignment when deciding who can read the order.
         boolean dispatcher = viewer.role() == AppUserRole.DISPATCHER;
         OrderView order;
         if (dispatcher) {

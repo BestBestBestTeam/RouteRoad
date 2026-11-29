@@ -4,7 +4,10 @@ import com.routeroad.execution.domain.BusinessEventType;
 import java.util.*;
 import java.util.stream.Collectors;
 
-/** One classification/title dictionary, also used to generate the SQL search projection. */
+/**
+ * Groups internal event types into public history categories while retaining specific titles.
+ * SQL uses the same dictionary so searches match the titles returned by the API.
+ */
 public final class HistoryPresentation {
     public record Definition(String category, String title) {}
     private static final Map<BusinessEventType,Definition> DEFINITIONS;

@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+/** Reads Python routes and lets Java update only the flag used for activation. */
 public interface RouteRepository extends Repository<RouteEntity, UUID> {
 
     Optional<RouteEntity> findById(UUID id);
@@ -29,7 +30,10 @@ public interface RouteRepository extends Repository<RouteEntity, UUID> {
     @Query(value = ConfirmedRouteSql.ALL, nativeQuery = true)
     List<RouteEntity> findAllConfirmedActive(@Param("date") LocalDate date);
 
-    /** Requires a caller transaction; flushes and clears its persistence context. */
+    /**
+     * Requires a caller transaction. Clears the persistence context after the bulk update
+     * so a previously loaded route cannot be reused with its old active flag.
+     */
     @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query("update RouteEntity r set r.active = :active where r.id = :id")
     int setActive(@Param("id") UUID id, @Param("active") boolean active);

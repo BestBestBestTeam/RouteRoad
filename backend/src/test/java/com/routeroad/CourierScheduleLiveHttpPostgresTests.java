@@ -91,6 +91,9 @@ class CourierScheduleLiveHttpPostgresTests {
                 login(dispatcher,"repo-dispatcher",password);
                 var schedule=json.readTree(get(dispatcher,own,200).body());
                 assertThat(schedule.get("route").get("plan_version").asString()).isEqualTo("9000000000000000001");
+                assertThat(schedule.get("route").get("algorithm").asString()).isEqualTo("greedy");
+                assertThat(json.readTree(get(dispatcher, other, 200).body()).get("route").get("algorithm").asString())
+                        .isEqualTo("ortools");
                 assertThat(schedule.get("route").get("stops").size()).isEqualTo(6);
                 assertThat(schedule.get("orders").size()).isEqualTo(4);
                 assertThat(json.readTree(get(dispatcher,other,200).body()).get("route").get("plan_version").asString())

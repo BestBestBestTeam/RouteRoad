@@ -17,6 +17,7 @@ public interface OrderReader {
     Optional<OrderView> findOne(UUID id, LocalDate date, boolean allowDispatcherActions, Instant modelNow);
     record ScheduledOrder(OrderView order, ActionContext context) {}
     List<ScheduledOrder> findSchedule(UUID courierId, LocalDate date, boolean allowDispatcherActions, Instant modelNow);
+    /** Per-order restrictions carried by the batched schedule projection and the detail read. */
     record ActionContext(boolean orderRefused, boolean dayRefused, boolean awaitingDecision) {}
     ActionContext actionContext(UUID orderId, UUID courierId, LocalDate date);
 }

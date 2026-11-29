@@ -2,6 +2,12 @@ package com.routeroad.planning.infrastructure;
 
 import com.routeroad.execution.infrastructure.ReassignmentReadSql;
 
+/**
+ * Builds one workday view from the latest Java-confirmed decision for each order.
+ * An activation event limits a Python run to the orders it confirms, so partial
+ * replans can leave decisions from older runs in effect. A confirmed decision with
+ * no courier must also supersede the previous assignment.
+ */
 public final class ConfirmedOrderSnapshotSql {
     private ConfirmedOrderSnapshotSql() {}
     private static final String DAY_SELECT = """
@@ -10,6 +16,7 @@ public final class ConfirmedOrderSnapshotSql {
                 FROM service_order o
             """;
 
+    // Rescheduled orders remain visible on the original day recorded by the event.
     private static final String DAY_MEMBERSHIP = """
             o.service_date = :date OR EXISTS (
                     SELECT 1 FROM business_event e WHERE e.type = 'ORDER_RESCHEDULED' AND e.order_id = o.id

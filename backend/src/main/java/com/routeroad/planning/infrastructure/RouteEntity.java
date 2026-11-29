@@ -4,7 +4,8 @@ import com.routeroad.planning.domain.PlanningAlgorithm;
 import jakarta.persistence.Access;
 import jakarta.persistence.AccessType;
 import jakarta.persistence.Column;
-import jakarta.persistence.Convert;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
 import jakarta.persistence.Entity;
 import jakarta.persistence.FetchType;
 import jakarta.persistence.Id;
@@ -18,6 +19,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.util.UUID;
 
+/** Python-owned route definition. Java can change only the activation flag via the route repository. */
 @Entity
 @Table(name = "route")
 @Access(AccessType.FIELD)
@@ -41,7 +43,7 @@ public class RouteEntity {
     @Column(name = "is_active", nullable = false)
     private Boolean active;
 
-    @Convert(converter = PlanningAlgorithmConverter.class)
+    @Enumerated(EnumType.STRING)
     @JdbcTypeCode(SqlTypes.VARCHAR)
     @Column(name = "algorithm", nullable = false, length = 16, updatable = false)
     private PlanningAlgorithm algorithm;

@@ -200,7 +200,7 @@ class CouriersPostgresTests {
             assertThat(orders.get(DATE,null,null,courier.id(),true,1,100).total()).isEqualTo(courier.totalOrders());
             assertThat(orders.get(DATE,null,ServiceOrderStatus.COMPLETED,courier.id(),true,1,100).total()).isEqualTo(courier.completedOrders());
         }
-        int unattributed=jdbc.queryForObject("select count(*) from alert where status='open' and service_date=? and courier_id is null",Integer.class,DATE);
+        int unattributed=jdbc.queryForObject("select count(*) from alert where status='OPEN' and service_date=? and courier_id is null",Integer.class,DATE);
         assertThat(result.items().stream().mapToInt(CourierView::openAlertCount).sum()+unattributed).isEqualTo(counts.openAlerts());
     }
     @Test void realSecurityAndInvalidParameters() throws Exception {

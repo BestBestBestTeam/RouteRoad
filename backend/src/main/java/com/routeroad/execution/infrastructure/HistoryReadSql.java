@@ -4,7 +4,10 @@ import com.routeroad.execution.application.HistoryPresentation;
 import com.routeroad.execution.domain.BusinessEventType;
 import java.util.function.Function;
 
-/** Search and returned descriptions share this projection; titles share the Java dictionary. */
+/**
+ * Filters stored event facts before counting and paging. Membership in an order-ID
+ * array is tested with EXISTS so a group event still occupies a single result row.
+ */
 public final class HistoryReadSql {
     private HistoryReadSql() {}
     private static final String UUID_PATTERN = "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$";
@@ -53,13 +56,14 @@ public final class HistoryReadSql {
                          then 'Код причины: ' || (e.payload->>'reason') end,
                     %s, %s) end)
             """.formatted(references("client_action_ids", "Действия: "), references("command_ids", "Команды: "));
+    // Prefer a valid saved actor snapshot. The fallback name and role reflect the current profile.
     private static final String PROJECTION = """
             select e.id, e.type as internal_type, e.created_at, e.order_id, e.actor_id, e.payload,
                 %s as type, %s as title, %s as description, e.reason,
                 case when e.actor_id is null then 'Система'
                      when %s then e.payload#>>'{actor,name}' else u.name end as actor_name,
                 case when e.actor_id is null then 'system'
-                     when %s then e.payload#>>'{actor,role}' else u.role end as actor_role,
+                     when %s then e.payload#>>'{actor,role}' else lower(u.role COLLATE "C") end as actor_role,
                 case when %s then (e.payload->>'alert_id')::uuid end as alert_id,
                 (e.payload->'changes')::text as changes_json
             from business_event e left join app_user u on u.id=e.actor_id

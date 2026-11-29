@@ -9,6 +9,7 @@ import java.io.IOException;
 import java.net.URI;
 import java.util.Set;
 
+/** Validates the browser Origin before the login request can establish an authenticated session. */
 final class LoginOriginFilter extends OncePerRequestFilter {
     private final Set<String> origins;
     private final JsonSecurityErrors errors;

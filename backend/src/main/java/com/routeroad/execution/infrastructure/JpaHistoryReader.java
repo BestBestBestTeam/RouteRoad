@@ -12,6 +12,10 @@ import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Repository;
 
+/**
+ * Builds history from stored events. References to live accounts are used only as an
+ * actor fallback. The active dataset defines the history boundary until reset clears old events.
+ */
 @Repository
 public class JpaHistoryReader implements HistoryReader {
     private final NamedParameterJdbcTemplate jdbc;

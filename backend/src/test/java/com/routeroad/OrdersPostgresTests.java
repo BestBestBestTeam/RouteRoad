@@ -206,7 +206,7 @@ class OrdersPostgresTests {
         assertThat(list(DATE.plusDays(1),null,null,null,null,1,100).items()).allSatisfy(o -> assertThat(o.availableActions()).isEmpty());
     }
     @Test void resolvedAlertElementDoesNotOfferReassignment() {
-        jdbc.update("update alert_order set status='resolved',resolved_at='2099-11-09T09:05:00Z' where alert_id=?",id(0x800,1));
+        jdbc.update("update alert_order set status='RESOLVED',resolved_at='2099-11-09T09:05:00Z' where alert_id=?",id(0x800,1));
         assertThat(order(1).availableActions()).isEmpty();
     }
     @Test void invalidParametersHaveJsonErrors() throws Exception {

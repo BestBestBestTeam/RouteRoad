@@ -7,7 +7,8 @@ import com.routeroad.execution.domain.AlertStatus;
 import jakarta.persistence.Access;
 import jakarta.persistence.AccessType;
 import jakarta.persistence.Column;
-import jakarta.persistence.Convert;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
@@ -36,22 +37,22 @@ public class AlertEntity {
     @Column(name = "courier_id", nullable = true)
     private UUID courierId;
 
-    @Convert(converter = AlertKindConverter.class)
+    @Enumerated(EnumType.STRING)
     @JdbcTypeCode(SqlTypes.VARCHAR)
     @Column(name = "kind", nullable = false, length = 16)
     private AlertKind kind;
 
-    @Convert(converter = AlertScopeConverter.class)
+    @Enumerated(EnumType.STRING)
     @JdbcTypeCode(SqlTypes.VARCHAR)
     @Column(name = "scope", nullable = false, length = 16)
     private AlertScope scope;
 
-    @Convert(converter = AlertSeverityConverter.class)
+    @Enumerated(EnumType.STRING)
     @JdbcTypeCode(SqlTypes.VARCHAR)
     @Column(name = "severity", nullable = false, length = 16)
     private AlertSeverity severity;
 
-    @Convert(converter = AlertStatusConverter.class)
+    @Enumerated(EnumType.STRING)
     @JdbcTypeCode(SqlTypes.VARCHAR)
     @Column(name = "status", nullable = false, length = 16)
     private AlertStatus status;

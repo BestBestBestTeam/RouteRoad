@@ -24,7 +24,7 @@ public final class OrderAlertSql {
             WHERE al.service_date = :date
                 AND EXISTS (SELECT 1 FROM alert_order target WHERE target.alert_id = al.id AND target.order_id = :orderId)
                 AND (CAST(:courierId AS uuid) IS NULL OR (
-                    al.scope = 'order' AND al.courier_id = :courierId
+                    al.scope = 'ORDER' AND al.courier_id = :courierId
                     AND NOT EXISTS (SELECT 1 FROM alert_order other
                         WHERE other.alert_id = al.id AND other.order_id <> :orderId)))
             ORDER BY al.created_at DESC, al.id, ao.order_id

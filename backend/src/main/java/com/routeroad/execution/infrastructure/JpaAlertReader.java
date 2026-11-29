@@ -8,6 +8,10 @@ import java.util.*;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
+/**
+ * Counts and pages matching alert headers before loading all children in one batch.
+ * This keeps totals and page boundaries independent of group size.
+ */
 @Component
 public class JpaAlertReader implements AlertReader {
     private final AlertRepository alerts;
@@ -17,8 +21,8 @@ public class JpaAlertReader implements AlertReader {
         this.assembler = assembler;
     }
     @Override public Result find(Filter filter, int limit, long offset, boolean allowDispatcherActions, Instant modelNow) {
-        String status = filter.status() == null ? null : filter.status().name().toLowerCase(Locale.ROOT);
-        String severity = filter.severity() == null ? null : filter.severity().name().toLowerCase(Locale.ROOT);
+        String status = filter.status() == null ? null : filter.status().name();
+        String severity = filter.severity() == null ? null : filter.severity().name();
         long total = alerts.countAlertList(filter.date(),filter.search(),status,severity);
         if (total == 0) return new Result(List.of(),0);
         var ids = alerts.findAlertPageIds(filter.date(),filter.search(),status,severity,limit,offset);

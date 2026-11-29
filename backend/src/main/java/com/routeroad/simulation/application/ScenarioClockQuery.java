@@ -9,7 +9,11 @@ import java.time.LocalDate;
 import java.util.Optional;
 import java.util.Map;
 
-/** Shared read-only date/clock calculation; callers define the read transaction. */
+/**
+ * Advances the model anchor by the elapsed wall time scaled by the scenario speed.
+ * At zero speed the anchor is returned unchanged. Callers capture one clock per
+ * transaction so response timestamps and deadline decisions use the same model instant.
+ */
 @Component
 public class ScenarioClockQuery {
     private final ScenarioReader reader;

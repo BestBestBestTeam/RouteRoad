@@ -21,6 +21,10 @@ import java.util.*;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
+/**
+ * Assembles the workday map with batched reads for route stops and alert links.
+ * Confirmed route and assignment predicates are shared with the schedule and summary.
+ */
 @Component
 public class JpaWorkdayMapReader implements WorkdayMapReader {
     private final OrderReader orders;

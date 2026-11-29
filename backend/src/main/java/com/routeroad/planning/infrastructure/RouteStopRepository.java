@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+/** Reads Python stops in route order without exposing mutations. */
 public interface RouteStopRepository extends Repository<RouteStopEntity, RouteStopId> {
 
     Optional<RouteStopEntity> findById(RouteStopId id);

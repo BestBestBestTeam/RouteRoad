@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+/** Reads historical Python decisions without exposing write operations. */
 public interface AssignmentRepository extends Repository<AssignmentEntity, AssignmentId> {
 
     Optional<AssignmentEntity> findById(AssignmentId id);

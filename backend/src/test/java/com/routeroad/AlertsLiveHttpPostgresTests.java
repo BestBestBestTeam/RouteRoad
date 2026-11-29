@@ -104,6 +104,16 @@ class AlertsLiveHttpPostgresTests {
                 assertThat(literal.get("items").get(0).get("id").asString()).isEqualTo("a0f8d800-0000-4000-8000-00000000000a");
                 var combined=json.readTree(get(dispatcher,path+"?status=open&severity=critical",200).body());
                 assertThat(combined.get("total").asInt()).isEqualTo(4);
+                var group = filtered.get("items").get(0);
+                assertThat(group.get("kind").asString()).isEqualTo("refusal");
+                assertThat(group.get("scope").asString()).isEqualTo("courier_day");
+                assertThat(group.get("severity").asString()).isEqualTo("critical");
+                assertThat(group.get("status").asString()).isEqualTo("open");
+                assertThat(group.get("orders").get(0).get("status").asString()).isEqualTo("pending");
+                assertThat(group.get("orders").get(2).get("status").asString()).isEqualTo("resolved");
+                assertThat(group.get("orders").get(2).get("resolution").get("actor").get("role").asString())
+                        .isEqualTo("dispatcher");
+                get(dispatcher, path + "?status=OPEN", 400);
                 var tomorrow=json.readTree(get(dispatcher,path+"?date=2099-11-10",200).body());
                 assertThat(tomorrow.get("total").asInt()).isEqualTo(1);
                 assertThat(tomorrow.get("items").get(0).get("available_actions").isEmpty()).isTrue();

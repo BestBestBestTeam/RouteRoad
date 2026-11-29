@@ -8,6 +8,9 @@ import org.springframework.stereotype.Component;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
+/**
+ * Decodes optional audit deltas while preserving nullable values and the string format of versions.
+ */
 @Component
 public class HistoryChanges {
     private static final Set<String> VERSIONS = Set.of("version", "plan_version", "source_order_version", "base_version", "revision");

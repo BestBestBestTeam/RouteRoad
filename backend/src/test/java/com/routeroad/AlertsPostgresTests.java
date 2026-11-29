@@ -242,12 +242,12 @@ class AlertsPostgresTests {
                     """);
             jdbc.update("""
                     insert into alert(id,source_event_id,service_date,kind,scope,severity,status,reason_code,reason_text,created_at,deadline_at)
-                    select md5('alert-header-'||n)::uuid,?,'2099-11-09','refusal','courier_day','critical','open','BULK_TEST','Массовая группа',
+                    select md5('alert-header-'||n)::uuid,?,'2099-11-09','REFUSAL','COURIER_DAY','CRITICAL','OPEN','BULK_TEST','Массовая группа',
                         timestamptz '2099-11-09T09:20:00Z'+n*interval '1 second','2099-11-09T09:30:00Z' from generate_series(1,80) n
                     """,id(0x700,3));
             jdbc.update("""
                     insert into alert_order(alert_id,order_id,status)
-                    select md5('alert-header-'||n)::uuid,md5('alert-order-'||m)::uuid,'pending'
+                    select md5('alert-header-'||n)::uuid,md5('alert-order-'||m)::uuid,'PENDING'
                     from generate_series(1,80) n cross join generate_series(1,12) m
                     """);
             entityManager.clear();stats.clear();var result=all();

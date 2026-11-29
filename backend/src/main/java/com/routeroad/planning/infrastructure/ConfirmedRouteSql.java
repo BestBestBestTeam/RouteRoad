@@ -1,6 +1,9 @@
 package com.routeroad.planning.infrastructure;
 
-/** Shared activation predicate for the summary, individual schedules and the workday map. */
+/**
+ * Requires both the Java activation event and the active flag. A partial replan
+ * can leave active routes from several versions visible across summary, schedule and map.
+ */
 public final class ConfirmedRouteSql {
     private ConfirmedRouteSql() {}
     private static final String PREDICATE = """

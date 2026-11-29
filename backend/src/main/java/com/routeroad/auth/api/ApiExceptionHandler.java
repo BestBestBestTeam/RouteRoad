@@ -11,6 +11,10 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
+/**
+ * Keeps MVC and application errors in the public envelope while preserving
+ * their HTTP status and protocol headers. Unexpected failures get a generic response.
+ */
 @RestControllerAdvice
 public class ApiExceptionHandler {
     @ExceptionHandler(AccountException.class)

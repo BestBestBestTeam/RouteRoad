@@ -158,7 +158,7 @@ class WorkdayMapPostgresTests {
         assertThat(service.get(DATE.plusDays(1)).alerts()).extracting(MapAlert::id).containsExactly(id(0x800,4));
     }
     @Test void openAlertWithoutLinksIsNotDroppedByTheBatchRead() {
-        jdbc.update("insert into alert(id,source_event_id,service_date,kind,scope,severity,status,reason_code,reason_text,created_at,deadline_at) values(?,?,?,'conflict','order','warning','open','CONFLICT','Empty','2099-11-09T09:00:00Z','2099-11-09T09:10:00Z')",id(0x800,5),id(0x700,3),DATE);
+        jdbc.update("insert into alert(id,source_event_id,service_date,kind,scope,severity,status,reason_code,reason_text,created_at,deadline_at) values(?,?,?,'CONFLICT','ORDER','WARNING','OPEN','CONFLICT','Empty','2099-11-09T09:00:00Z','2099-11-09T09:10:00Z')",id(0x800,5),id(0x700,3),DATE);
         assertThat(map().alerts()).contains(new MapAlert(id(0x800,5),List.of(),null));
     }
     @Test void pythonPlanCannotBecomeCurrentWithoutJavaConfirmation() {
@@ -274,7 +274,7 @@ class WorkdayMapPostgresTests {
                     """,id(0x100,1));
             jdbc.update("""
                     insert into route(id,courier_id,plan_date,plan_version,is_active,algorithm,total_distance_m,violated_windows,created_at)
-                    select md5('map-route-'||n)::uuid,md5('map-courier-'||n)::uuid,'2099-11-09',?,true,'greedy',1200,0,'2099-11-09T09:00:00Z'
+                    select md5('map-route-'||n)::uuid,md5('map-courier-'||n)::uuid,'2099-11-09',?,true,'GREEDY',1200,0,'2099-11-09T09:00:00Z'
                     from generate_series(10,21) n
                     """,PLAN);
             jdbc.update("""
@@ -308,13 +308,13 @@ class WorkdayMapPostgresTests {
                     """,id(0x700,1));
             jdbc.update("""
                     insert into alert(id,source_event_id,service_date,courier_id,kind,scope,severity,status,reason_code,reason_text,created_at,deadline_at)
-                    select md5('map-alert-'||n)::uuid,?,'2099-11-09',md5('map-courier-'||n)::uuid,'refusal','courier_day',
-                        'warning','open','COURIER_REFUSED','Bulk alert','2099-11-09T09:00:00Z','2099-11-09T09:10:00Z'
+                    select md5('map-alert-'||n)::uuid,?,'2099-11-09',md5('map-courier-'||n)::uuid,'REFUSAL','COURIER_DAY',
+                        'WARNING','OPEN','COURIER_REFUSED','Bulk alert','2099-11-09T09:00:00Z','2099-11-09T09:10:00Z'
                     from generate_series(10,21) n
                     """,id(0x700,3));
             jdbc.update("""
                     insert into alert_order(alert_id,order_id,status)
-                    select md5('map-alert-'||n)::uuid,md5('map-order-'||n||'-'||m)::uuid,'pending'
+                    select md5('map-alert-'||n)::uuid,md5('map-order-'||n||'-'||m)::uuid,'PENDING'
                     from generate_series(10,21) n cross join generate_series(1,12) m
                     """);
             entityManager.clear();stats.clear();var result=map();

@@ -36,6 +36,7 @@ public class SecurityConfiguration {
                         .anyRequest().authenticated())
                 .exceptionHandling(config -> config
                         .authenticationEntryPoint((request, response, exception) -> {
+                            // Bootstrap a session CSRF token before login, which is itself protected.
                             if ("GET".equals(request.getMethod()) && (request.getContextPath() + "/api/me").equals(request.getRequestURI())) {
                                 response.setHeader("X-CSRF-Token", SessionAuthentication.token(request));
                             }
@@ -46,6 +47,7 @@ public class SecurityConfiguration {
                                         ? "INVALID_CSRF" : "FORBIDDEN", "Доступ запрещён")))
                 .logout(config -> config.logoutUrl("/api/auth/logout")
                         .deleteCookies("JSESSIONID")
+                        // Logout runs before authorization, so a valid CSRF token alone cannot grant a 204.
                         .logoutSuccessHandler((request, response, authentication) -> {
                             if (authentication != null && authentication.isAuthenticated()
                                     && !(authentication instanceof org.springframework.security.authentication.AnonymousAuthenticationToken)) {

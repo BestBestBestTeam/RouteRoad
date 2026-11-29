@@ -4,7 +4,8 @@ import com.routeroad.shared.domain.ApiCommandStatus;
 import jakarta.persistence.Access;
 import jakarta.persistence.AccessType;
 import jakarta.persistence.Column;
-import jakarta.persistence.Convert;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
@@ -16,6 +17,7 @@ import java.time.Instant;
 import java.util.Map;
 import java.util.UUID;
 
+/** Stores command identity separately from the JSON request and outcome used for idempotent replay. */
 @Entity
 @Table(name = "api_command")
 @Access(AccessType.FIELD)
@@ -44,7 +46,7 @@ public class ApiCommandEntity {
     @Column(name = "request", nullable = false, columnDefinition = "jsonb")
     private Map<String, Object> request;
 
-    @Convert(converter = ApiCommandStatusConverter.class)
+    @Enumerated(EnumType.STRING)
     @JdbcTypeCode(SqlTypes.VARCHAR)
     @Column(name = "status", nullable = false, length = 16)
     private ApiCommandStatus status;

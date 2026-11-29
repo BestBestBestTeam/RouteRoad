@@ -13,7 +13,7 @@ public final class CourierReadSql {
                 GROUP BY decision_courier_id
             ), alert_stats AS (
                 SELECT courier_id, count(*) AS open_alert_count
-                FROM alert WHERE service_date = :date AND status = 'open' AND courier_id IS NOT NULL
+                FROM alert WHERE service_date = :date AND status = 'OPEN' AND courier_id IS NOT NULL
                 GROUP BY courier_id
             ), courier_snapshot AS (
                 SELECT c.*, COALESCE(o.total_orders, 0) AS total_orders,

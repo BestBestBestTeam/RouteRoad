@@ -66,6 +66,7 @@ public class ServiceOrderEntity {
     @Column(name = "service_date", nullable = false)
     private LocalDate serviceDate;
 
+    // Optimistic locking protects order changes and gives clients a version for stale writes.
     @Version
     @Column(name = "version", nullable = false)
     private Long version;

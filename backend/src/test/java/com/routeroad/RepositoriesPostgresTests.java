@@ -1,8 +1,14 @@
 package com.routeroad;
 
 import com.routeroad.couriers.infrastructure.CourierRepository;
+import com.routeroad.execution.domain.AlertKind;
+import com.routeroad.execution.domain.AlertOrderStatus;
+import com.routeroad.execution.domain.AlertScope;
+import com.routeroad.execution.domain.AlertSeverity;
 import com.routeroad.execution.domain.AlertStatus;
 import com.routeroad.execution.domain.BusinessEventType;
+import com.routeroad.execution.infrastructure.AlertEntity;
+import com.routeroad.execution.infrastructure.AlertOrderEntity;
 import com.routeroad.execution.infrastructure.AlertOrderId;
 import com.routeroad.execution.infrastructure.AlertOrderRepository;
 import com.routeroad.execution.infrastructure.AlertRepository;
@@ -13,15 +19,20 @@ import com.routeroad.offices.infrastructure.OfficeRepository;
 import com.routeroad.orders.domain.ServiceOrderStatus;
 import com.routeroad.orders.infrastructure.ServiceOrderEntity;
 import com.routeroad.orders.infrastructure.ServiceOrderRepository;
+import com.routeroad.planning.domain.PlanningAlgorithm;
 import com.routeroad.planning.infrastructure.AssignmentId;
 import com.routeroad.planning.infrastructure.AssignmentRepository;
 import com.routeroad.planning.infrastructure.PlanningRunRepository;
 import com.routeroad.planning.infrastructure.RouteRepository;
 import com.routeroad.planning.infrastructure.RouteStopId;
 import com.routeroad.planning.infrastructure.RouteStopRepository;
+import com.routeroad.shared.domain.ApiCommandStatus;
+import com.routeroad.shared.domain.AppUserRole;
+import com.routeroad.shared.infrastructure.ApiCommandEntity;
 import com.routeroad.shared.infrastructure.ApiCommandRepository;
 import com.routeroad.shared.infrastructure.AppUserRepository;
 import com.routeroad.simulation.infrastructure.ScenarioStateRepository;
+import jakarta.persistence.EntityManager;
 import jakarta.persistence.TransactionRequiredException;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -33,6 +44,7 @@ import org.springframework.context.ApplicationContext;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.repository.Repository;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.data.repository.core.support.AbstractRepositoryMetadata;
 import org.springframework.test.annotation.Rollback;
 import org.springframework.test.context.ActiveProfiles;
@@ -65,6 +77,8 @@ class RepositoriesPostgresTests {
     private static final long PLAN_THREE = PLAN_ONE + 2;
 
     @Autowired private ApplicationContext context;
+    @Autowired private EntityManager entities;
+    @Autowired private JdbcTemplate jdbc;
     @Autowired private OfficeRepository offices;
     @Autowired private CourierRepository couriers;
     @Autowired private ServiceOrderRepository orders;
@@ -209,6 +223,41 @@ class RepositoriesPostgresTests {
         assertThat(commands.findByActorIdAndIdempotencyKey(id(0x600, 1), key)).get()
                 .extracting(command -> command.getId()).isEqualTo(id(0x900, 2));
         assertThat(commands.findByActorIdAndIdempotencyKey(id(0x600, 2), key)).isEmpty();
+    }
+
+    @Test
+    void normalizedEnumsRoundTripThroughJpaAndKeepDatabaseNames() {
+        var alertId = id(0x800, 100);
+        var orderId = id(0x300, 1);
+        var itemId = new AlertOrderId(alertId, orderId);
+        var commandId = id(0x900, 100);
+        alerts.saveAndFlush(new AlertEntity(alertId, id(0x700, 1), DATE, null,
+                AlertKind.DELAY, AlertScope.COURIER_DAY, AlertSeverity.WARNING, AlertStatus.OPEN,
+                "TEST", "Test alert", Instant.EPOCH, Instant.EPOCH.plusSeconds(600), null, null, null));
+        alertOrders.saveAndFlush(new AlertOrderEntity(itemId, AlertOrderStatus.PENDING, null, null, null));
+        commands.saveAndFlush(new ApiCommandEntity(commandId, id(0xb00, 1), null, id(0xa00, 100),
+                "TEST", "hash", Map.of("algorithm", "greedy"), ApiCommandStatus.RUNNING,
+                null, null, Instant.EPOCH, Instant.EPOCH));
+        entities.clear();
+
+        var alert = alerts.findById(alertId).orElseThrow();
+        assertThat(alert.getKind()).isEqualTo(AlertKind.DELAY);
+        assertThat(alert.getScope()).isEqualTo(AlertScope.COURIER_DAY);
+        assertThat(alert.getSeverity()).isEqualTo(AlertSeverity.WARNING);
+        assertThat(alert.getStatus()).isEqualTo(AlertStatus.OPEN);
+        assertThat(alertOrders.findById(itemId).orElseThrow().getStatus()).isEqualTo(AlertOrderStatus.PENDING);
+        assertThat(commands.findById(commandId).orElseThrow().getStatus()).isEqualTo(ApiCommandStatus.RUNNING);
+        assertThat(users.findByLogin("repo-dispatcher").orElseThrow().getRole()).isEqualTo(AppUserRole.DISPATCHER);
+        assertThat(runs.findById(PLAN_ONE).orElseThrow().getAlgorithm()).isEqualTo(PlanningAlgorithm.GREEDY);
+        assertThat(routes.findById(id(0x500, 2)).orElseThrow().getAlgorithm()).isEqualTo(PlanningAlgorithm.ORTOOLS);
+
+        assertThat(jdbc.queryForMap("select kind, scope, severity, status from alert where id = ?", alertId))
+                .containsExactlyInAnyOrderEntriesOf(Map.of(
+                        "kind", "DELAY", "scope", "COURIER_DAY", "severity", "WARNING", "status", "OPEN"));
+        assertThat(jdbc.queryForObject("select status from alert_order where alert_id = ?", String.class, alertId))
+                .isEqualTo("PENDING");
+        assertThat(jdbc.queryForMap("select status, request->>'algorithm' as algorithm from api_command where id = ?", commandId))
+                .containsExactlyInAnyOrderEntriesOf(Map.of("status", "RUNNING", "algorithm", "greedy"));
     }
 
     @Test

@@ -8,7 +8,10 @@ import org.springframework.stereotype.Component;
 import java.time.Instant;
 import java.util.*;
 
-/** Shared public alert projection for order details and dispatcher lists. */
+/**
+ * Builds the same public alert in order details and dispatcher lists.
+ * A group can still offer actions after one item is resolved if another eligible item is pending.
+ */
 @Component
 public class AlertViewAssembler {
     public List<AlertView> assemble(List<OrderAlertRow> rows, boolean allowActions, Instant modelNow) {
@@ -17,22 +20,24 @@ public class AlertViewAssembler {
         return groups.values().stream().map(group -> view(group,allowActions,modelNow)).toList();
     }
 
+    // The header and each order retain their own resolution and status.
     private AlertView view(List<OrderAlertRow> rows, boolean allowActions, Instant modelNow) {
         var header = rows.getFirst();
-        var entries = rows.stream().filter(row -> row.getOrderId() != null).map(row -> new AlertView.OrderEntry(row.getOrderId(), row.getItemStatus(),
+        var entries = rows.stream().filter(row -> row.getOrderId() != null).map(row -> new AlertView.OrderEntry(row.getOrderId(), row.getItemStatus().toLowerCase(Locale.ROOT),
                 resolution(row.getItemResolvedAt(), row.getItemResolvedBy(), row.getItemResolverName(),
                         row.getItemResolverRole(), row.getItemResolutionReason()))).toList();
         long pending = entries.stream().filter(entry -> entry.status().equals("pending")).count();
-        boolean hasEligiblePending = allowActions && header.getStatus().equals("open") && rows.stream()
-                .anyMatch(row -> row.getOrderId() != null && "pending".equals(row.getItemStatus()) && row.getItemCanReassign());
+        boolean hasEligiblePending = allowActions && header.getStatus().equals("OPEN") && rows.stream()
+                .anyMatch(row -> row.getOrderId() != null && "PENDING".equals(row.getItemStatus()) && row.getItemCanReassign());
         String title = switch (header.getKind()) {
-            case "delay" -> header.getScope().equals("order") ? "Задержка встречи" : "Задержка представителя";
-            case "refusal" -> header.getScope().equals("order") ? "Отказ от заявки" : "Отказ от заявок на день";
-            case "conflict" -> "Конфликт назначения";
+            case "DELAY" -> header.getScope().equals("ORDER") ? "Задержка встречи" : "Задержка представителя";
+            case "REFUSAL" -> header.getScope().equals("ORDER") ? "Отказ от заявки" : "Отказ от заявок на день";
+            case "CONFLICT" -> "Конфликт назначения";
             default -> throw new IllegalStateException("Unknown alert kind");
         };
         return new AlertView(header.getId(), header.getSourceEventId(), header.getServiceDate(), header.getCourierId(),
-                header.getKind(), header.getScope(), header.getSeverity(), header.getStatus(), header.getReasonCode(),
+                header.getKind().toLowerCase(Locale.ROOT), header.getScope().toLowerCase(Locale.ROOT),
+                header.getSeverity().toLowerCase(Locale.ROOT), header.getStatus().toLowerCase(Locale.ROOT), header.getReasonCode(),
                 header.getReasonText(), header.getCreatedAt(), header.getDeadlineAt(), header.getResolvedAt(),
                 header.getResolvedBy(), header.getResolutionReason(), entries.stream().map(AlertView.OrderEntry::orderId).toList(),
                 entries, title, List.of("Затронуто заявок: " + entries.size(), "Ожидают решения: " + pending),

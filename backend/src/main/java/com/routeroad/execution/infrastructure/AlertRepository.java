@@ -21,7 +21,7 @@ public interface AlertRepository extends JpaRepository<AlertEntity, UUID> {
     @Query(value = """
             SELECT a.id, a.courier_id AS "courierId", ao.order_id AS "orderId"
             FROM alert a LEFT JOIN alert_order ao ON ao.alert_id = a.id
-            WHERE a.service_date = :date AND a.status = 'open'
+            WHERE a.service_date = :date AND a.status = 'OPEN'
             ORDER BY a.id, ao.order_id
             """, nativeQuery = true)
     List<OpenAlertOrderRow> findOpenOrderLinks(@Param("date") LocalDate date);

@@ -12,7 +12,10 @@ import java.util.*;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
-/** One route validation and geometry implementation shared by schedules and map projections. */
+/**
+ * Validates visits against confirmed assignments for both schedule and map.
+ * A valid route keeps its stops even when fewer than two usable coordinates prevent drawing a line.
+ */
 @Component
 public class RouteViewAssembler {
     public RouteView assemble(RouteEntity route, List<RouteStopEntity> stops, List<OrderView> orders,
