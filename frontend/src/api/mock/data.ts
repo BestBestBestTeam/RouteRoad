@@ -1,5 +1,6 @@
-import { DEMO_SERVICE_DATE } from '@/config/demo';
-import type { Office, Representative, Visit, WorkdaySnapshot } from '@/types/workday';
+import type { Office, Representative, Visit } from '@/types/workday';
+
+export const MOCK_SERVICE_DATE = '2026-10-26';
 
 const office: Office = {
   id: 'office-main',
@@ -76,7 +77,7 @@ interface DemoRequest {
   duration?: number;
 }
 
-// Synthetic coordinates illustrate points near the city centre; these are not geocoding results.
+// Координаты синтетические: это точки для UI, а не результаты геокодирования адресов.
 const requests: DemoRequest[] = [
   {
     number: '024',
@@ -252,9 +253,14 @@ export const demoAssignments: Readonly<Record<string, readonly string[]>> = {
   pavel: ['visit-121', 'visit-127'],
 };
 
-export function createLoadedDemoSnapshot(): WorkdaySnapshot {
+export function createMockFixtures() {
   const visits: Visit[] = requests.map((request) => ({
     id: `visit-${request.number}`,
+    version: '1',
+    availableActions: [],
+    windowFrom: `${MOCK_SERVICE_DATE}T${request.time}:00+07:00`,
+    windowTo: `${MOCK_SERVICE_DATE}T${request.endTime}:00+07:00`,
+    serviceDate: MOCK_SERVICE_DATE,
     number: request.number,
     client: request.client,
     address: request.address,
@@ -268,13 +274,10 @@ export function createLoadedDemoSnapshot(): WorkdaySnapshot {
     product: 'Дебетовая карта',
     assignment: null,
   }));
+
   return {
     visits,
     representatives: representatives.map((representative) => ({ ...representative })),
-    routes: [],
     office: { ...office, location: { ...office.location } },
-    history: [],
-    alerts: [],
-    serviceDate: DEMO_SERVICE_DATE,
   };
 }

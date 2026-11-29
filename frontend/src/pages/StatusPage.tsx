@@ -1,9 +1,11 @@
 import { Link } from 'react-router';
-import { useDemoSessionStore } from '@/stores/sessionStore';
+import { useSession } from '@/hooks/useSession';
 import { Icon } from '@/components/ui/Icon';
 
 export default function StatusPage({ forbidden = false }: { forbidden?: boolean }) {
-  const role = useDemoSessionStore((state) => state.role);
+  const { data: user } = useSession();
+  const role = user?.role;
+
   return (
     <main className="grid min-h-dvh place-items-center px-5">
       <div className="max-w-sm text-center">
@@ -18,7 +20,7 @@ export default function StatusPage({ forbidden = false }: { forbidden?: boolean 
         </h1>
         <p className="mt-3 text-sm leading-relaxed text-muted">
           {forbidden
-            ? 'В демо доступны отдельные интерфейсы диспетчера и представителя.'
+            ? 'Для этой страницы нужна другая роль пользователя.'
             : 'Проверьте адрес или вернитесь к своему рабочему дню.'}
         </p>
         <Link

@@ -2,6 +2,7 @@ import { NavLink, Outlet, useLocation } from 'react-router';
 import { Icon } from '@/components/ui/Icon';
 import { useWorkdayStore } from '@/stores/workdayStore';
 import { ProfileMenu } from '@/components/profile/ProfileMenu';
+import { apiConfig } from '@/config/api';
 
 const tabs = [
   { to: '/representative', label: 'Мой день', icon: 'list' },
@@ -12,16 +13,18 @@ const tabs = [
 export function RepresentativeLayout() {
   const location = useLocation();
   const notice = useWorkdayStore((state) => state.notice);
-  const error = useWorkdayStore((state) => state.error);
   const setNotice = useWorkdayStore((state) => state.setNotice);
   const isVisit = location.pathname.startsWith('/representative/visits/');
+
   return (
     <div
       className={`mx-auto min-h-dvh w-full max-w-[1200px] bg-white shadow-sm ${isVisit ? 'pb-6' : 'pb-24 md:pb-8'}`}
     >
-      <div className="bg-accent-soft/65 px-5 py-2 text-center text-[10px] text-[#786715]">
-        Тестовый режим
-      </div>
+      {apiConfig.mocking && (
+        <div className="bg-accent-soft/65 px-5 py-2 text-center text-[10px] text-[#786715]">
+          Мок API · синтетические данные
+        </div>
+      )}
       <header className="flex items-center justify-between gap-4 border-b border-line px-5 py-2 md:px-8">
         <span className="text-sm font-bold">RouteRoad</span>
         <nav
@@ -58,14 +61,6 @@ export function RepresentativeLayout() {
             <Icon name="close" />
           </button>
         </div>
-      )}
-      {error && (
-        <p
-          role="alert"
-          className="mx-5 mt-4 rounded-xl border border-danger/20 bg-red-50 p-3 text-xs leading-relaxed text-danger"
-        >
-          {error} Повторите действие.
-        </p>
       )}
       <main>
         <Outlet />

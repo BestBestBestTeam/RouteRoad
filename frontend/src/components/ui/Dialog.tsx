@@ -16,16 +16,22 @@ export function Dialog({
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = useId();
+
   useEffect(() => {
     const element = ref.current;
     const previous = document.activeElement;
     const returnTarget = returnFocusRef?.current ?? previous;
+
     element?.showModal();
+
     return () => {
       element?.close();
-      if (returnTarget instanceof HTMLElement && returnTarget.isConnected) returnTarget.focus();
+      if (returnTarget instanceof HTMLElement && returnTarget.isConnected) {
+        returnTarget.focus();
+      }
     };
   }, [returnFocusRef]);
+
   return (
     <dialog
       ref={ref}
@@ -35,7 +41,9 @@ export function Dialog({
         onClose();
       }}
       onClick={(event) => {
-        if (event.target === event.currentTarget) onClose();
+        if (event.target === event.currentTarget) {
+          onClose();
+        }
       }}
       className={
         drawer

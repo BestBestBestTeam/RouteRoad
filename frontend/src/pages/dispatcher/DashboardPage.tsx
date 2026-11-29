@@ -1,31 +1,35 @@
 import { useNavigate } from 'react-router';
+import { workdayApi } from '@/api/workdayApi';
+import { errorMessage } from '@/api/http';
 import { DaySummary } from '@/components/dispatcher/DaySummary';
 import { DispatcherMap } from '@/components/dispatcher/DispatcherMap';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { PageHeader } from '@/components/ui/PageHeader';
+import { QueryFeedback } from '@/components/ui/QueryControls';
 import { WorkdayFeedback } from '@/components/dispatcher/WorkdayFeedback';
 import { RepresentativeCards } from '@/components/dispatcher/RepresentativeCards';
 import { UpcomingVisits } from '@/components/dispatcher/UpcomingVisits';
 import { VisitAssignment } from '@/components/dispatcher/VisitAssignment';
 import { WorkdayToolbar } from '@/components/dispatcher/WorkdayToolbar';
 import { useWorkdayStore } from '@/stores/workdayStore';
-import { getWorkdayCounts, isActiveVisit } from '@/utils/workday';
+import { useSchedule, useWorkdayMap, useWorkdaySummary } from '@/hooks/useWorkdayQueries';
+import { usePagedQuery } from '@/hooks/usePagedQuery';
+import { DEFAULT_REQUEST_QUERY, DEFAULT_REPRESENTATIVE_QUERY } from '@/utils/workdayQuery';
 
 export default function DashboardPage() {
   const navigate = useNavigate();
-  const visits = useWorkdayStore((state) => state.visits);
-  const alerts = useWorkdayStore((state) => state.alerts);
-  const representatives = useWorkdayStore((state) => state.representatives);
-  const routes = useWorkdayStore((state) => state.routes);
-  const office = useWorkdayStore((state) => state.office);
-  const selectedRepresentativeId = useWorkdayStore((state) => state.selectedRepresentativeId);
-  const selectRepresentative = useWorkdayStore((state) => state.selectRepresentative);
-  const searchQuery = useWorkdayStore((state) => state.searchQuery);
-  const setSearchQuery = useWorkdayStore((state) => state.setSearchQuery);
-  const counts = getWorkdayCounts(visits, alerts);
-  const activeVisits = visits
-    .filter(isActiveVisit)
-    .sort((first, second) => first.time.localeCompare(second.time));
+  const summary = useWorkdaySummary();
+  const map = useWorkdayMap();
+  const selected = useWorkdayStore((s) => s.selectedRepresentativeId);
+  const select = useWorkdayStore((s) => s.selectRepresentative);
+  const search = useWorkdayStore((s) => s.searchQuery);
+  const setSearch = useWorkdayStore((s) => s.setSearchQuery);
+  const requests = usePagedQuery(workdayApi.listRequests, { ...DEFAULT_REQUEST_QUERY, search });
+  const reps = usePagedQuery(workdayApi.listRepresentatives, DEFAULT_REPRESENTATIVE_QUERY);
+  const schedule = useSchedule(selected === 'all' ? null : selected);
+  const representatives = (map.data?.representatives ?? []).map((r) =>
+    schedule.data?.representative.id === r.id ? schedule.data.representative : r,
+  );
 
   return (
     <div className="space-y-6 p-4 md:p-6">
@@ -36,52 +40,69 @@ export default function DashboardPage() {
         <WorkdayToolbar />
       </PageHeader>
       <WorkdayFeedback />
-      <DaySummary counts={counts} />
-      {visits.length === 0 && (
+      {summary.data && <DaySummary counts={summary.data.counts} />}
+      {summary.data?.counts.total === 0 && (
         <EmptyState
           title="Рабочий день ещё не подготовлен"
-          description="Начните с загрузки заявок. После этого можно назначить представителей и построить маршруты."
+          description="Начните с загрузки заявок. Затем постройте маршруты."
         />
       )}
       <VisitAssignment>
         {(openVisit) => (
           <div className="grid gap-5 xl:grid-cols-[minmax(0,1.9fr)_minmax(320px,1fr)]">
-            <DispatcherMap
-              visits={visits}
-              representatives={representatives}
-              routes={routes}
-              office={office}
-              selectedRepresentativeId={selectedRepresentativeId}
-              alertVisitIds={alerts
-                .filter((alert) => alert.status === 'open')
-                .map((alert) => alert.visitId)}
-              onOpenVisit={openVisit}
-              onSelect={selectRepresentative}
-              attentionCount={counts.attention}
-              onOpenAlerts={() => navigate('/dispatcher/alerts')}
-            />
-            <UpcomingVisits
-              visits={activeVisits}
-              representatives={representatives}
-              query={searchQuery}
-              onQueryChange={setSearchQuery}
-              onSelectVisit={openVisit}
-              title={
-                routes.length > 0
-                  ? 'Ближайшие встречи'
-                  : visits.length > 0
-                    ? 'Загруженные заявки'
-                    : 'Заявки на сегодня'
-              }
-            />
+            <div className="space-y-3">
+              <QueryFeedback
+                loading={map.isLoading}
+                error={errorMessage(map.error)}
+                retry={() => void map.refetch()}
+              />
+              {map.data && (
+                <DispatcherMap
+                  visits={map.data.visits}
+                  representatives={representatives}
+                  routes={map.data.routes}
+                  offices={map.data.offices}
+                  selectedRepresentativeId={selected}
+                  alertVisitIds={map.data.alerts.flatMap((a) => a.orderIds)}
+                  onOpenVisit={openVisit}
+                  onSelect={select}
+                  attentionCount={summary.data?.counts.attention ?? 0}
+                  onOpenAlerts={() => navigate('/dispatcher/alerts')}
+                />
+              )}
+              <QueryFeedback
+                loading={schedule.isLoading}
+                error={errorMessage(schedule.error)}
+                retry={() => void schedule.refetch()}
+              />
+            </div>
+            <div>
+              <QueryFeedback
+                loading={requests.loading}
+                error={requests.error}
+                retry={requests.refetch}
+              />
+              {requests.data && (
+                <UpcomingVisits
+                  visits={requests.data.items}
+                  representatives={[]}
+                  query={search}
+                  onQueryChange={setSearch}
+                  onSelectVisit={openVisit}
+                  title="Заявки на сегодня"
+                />
+              )}
+            </div>
           </div>
         )}
       </VisitAssignment>
-      {representatives.length > 0 && (
+      <QueryFeedback loading={reps.loading} error={reps.error} retry={reps.refetch} />
+      {reps.data && reps.data.items.length > 0 && (
         <RepresentativeCards
-          representatives={representatives}
-          selectedId={selectedRepresentativeId}
-          onSelect={selectRepresentative}
+          representatives={reps.data.items}
+          countLabel={`Показано ${reps.data.items.length} из ${reps.data.total}`}
+          selectedId={selected}
+          onSelect={select}
         />
       )}
     </div>

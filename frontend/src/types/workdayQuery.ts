@@ -6,6 +6,7 @@ export interface PageResult<T> {
   page: number;
   pageSize: number;
   serverNow: string;
+  clockSpeed: number;
 }
 
 export interface PageQuery {

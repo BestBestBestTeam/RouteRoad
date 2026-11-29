@@ -2,10 +2,7 @@ import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent } f
 import { Avatar } from '@/components/ui/Avatar';
 import { Button } from '@/components/ui/Button';
 import { Icon } from '@/components/ui/Icon';
-import {
-  useInfiniteRepresentatives,
-  type RepresentativeFetcher,
-} from '@/hooks/useInfiniteRepresentatives';
+import { useInfiniteRepresentatives } from '@/hooks/useInfiniteRepresentatives';
 import type { RepresentativeQuery } from '@/types/workdayQuery';
 import { EmptyState } from '@/components/ui/EmptyState';
 
@@ -13,25 +10,24 @@ interface RepresentativeStripProps {
   query: RepresentativeQuery;
   selectedId: string;
   onSelect: (id: string) => void;
-  fetcher?: RepresentativeFetcher;
 }
 
-export function RepresentativeStrip({
-  query,
-  selectedId,
-  onSelect,
-  fetcher,
-}: RepresentativeStripProps) {
-  const result = useInfiniteRepresentatives(query, fetcher);
+export function RepresentativeStrip({ query, selectedId, onSelect }: RepresentativeStripProps) {
+  const result = useInfiniteRepresentatives(query);
   const viewport = useRef<HTMLDivElement>(null);
   const descriptionId = useId();
   const headingId = useId();
   const [edges, setEdges] = useState({ left: false, right: false });
   const updateEdges = useCallback(() => {
     const element = viewport.current;
-    if (!element) return;
+
+    if (!element) {
+      return;
+    }
+
     const left = element.scrollLeft > 1;
     const right = element.scrollLeft + element.clientWidth < element.scrollWidth - 1;
+
     setEdges((current) =>
       current.left === left && current.right === right ? current : { left, right },
     );
@@ -39,26 +35,44 @@ export function RepresentativeStrip({
 
   useEffect(() => {
     const element = viewport.current;
-    if (!element) return;
+
+    if (!element) {
+      return;
+    }
+
     const observer = new ResizeObserver(updateEdges);
+
     observer.observe(element);
     const track = element.firstElementChild;
-    if (track) observer.observe(track);
+
+    if (track) {
+      observer.observe(track);
+    }
+
     return () => observer.disconnect();
   }, [updateEdges, result.items.length]);
 
   useEffect(() => {
     viewport.current?.scrollTo({ left: 0 });
-  }, [result.resetKey, fetcher]);
+  }, [result.resetKey]);
 
   useEffect(() => {
-    if (result.loading || result.error || result.hasMore || selectedId === 'all') return;
-    if (!result.items.some((representative) => representative.id === selectedId)) onSelect('all');
+    if (result.loading || result.error || result.hasMore || selectedId === 'all') {
+      return;
+    }
+
+    if (!result.items.some((representative) => representative.id === selectedId)) {
+      onSelect('all');
+    }
   }, [result.loading, result.error, result.hasMore, result.items, selectedId, onSelect]);
 
   function scroll(direction: -1 | 1) {
     const element = viewport.current;
-    if (!element) return;
+
+    if (!element) {
+      return;
+    }
+
     element.scrollBy({
       left: direction * Math.max(220, element.clientWidth * 0.75),
       behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
@@ -66,12 +80,19 @@ export function RepresentativeStrip({
   }
 
   function navigateCards(event: KeyboardEvent<HTMLDivElement>) {
-    if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+    if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) {
+      return;
+    }
+
     const buttons = Array.from(
       event.currentTarget.querySelectorAll<HTMLButtonElement>('[data-representative-card]'),
     );
     const current = buttons.findIndex((button) => button === event.target);
-    if (current < 0 || buttons.length === 0) return;
+
+    if (current < 0 || buttons.length === 0) {
+      return;
+    }
+
     event.preventDefault();
     const index =
       event.key === 'Home'
@@ -82,6 +103,7 @@ export function RepresentativeStrip({
               0,
               Math.min(buttons.length - 1, current + (event.key === 'ArrowRight' ? 1 : -1)),
             );
+
     buttons[index]?.focus({ preventScroll: true });
     buttons[index]?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }
@@ -134,11 +156,13 @@ export function RepresentativeStrip({
         onScroll={(event) => {
           updateEdges();
           const element = event.currentTarget;
+
           if (
             element.scrollLeft > 0 &&
             element.scrollWidth - element.scrollLeft - element.clientWidth < 160
-          )
+          ) {
             result.loadMore();
+          }
         }}
       >
         <div className="flex w-max min-w-full gap-3 px-0.5 pb-2">

@@ -1,21 +1,41 @@
 import { Link, useNavigate, useParams } from 'react-router';
-import { useDemoSessionStore } from '@/stores/sessionStore';
-import { useWorkdayStore } from '@/stores/workdayStore';
+import { useSession } from '@/hooks/useSession';
+import { useSchedule } from '@/hooks/useWorkdayQueries';
+import { useVisitDetails } from '@/hooks/useVisitDetails';
+import { errorMessage } from '@/api/http';
+import { QueryFeedback } from '@/components/ui/QueryControls';
 import { VisitStatusBadge } from '@/components/workday/VisitStatusBadge';
 import { Avatar } from '@/components/ui/Avatar';
 import { Icon } from '@/components/ui/Icon';
 import { WorkdayMap } from '@/components/map/WorkdayMap';
-import { DemoClientContact, VisitActionPanel } from '@/components/representative/VisitActionPanel';
+import { VisitActionPanel } from '@/components/representative/VisitActionPanel';
 
 export default function MeetingPage() {
   const { orderId } = useParams<{ orderId: string }>();
   const navigate = useNavigate();
-  const user = useDemoSessionStore((state) => state.user);
-  const visits = useWorkdayStore((state) => state.visits);
-  const routes = useWorkdayStore((state) => state.routes);
-  const office = useWorkdayStore((state) => state.office);
-  const alerts = useWorkdayStore((state) => state.alerts);
-  const visit = useWorkdayStore((state) => state.visits.find((item) => item.id === orderId));
+  const { data: user } = useSession();
+  const schedule = useSchedule();
+  const result = useVisitDetails(orderId ?? null);
+  const visits = schedule.data?.visits ?? [];
+  const routes = schedule.data?.route ? [schedule.data.route] : [];
+  const alerts = result.details?.alerts ?? [];
+  const visit = result.details?.visit;
+
+  if (!visit) {
+    return (
+      <section className="p-5">
+        <Link to="/representative" className="inline-flex min-h-11 items-center">
+          Мой день
+        </Link>
+        <QueryFeedback
+          loading={result.loading}
+          error={result.error}
+          retry={result.refetch}
+          loadingMessage="Загружаем встречу…"
+        />
+      </section>
+    );
+  }
 
   if (!visit || !user?.representativeId || visit.representativeId !== user.representativeId) {
     return (
@@ -68,12 +88,12 @@ export default function MeetingPage() {
           className="mt-4 h-[260px] rounded-xl md:mt-0 md:h-[480px]"
           visits={visits.filter((item) => item.representativeId === user.representativeId)}
           routes={routes.filter((item) => item.representativeId === user.representativeId)}
-          office={office}
+          offices={schedule.data?.offices}
           selectedRepresentativeId={user.representativeId}
           selectedVisitId={visit.id}
           alertVisitIds={alerts
             .filter((alert) => alert.status === 'open')
-            .map((alert) => alert.visitId)}
+            .flatMap((alert) => alert.orderIds)}
           onOpenVisit={(id) => {
             if (
               visits.some(
@@ -101,7 +121,6 @@ export default function MeetingPage() {
               <h3 className="text-[16px] font-semibold">{visit.client}</h3>
               <p className="mt-1 text-[12px] text-muted">{visit.product}</p>
             </div>
-            <DemoClientContact visit={visit} />
           </section>
 
           <dl className="mt-5 grid grid-cols-2 gap-3">
@@ -117,6 +136,14 @@ export default function MeetingPage() {
             </div>
           </dl>
 
+          <QueryFeedback
+            loading={schedule.isLoading}
+            error={errorMessage(schedule.error)}
+            retry={() => void schedule.refetch()}
+          />
+          {result.error && (
+            <QueryFeedback loading={false} error={result.error} retry={result.refetch} />
+          )}
           <VisitActionPanel visit={visit} />
         </div>
       </div>

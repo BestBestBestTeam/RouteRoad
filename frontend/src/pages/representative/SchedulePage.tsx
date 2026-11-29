@@ -1,20 +1,20 @@
 import { Link } from 'react-router';
-import { useDemoSessionStore } from '@/stores/sessionStore';
-import { useWorkdayStore } from '@/stores/workdayStore';
+import { useSession } from '@/hooks/useSession';
+import { useSchedule } from '@/hooks/useWorkdayQueries';
+import { errorMessage } from '@/api/http';
+import { QueryFeedback } from '@/components/ui/QueryControls';
 import { VisitStatusBadge } from '@/components/workday/VisitStatusBadge';
 import { isActiveVisit } from '@/utils/workday';
-import { getRouteVisits } from '@/utils/schedule';
 import { formatServiceDate } from '@/utils/date';
 import { Icon } from '@/components/ui/Icon';
 import { EmptySchedule } from '@/components/representative/EmptySchedule';
 
 export default function SchedulePage() {
-  const user = useDemoSessionStore((state) => state.user);
-  const visits = useWorkdayStore((state) => state.visits);
-  const routes = useWorkdayStore((state) => state.routes);
-  const serviceDate = useWorkdayStore((state) => state.serviceDate);
-  const route = routes.find((item) => item.representativeId === user?.representativeId);
-  const ownVisits = getRouteVisits(route, visits);
+  const { data: user } = useSession();
+  const result = useSchedule();
+  const route = result.data?.route;
+  const serviceDate = result.data?.date;
+  const ownVisits = result.data?.visits ?? [];
   const completed = ownVisits.filter((visit) => visit.status === 'completed').length;
   const [nextVisit, ...upcoming] = ownVisits.filter(isActiveVisit);
 
@@ -29,11 +29,16 @@ export default function SchedulePage() {
             Мой день
           </h1>
           <p className="mt-3 text-xs leading-relaxed text-muted">
-            {formatServiceDate(serviceDate)} · {user?.name}
+            {serviceDate ? formatServiceDate(serviceDate) : 'Загрузка дня'} · {user?.name}
           </p>
         </div>
       </header>
-      {!route ? (
+      <QueryFeedback
+        loading={result.isLoading}
+        error={errorMessage(result.error)}
+        retry={() => void result.refetch()}
+      />
+      {!result.data ? null : !route ? (
         <EmptySchedule />
       ) : (
         <>

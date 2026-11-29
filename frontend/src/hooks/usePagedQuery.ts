@@ -1,46 +1,41 @@
-import { useEffect, useState } from 'react';
-import { useWorkdayStore } from '@/stores/workdayStore';
+import { useQuery } from '@tanstack/react-query';
+import { workdayApi } from '@/api/workdayApi';
+import { errorMessage } from '@/api/http';
 import type { PageResult } from '@/types/workdayQuery';
+import { useSession } from './useSession';
 
-/** Query functions own filtering/paging. Stale responses cannot replace newer results. */
-export function usePagedQuery<Q, T>(fetcher: (query: Q) => Promise<PageResult<T>>, query: Q) {
-  const revision = useWorkdayStore((state) => state.revision);
-  const [retry, setRetry] = useState(0);
-  const [result, setResult] = useState<{
-    query: Q;
-    revision: number;
-    retry: number;
-    data?: PageResult<T>;
-    receivedAt: number;
-    error?: string;
-  }>();
-  useEffect(() => {
-    let active = true;
-    void fetcher(query).then(
-      (data) => {
-        if (active) setResult({ query, revision, retry, data, receivedAt: Date.now() });
-      },
-      (error: unknown) => {
-        if (active)
-          setResult({
-            query,
-            revision,
-            retry,
-            receivedAt: Date.now(),
-            error: error instanceof Error ? error.message : 'Не удалось загрузить список.',
-          });
-      },
-    );
-    return () => {
-      active = false;
-    };
-  }, [fetcher, query, revision, retry]);
-  const current = result?.query === query && result.revision === revision && result.retry === retry;
+const listKeys = new Map<unknown, string>([
+  [workdayApi.listRequests, 'orders'],
+  [workdayApi.listRepresentatives, 'couriers'],
+  [workdayApi.listHistory, 'history'],
+  [workdayApi.listAlerts, 'alerts'],
+]);
+
+/** Фильтры и страница входят в ключ: ответы разных списков не заменяют друг друга. */
+export function usePagedQuery<Q, T>(
+  fetcher: (query: Q, signal?: AbortSignal) => Promise<PageResult<T>>,
+  query: Q,
+  enabled = true,
+) {
+  const { data: user } = useSession();
+  const key = listKeys.get(fetcher);
+
+  if (!key) {
+    throw new Error('Для нового списка укажите уникальный query key.');
+  }
+
+  const result = useQuery({
+    queryKey: ['workday', user?.id, key, query],
+    queryFn: ({ signal }) => fetcher(query, signal),
+    enabled: Boolean(user) && enabled,
+    refetchInterval: 15_000,
+  });
+
   return {
-    data: current ? result.data : undefined,
-    receivedAt: current ? result.receivedAt : 0,
-    error: current ? result.error : undefined,
-    loading: !current,
-    refetch: () => setRetry((value) => value + 1),
+    data: result.data,
+    receivedAt: result.dataUpdatedAt,
+    error: errorMessage(result.error),
+    loading: result.isLoading,
+    refetch: () => void result.refetch(),
   };
 }

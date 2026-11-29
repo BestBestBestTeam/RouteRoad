@@ -10,6 +10,7 @@ export function FilterField({ label, children }: { label: string; children: Reac
     </label>
   );
 }
+
 export function QueryFeedback({
   loading,
   error,
@@ -21,7 +22,7 @@ export function QueryFeedback({
   retry: () => void;
   loadingMessage?: string;
 }) {
-  if (error)
+  if (error) {
     return (
       <div
         role="alert"
@@ -33,12 +34,15 @@ export function QueryFeedback({
         </Button>
       </div>
     );
+  }
+
   return loading ? (
     <p role="status" className="p-4 text-sm text-muted">
       {loadingMessage}
     </p>
   ) : null;
 }
+
 export function Pagination({
   total,
   page,
@@ -51,6 +55,7 @@ export function Pagination({
   onPage: (page: number) => void;
 }) {
   const pages = Math.max(1, Math.ceil(total / pageSize));
+
   return (
     <div
       className="flex flex-wrap items-center justify-between gap-4 rounded-xl bg-white p-4 text-sm"

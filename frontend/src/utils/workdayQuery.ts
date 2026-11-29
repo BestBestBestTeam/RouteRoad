@@ -38,7 +38,7 @@ export const DEFAULT_ALERT_QUERY: Readonly<AlertQuery> = Object.freeze({
   pageSize: 10,
 });
 
-/** Generic numeric normalization only; business filtering belongs to the API adapter. */
+/** Приводим только числа пагинации; бизнес-фильтры обрабатывает API. */
 export function normalizePageQuery(query: Partial<PageQuery>): PageQuery {
   const page =
     typeof query.page === 'number' && Number.isFinite(query.page)
@@ -48,5 +48,6 @@ export function normalizePageQuery(query: Partial<PageQuery>): PageQuery {
     typeof query.pageSize === 'number' && Number.isFinite(query.pageSize)
       ? Math.min(100, Math.max(1, Math.floor(query.pageSize)))
       : 10;
+
   return { page, pageSize };
 }

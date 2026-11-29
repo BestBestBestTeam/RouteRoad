@@ -1,19 +1,14 @@
-import { createDemoWorkdayApi } from '@/api/mock/demoWorkdayApi';
-import { readDemoApiSettings } from '@/config/demoApi';
+import { workdayResourceApi } from './resources/workdayApi';
+import { ordersApi } from './resources/ordersApi';
+import { couriersApi } from './resources/couriersApi';
+import { alertsApi } from './resources/alertsApi';
+import { historyApi } from './resources/historyApi';
 
-export type { WorkdayApi, VisitDetails } from '@/types/workdayApi';
-
-const settings = import.meta.env.DEV ? readDemoApiSettings(import.meta.env) : undefined;
-
-// Replace this adapter with Java HTTP calls after agreeing the contract.
-export const workdayApi = createDemoWorkdayApi(
-  settings
-    ? {
-        latencyMs: settings.latencyMs,
-        failOperation: (operation, attempt) =>
-          attempt === 1 && settings.failOnce.includes(operation)
-            ? `Тестовая ошибка ${operation}. Повторите операцию.`
-            : undefined,
-      }
-    : undefined,
-);
+/** Единый вход для UI. Реализация каждой группы ручек находится в resources/. */
+export const workdayApi = {
+  ...workdayResourceApi,
+  ...ordersApi,
+  ...couriersApi,
+  ...alertsApi,
+  ...historyApi,
+};

@@ -1,5 +1,5 @@
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router';
-import { useDemoSessionStore } from '@/stores/sessionStore';
+import { useSession } from '@/hooks/useSession';
 import LoginPage from '@/pages/LoginPage';
 import DashboardPage from '@/pages/dispatcher/DashboardPage';
 import RequestsPage from '@/pages/dispatcher/RequestsPage';
@@ -14,15 +14,26 @@ import StatusPage from '@/pages/StatusPage';
 import { ProtectedRoute } from '@/routes/ProtectedRoute';
 import { DispatcherLayout } from '@/components/layout/DispatcherLayout';
 import { RepresentativeLayout } from '@/components/layout/RepresentativeLayout';
+import { ConnectionNotice } from '@/components/layout/ConnectionNotice';
 
 function RoleHome() {
-  const role = useDemoSessionStore((state) => state.role);
-  return <Navigate to={role ? `/${role}` : '/login'} replace />;
+  const session = useSession();
+
+  if (session.isPending) {
+    return (
+      <p role="status" className="p-6">
+        Проверяем сессию…
+      </p>
+    );
+  }
+
+  return <Navigate to={session.data ? `/${session.data.role}` : '/login'} replace />;
 }
 
 export function AppRouter() {
   return (
     <BrowserRouter>
+      <ConnectionNotice />
       <Routes>
         <Route path="/" element={<RoleHome />} />
         <Route path="/login" element={<LoginPage />} />
