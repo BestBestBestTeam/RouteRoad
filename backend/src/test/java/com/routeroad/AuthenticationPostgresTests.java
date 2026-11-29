@@ -1,8 +1,8 @@
 package com.routeroad;
 
-import com.routeroad.auth.application.AccountService;
-import com.routeroad.shared.infrastructure.AppUserRepository;
-import com.routeroad.simulation.infrastructure.ScenarioStateRepository;
+import com.routeroad.auth.application.service.AccountService;
+import com.routeroad.shared.infrastructure.repository.AppUserRepository;
+import com.routeroad.simulation.infrastructure.repository.ScenarioStateRepository;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -51,6 +51,7 @@ class AuthenticationPostgresTests {
     @BeforeAll void requireEmptyScenario() {
         assumeTrue(scenarios.count() == 0, "Existing scenario must be preserved; tests require empty local DB");
     }
+
     @BeforeEach void prepareRuntimeHashes() {
         jdbc.update("update app_user set password_hash = ? where login in ('repo-dispatcher', 'repo-representative')", passwords.encode(password));
     }
@@ -64,11 +65,13 @@ class AuthenticationPostgresTests {
                 .andExpect(status().isOk()).andReturn();
         return new Client(session, json.readTree(result.getResponse().getContentAsString()).get("csrf_token").asString());
     }
+
     private org.springframework.test.web.servlet.ResultActions register(Client client, String login, UUID courier, UUID scenario) throws Exception {
         return mvc.perform(post("/api/auth/register").session(client.session()).header("X-CSRF-Token", client.token())
                 .header("X-Scenario-ID", scenario).contentType("application/json").content(json.writeValueAsString(
                         Map.of("login", login, "password", password, "name", "Тестовый представитель", "courier_id", courier))));
     }
+
     @Test void fullLifecycleUsesPostgresAndKeepsDispatcherSession() throws Exception {
         var client = login("repo-dispatcher");
         var created = register(client, "auth-test-new", FREE_COURIER, SCENARIO).andExpect(status().isCreated())
@@ -90,6 +93,7 @@ class AuthenticationPostgresTests {
         assertThat(representative.session().isInvalid()).isTrue();
         mvc.perform(get("/api/me")).andExpect(status().isUnauthorized());
     }
+
     @Test void databaseLookupsProtectRegistrationAndMissingScenario() throws Exception {
         var client = login("repo-dispatcher");
         register(client, "repo-dispatcher", FREE_COURIER, SCENARIO).andExpect(status().isConflict());
@@ -98,6 +102,7 @@ class AuthenticationPostgresTests {
         register(client, "auth-new", FREE_COURIER, UUID.randomUUID()).andExpect(status().isConflict());
         register(login("repo-representative"), "auth-new", FREE_COURIER, SCENARIO).andExpect(status().isForbidden());
     }
+
     @Test void emptyScenarioIsRejectedWithoutCreatingState() throws Exception {
         var client = login("repo-dispatcher");
         scenarios.deleteAll(); scenarios.flush();
@@ -105,6 +110,7 @@ class AuthenticationPostgresTests {
                 .andExpect(jsonPath("$.error.code").value("SCENARIO_RESET"));
         assertThat(scenarios.count()).isZero();
     }
+
     @Test void explicitDispatcherInitializationIsIdempotentAndDoesNotResetPassword() {
         accounts.initializeDispatcher("auth-bootstrap", password, "Первый диспетчер");
         String original = users.findByLogin("auth-bootstrap").orElseThrow().getPasswordHash();

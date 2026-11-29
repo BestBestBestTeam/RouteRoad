@@ -1,6 +1,6 @@
 package com.routeroad;
 
-import com.routeroad.simulation.infrastructure.ScenarioStateRepository;
+import com.routeroad.simulation.infrastructure.repository.ScenarioStateRepository;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -24,7 +24,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 import static org.mockito.Mockito.when;
 
-/** Real TCP, embedded Tomcat, cookie sessions and PostgreSQL. Committed fixtures are removed in finally. */
+/** Проверяет HTTP по TCP со встроенным Tomcat, сессиями на cookie и PostgreSQL. Записанные тестовые данные удаляются в finally. */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @ActiveProfiles("local")
 @EnabledIfEnvironmentVariable(named = "ROUTEROAD_REPOSITORY_TESTS", matches = "true")
@@ -40,7 +40,7 @@ class ReadActionsLiveHttpPostgresTests {
     @Autowired JsonMapper json;
     @MockitoBean java.time.Clock realClock;
     @org.springframework.test.context.bean.override.mockito.MockitoSpyBean
-    com.routeroad.orders.infrastructure.JpaOrderReader orderReader;
+    com.routeroad.orders.infrastructure.reader.JpaOrderReader orderReader;
     private static final String ORDER="a0f8d300-0000-4000-8000-000000000005";
     private static final String OTHER="a0f8d300-0000-4000-8000-000000000004";
     private static final String COURIER="a0f8d200-0000-4000-8000-000000000001";
@@ -48,12 +48,14 @@ class ReadActionsLiveHttpPostgresTests {
     private static final Instant REAL=Instant.parse("2099-11-09T09:00:10Z");
     private static final Instant DEADLINE=Instant.parse("2099-11-09T09:13:00Z");
     private String origin() { return "http://localhost:" + port; }
+
     private HttpResponse<String> get(HttpClient client, String path, int expected) throws Exception {
         var response = client.send(HttpRequest.newBuilder(URI.create(origin()+path)).GET().build(), HttpResponse.BodyHandlers.ofString());
         System.out.printf("Live HTTP GET %s -> %d%n", path, response.statusCode());
         assertThat(response.statusCode()).as(path).isEqualTo(expected);
         return response;
     }
+
     private String login(HttpClient client, String login, String password) throws Exception {
         var initial = get(client, "/api/me", 401);
         var response = client.send(HttpRequest.newBuilder(URI.create(origin()+"/api/auth/login"))
@@ -62,8 +64,12 @@ class ReadActionsLiveHttpPostgresTests {
                 .POST(HttpRequest.BodyPublishers.ofString(json.writeValueAsString(Map.of("login",login,"password",password))))
                 .build(), HttpResponse.BodyHandlers.ofString());
         assertThat(response.statusCode()).isEqualTo(200);
-        return json.readTree(response.body()).get("csrf_token").asString();
+        var profile = json.readTree(response.body());
+        String role = login.equals("repo-dispatcher") ? "dispatcher" : "representative";
+        assertThat(profile.get("role").asString()).isEqualTo(role);
+        return profile.get("csrf_token").asString();
     }
+
     private HttpResponse<String> post(HttpClient client,String path,String token,String body,String media,int status) throws Exception {
         var request=HttpRequest.newBuilder(URI.create(origin()+path)).header("Origin",origin());
         if(token!=null) request.header("X-CSRF-Token",token);
@@ -74,25 +80,30 @@ class ReadActionsLiveHttpPostgresTests {
         assertThat(response.body()).doesNotContain("password_hash","stackTrace","private-config","private-body");
         return response;
     }
+
     private tools.jackson.databind.JsonNode read(HttpClient client,String path,int status) throws Exception {
         var before=digests();var response=get(client,path,status);
         assertThat(digests()).as("GET must not mutate business rows").isEqualTo(before);
         return json.readTree(response.body());
     }
+
     private tools.jackson.databind.JsonNode orderIn(tools.jackson.databind.JsonNode array,String id) {
         for(var item:array) if(item.get("id").asString().equals(id)) return item;
         throw new AssertionError("Missing order: "+id);
     }
+
     private void clock(Instant now,double speed) {
         jdbc.update("update scenario_state set model_anchor_at=?,real_anchor_at=?,speed=?",now.atOffset(java.time.ZoneOffset.UTC),REAL.atOffset(java.time.ZoneOffset.UTC),speed);
         org.mockito.Mockito.when(realClock.instant()).thenReturn(REAL);
     }
+
     private HttpClient client() {
         return HttpClient.newBuilder().cookieHandler(new CookieManager(null,CookiePolicy.ACCEPT_ALL)).build();
     }
+
     @Test void realHttpUsesTheFullStackAndLeavesThePersistentDatabaseUnchanged() throws Exception {
         assumeTrue(scenarios.count()==0,"Existing scenario must be preserved");
-        // Cleanup must never overlap pre-existing records, even if an earlier interrupted test left fixtures.
+        // Очистка не должна затронуть существующие записи, даже если их оставил прерванный тест.
         for (String table:TABLES) {
             if (!table.equals("planning_run")) {
                 String key = switch (table) {
@@ -107,6 +118,7 @@ class ReadActionsLiveHttpPostgresTests {
         var before = digests();
         when(realClock.instant()).thenReturn(Instant.parse("2099-11-09T09:00:10Z"));
         String password = UUID.randomUUID().toString();
+        String registeredLogin = "live-enum-" + UUID.randomUUID();
         var transaction = new TransactionTemplate(transactions);
         try {
             transaction.executeWithoutResult(status -> {
@@ -114,7 +126,7 @@ class ReadActionsLiveHttpPostgresTests {
                         new ClassPathResource("schedule-fixtures.sql"),new ClassPathResource("map-fixtures.sql"),new ClassPathResource("alert-fixtures.sql")).execute(dataSource);
                 jdbc.update("update app_user set password_hash=? where login in ('repo-dispatcher','repo-representative')",passwords.encode(password));
             });
-            jdbc.update("update alert set status='resolved',resolved_at=created_at where status='open' and id<>cast(? as uuid)",GROUP);
+            jdbc.update("update alert set status='RESOLVED',resolved_at=created_at where status='OPEN' and id<>cast(? as uuid)",GROUP);
             jdbc.update("update service_order set status='ARRIVED' where id in (cast(? as uuid),cast(? as uuid))",ORDER,OTHER);
             clock(DEADLINE.minusSeconds(1),1);
             org.mockito.stubbing.Answer<Object> readTransaction=invocation->{
@@ -152,6 +164,32 @@ class ReadActionsLiveHttpPostgresTests {
                                 Map.of("login","unused-stale-registration","password",password,"name","Test name","courier_id",COURIER)))).build();
                 var staleResponse=dispatcher.send(stale,HttpResponse.BodyHandlers.ofString());
                 assertThat(staleResponse.statusCode()).isEqualTo(409);
+                assertThat(read(dispatcher, "/api/me", 200).get("role").asString()).isEqualTo("dispatcher");
+                var register = HttpRequest.newBuilder(URI.create(origin() + "/api/auth/register"))
+                        .header("Origin", origin()).header("X-CSRF-Token", dispatcherToken)
+                        .header("X-Scenario-ID", "a0f8db00-0000-4000-8000-000000000001")
+                        .header("Content-Type", "application/json")
+                        .POST(HttpRequest.BodyPublishers.ofString(json.writeValueAsString(Map.of(
+                                "login", registeredLogin, "password", password, "name", "Test representative",
+                                "courier_id", "a0f8d200-0000-4000-8000-000000000002")))).build();
+                var registered = dispatcher.send(register, HttpResponse.BodyHandlers.ofString());
+                assertThat(registered.statusCode()).isEqualTo(201);
+                assertThat(json.readTree(registered.body()).get("role").asString()).isEqualTo("representative");
+                assertThat(jdbc.queryForObject("select role from app_user where login = ?", String.class, registeredLogin))
+                        .isEqualTo("REPRESENTATIVE");
+                try (var newRepresentative = client()) {
+                    String token = login(newRepresentative, registeredLogin, password);
+                    var patch = HttpRequest.newBuilder(URI.create(origin() + "/api/me"))
+                            .header("X-CSRF-Token", token).header("Content-Type", "application/json")
+                            .method("PATCH", HttpRequest.BodyPublishers.ofString("{\"name\":\"Updated representative\"}"))
+                            .build();
+                    var renamed = newRepresentative.send(patch, HttpResponse.BodyHandlers.ofString());
+                    assertThat(renamed.statusCode()).isEqualTo(200);
+                    assertThat(json.readTree(renamed.body()).get("role").asString()).isEqualTo("representative");
+                    assertThat(read(newRepresentative, "/api/me", 200).get("name").asString()).isEqualTo("Updated representative");
+                    post(newRepresentative, "/api/auth/logout", token, "", null, 204);
+                    get(newRepresentative, "/api/me", 401);
+                }
                 jdbc.update("update scenario_state set config=cast(? as jsonb)","{\"algorithm\":\"private-config\"}");
                 var internal=read(dispatcher,"/api/workday",500);
                 assertThat(internal.get("error").get("code").asString()).isEqualTo("INTERNAL_ERROR");
@@ -186,7 +224,7 @@ class ReadActionsLiveHttpPostgresTests {
                 var started=read(representative,"/api/orders/"+ORDER,200);
                 assertThat(started.get("order").get("available_actions").toString()).isEqualTo("[\"COMPLETED\",\"REPORT_DELAY\"]");
                 jdbc.update("update service_order set status='ARRIVED' where id=cast(? as uuid)",ORDER);
-                jdbc.update("update alert_order set status='resolved',resolved_at=cast('2099-11-09T09:13:00Z' as timestamptz) where alert_id=cast(? as uuid) and order_id=cast(? as uuid)",GROUP,ORDER);
+                jdbc.update("update alert_order set status='RESOLVED',resolved_at=cast('2099-11-09T09:13:00Z' as timestamptz) where alert_id=cast(? as uuid) and order_id=cast(? as uuid)",GROUP,ORDER);
                 var resolved=read(representative,"/api/orders/"+ORDER,200);
                 assertThat(resolved.get("order").get("available_actions").toString()).contains("IN_PROGRESS");
                 assertThat(read(dispatcher,"/api/alerts?status=open",200).get("items").get(0).get("available_actions").isEmpty()).isTrue();
@@ -197,6 +235,7 @@ class ReadActionsLiveHttpPostgresTests {
             }
         } finally {
             transaction.executeWithoutResult(status -> {
+                jdbc.update("delete from app_user where login = ?", registeredLogin);
                 for (String table:List.of("alert_order","alert","business_event","assignment","route_stop","route",
                         "planning_run","api_command","service_order","app_user","courier","office","scenario_state")) {
                     String where = table.equals("planning_run") ? "plan_version between 9000000000000000001 and 9000000000000000003"
@@ -210,6 +249,7 @@ class ReadActionsLiveHttpPostgresTests {
             System.out.println("Live HTTP fixtures removed; all 13 table digests, Flyway history and sequence unchanged.");
         }
     }
+
     private Map<String,String> digests() {
         var result=new LinkedHashMap<String,String>();
         for (String table:TABLES)

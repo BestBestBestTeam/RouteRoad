@@ -1,13 +1,15 @@
 package com.routeroad.couriers.api;
 
-import com.routeroad.auth.api.ApiError;
-import com.routeroad.couriers.application.CourierQueryService;
-import com.routeroad.couriers.application.CourierScheduleService;
-import com.routeroad.couriers.application.CourierNotFoundException;
+import com.routeroad.auth.api.dto.ApiError;
+import com.routeroad.couriers.api.dto.CourierView;
+import com.routeroad.couriers.api.dto.ScheduleView;
+import com.routeroad.couriers.application.service.CourierQueryService;
+import com.routeroad.couriers.application.service.CourierScheduleService;
+import com.routeroad.couriers.application.exception.CourierNotFoundException;
 import org.springframework.security.core.Authentication;
-import com.routeroad.shared.api.Page;
-import com.routeroad.shared.api.QueryParameters;
-import com.routeroad.simulation.application.ScenarioNotInitializedException;
+import com.routeroad.shared.api.dto.Page;
+import com.routeroad.shared.api.mapper.QueryParameters;
+import com.routeroad.simulation.application.exception.ScenarioNotInitializedException;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import java.time.format.DateTimeParseException;

@@ -207,6 +207,12 @@ PostgreSQL-тесты сохраняют офлайн-конфликт чере�
 Live HTTP-тест читает `GET /api/history?type=sync_conflict` через Tomcat и cookie-сессию диспетчера.
 Публичный DTO, семь UI-категорий, авторизация и будущая POST /sync не меняются.
 
+### Миграция V4 — хранение перечислений
+
+`V4__normalize_enum_values.sql` приводит девять enum-колонок к именам Java-констант и обновляет связанные CHECK, DEFAULT и индекс открытых алертов по дедлайну. Java использует `@Enumerated(EnumType.STRING)`. Публичные JSON-значения, параметры запроса и документы JSONB сохраняют контрактный формат.
+
+Для общей БД адаптер Python должен записывать и читать `GREEDY` / `ORTOOLS` в `planning_run.algorithm` и `route.algorithm`. В Python-модели, HTTP и конфигурации сценария остаются `greedy` / `ortools`. Версию писателей нужно согласовать до применения V4 в общей среде.
+
 ### Порядок применения
 
 При запуске Spring Boot с профилем `local` Flyway:
@@ -269,8 +275,13 @@ com.routeroad
 ├── simulation
 └── shared
     ├── api
+    │   ├── controller
+    │   ├── dto
+    │   └── mapper
+    ├── application
     ├── config
-    └── error
+    ├── domain
+    └── infrastructure
 ```
 
 Функциональные пакеты создаются по мере реализации, без пустых классов и заглушек.
@@ -290,17 +301,30 @@ com.routeroad
 ```text
 orders/
 ├── api/
+│   └── dto/
 ├── application/
+│   ├── exception/
+│   ├── reader/
+│   └── service/
 ├── domain/
 └── infrastructure/
+    ├── entity/
+    ├── projection/
+    ├── reader/
+    ├── repository/
+    └── sql/
 ```
 
 | Слой | Назначение |
 |---|---|
-| `api` | REST-контроллеры и DTO |
-| `application` | Сценарии использования и управление транзакциями |
+| `api` | REST-контроллеры; в пакетах с несколькими DTO модели HTTP находятся в `api.dto` |
+| `application` | Сценарии использования и границы транзакций в `service`, контракты чтения в `reader`, прикладные исключения в `exception` |
 | `domain` | Бизнес-модели и правила |
 | `infrastructure` | JPA, репозитории, внешние интеграции |
+
+Прочие прикладные контракты находятся в `application.interfaces`, преобразователи — в `application.mapper`. В `shared.api` контроллер, преобразователь параметров запроса и общие DTO разделены между `controller`, `mapper` и `dto`.
+
+В каждом модуле `infrastructure` делится по назначению классов: `entity` для сущностей и ключей, `repository` для доступа к данным, `reader` для реализаций Reader, `sql` для SQL, `projection` для проекций запросов и `mapper` для преобразователей. Подпакет создаётся только при наличии классов. В `auth.infrastructure` дополнительно выделены `security` для Spring Security и `bootstrap` для инициализации диспетчера.
 
 Правила зависимостей:
 
@@ -315,7 +339,7 @@ Java отвечает за проверку и активацию результ
 
 ### JPA-модель хранения
 
-Реализованы 13 сущностей в `com.routeroad.<модуль>.infrastructure`:
+Реализованы 13 сущностей в подпакетах `infrastructure.entity` соответствующих модулей:
 
 | Модуль | Сущности |
 |---|---|
@@ -327,7 +351,7 @@ Java отвечает за проверку и активацию результ
 | `shared` | `AppUserEntity`, `ApiCommandEntity` |
 | `simulation` | `ScenarioStateEntity` |
 
-Перечисления находятся в `domain` соответствующих модулей. Составные ключи — `RouteStopId`, `AssignmentId`, `AlertOrderId`; lowercase-перечисления отображаются явными converters. `AssignmentEntity.planningRun` использует `@MapsId("planVersion")`, остальные межмодульные ссылки остаются скалярными UUID.
+Перечисления находятся в `domain` соответствующих модулей. Составные ключи — `RouteStopId`, `AssignmentId`, `AlertOrderId`; реляционные перечисления хранятся как имена констант через `@Enumerated(EnumType.STRING)`. `AssignmentEntity.planningRun` использует `@MapsId("planVersion")`, остальные межмодульные ссылки остаются скалярными UUID.
 
 JSONB отображается через `@JdbcTypeCode(SqlTypes.JSON)`: метрики — типизированный `PlanningMetrics` с ключами snake_case, объекты событий/запросов/конфигурации — `Map<String, Object>`, произвольный результат и ошибка команды — Jackson `JsonNode`. Метрики и история планирования читаются без изменения; `BusinessEventEntity` также помечена `@Immutable`. Времена передаются явно: business_event.created_at — реальное время создания Java-события, occurred_at — модельное; времена результатов Python остаются модельными. Автоматические временные аннотации не используются.
 
@@ -337,7 +361,7 @@ Hibernate работает с `ddl-auto=validate`: проверяет mapping, �
 
 ### Репозитории
 
-Реализованы 13 Spring Data JPA репозиториев в `infrastructure` соответствующих модулей. Для основных данных Java используются `JpaRepository`; `BusinessEventRepository` предоставляет создание и чтение событий без удаления. `PlanningRunRepository`, `RouteStopRepository` и `AssignmentRepository` имеют только методы чтения через Spring Data `Repository`, без общего базового интерфейса.
+Реализованы 13 Spring Data JPA репозиториев в подпакетах `infrastructure.repository` соответствующих модулей. Для основных данных Java используются `JpaRepository`; `BusinessEventRepository` предоставляет создание и чтение событий без удаления. `PlanningRunRepository`, `RouteStopRepository` и `AssignmentRepository` имеют только методы чтения через Spring Data `Repository`, без общего базового интерфейса.
 
 `RouteRepository` предоставляет чтение и единственный изменяющий запрос `setActive(id, active)`. Он обновляет только `is_active`, требует транзакции вызывающего кода, выполняет flush и очищает persistence context. Атомарное переключение маршрутов, проверки сценария, версий и отказов относятся к будущему application-сервису. Ограничение методов репозитория не заменяет правила владения данными и права PostgreSQL.
 
@@ -384,7 +408,7 @@ Login требует `Origin` с точным origin сервера (схема,
 
 `GET /api/workday?date=YYYY-MM-DD` доступен только диспетчеру: без сессии — 401, представитель — 403. GET не требует CSRF. При отсутствии `date` используется `scenario_state.service_date`, включая случай перехода вычисленных часов через полночь: автоматическая смена рабочего дня в MVP не реализуется. Пустой или некорректный `date` возвращает 400.
 
-Модуль `workday` содержит `api` (контроллер, `WorkdayView`, `WorkdayCounts`), `application` (`WorkdayService`, контракт `WorkdayReader`) и `infrastructure` (JPA-адаптер существующих репозиториев). Общий DTO `Clock` находится в `shared.api`, `OfficeView` — в `offices.api`. JPA-сущности в HTTP не возвращаются; зависимости и схема БД не изменены.
+Модуль `workday` содержит `api` (контроллер, `WorkdayView`, `WorkdayCounts`), `application` (`WorkdayService`, контракт `WorkdayReader`) и `infrastructure` (JPA-адаптер существующих репозиториев). Общий DTO `Clock` находится в `shared.api.dto`, `OfficeView` — в `offices.api`. JPA-сущности в HTTP не возвращаются; зависимости и схема БД не изменены.
 
 Ответ `WorkdayView` содержит ровно `{date, counts, has_routes, algorithm, offices, clock}`. Поле `algorithm`
 читается из `scenario_state.config.algorithm` через `JpaScenarioReader` → `ScenarioClockQuery` из того же снимка сценария,
@@ -415,11 +439,11 @@ Login требует `Origin` с точным origin сервера (схема,
 
 ## Список заявок
 
-`GET /api/orders` доступен только dispatcher (без сессии 401, представитель 403), CSRF для GET не требуется. Параметры: необязательные date/search/status/courier_id/assigned, page от 1, page_size 1–100 (по умолчанию 10). Дата по умолчанию и Clock вычисляются общим `simulation.application.ScenarioClockQuery`, который используется также сводкой. Отсутствующий сценарий даёт прежний 409 SCENARIO_NOT_INITIALIZED.
+`GET /api/orders` доступен только dispatcher (без сессии 401, представитель 403), CSRF для GET не требуется. Параметры: необязательные date/search/status/courier_id/assigned, page от 1, page_size 1–100 (по умолчанию 10). Дата по умолчанию и Clock вычисляются общим `simulation.application.service.ScenarioClockQuery`, который используется также сводкой. Отсутствующий сценарий даёт прежний 409 SCENARIO_NOT_INITIALIZED.
 
-В `orders` реализованы OrderController → OrderQueryService → OrderReader → JpaOrderReader и DTO OrderView/AssignmentView. Page<T> и Actor находятся в shared.api, Clock переиспользуется. JPA-сущности не сериализуются; version, plan_version, source_order_version и revision передаются строками. Actor берётся из выбранного PLAN_ACTIVATED и app_user, для actor_id=NULL возвращается `{id:null,name:"Система",role:"system"}`. courier_name берётся из courier; reason_text передаётся без пересборки.
+В `orders` реализованы OrderController → OrderQueryService → OrderReader → JpaOrderReader и DTO OrderView/AssignmentView. Page<T> и Actor находятся в `shared.api.dto`, Clock переиспользуется. JPA-сущности не сериализуются; version, plan_version, source_order_version и revision передаются строками. Actor берётся из выбранного PLAN_ACTIVATED и app_user, для actor_id=NULL возвращается `{id:null,name:"Система",role:"system"}`. courier_name берётся из courier; reason_text передаётся без пересборки.
 
-`planning.infrastructure.ConfirmedOrderSnapshotSql` — единое правило переноса и назначения для списка/карточки заявок, счётчиков workday и представителей; `OrderReadSql` использует этот общий фрагмент. Перенесённая заявка остаётся в исходном дне с day_status=RESCHEDULED; её текущие status и service_date не подменяются. Повторные события переноса не создают дубликаты. Новая заявка имеет assignment=null; подтверждённое неназначенное решение возвращается отдельным объектом с причиной и NULL-ссылками.
+`planning.infrastructure.sql.ConfirmedOrderSnapshotSql` — единое правило переноса и назначения для списка/карточки заявок, счётчиков workday и представителей; `OrderReadSql` использует этот общий фрагмент. Перенесённая заявка остаётся в исходном дне с day_status=RESCHEDULED; её текущие status и service_date не подменяются. Повторные события переноса не создают дубликаты. Новая заявка имеет assignment=null; подтверждённое неназначенное решение возвращается отдельным объектом с причиной и NULL-ссылками.
 
 Поиск без учёта регистра работает по number, client_name, address, district, product. `%`, `_` и `!` трактуются как литералы. status фильтрует day_status. assigned=true выбирает подтверждённое назначение представителю на выбранный день; assigned=false включает новые, неназначенные и перенесённые с этого дня заявки. courier_id использует того же текущего представителя. Все фильтры применяются в PostgreSQL до LIMIT/OFFSET; total считается по всей фильтрованной выборке. Сортировка number/id стабильна на одном наборе данных. Список и total читаются в общей readOnly/REPEATABLE_READ-транзакции.
 
@@ -445,7 +469,7 @@ Resolution строится из resolved_at/by/reason и app_user; NULL resolve
 
 `GET /api/couriers` доступен только dispatcher: без сессии 401, представитель 403; CSRF для GET не требуется. Параметры: date, search, is_available, has_open_alerts, workload=assigned|unassigned, page от 1 и page_size 1–100 (по умолчанию 10). Дата по умолчанию и Clock берутся через ScenarioClockQuery; отсутствие сценария даёт 409 SCENARIO_NOT_INITIALIZED.
 
-Цепочка `CourierController → CourierQueryService → CourierReader → JpaCourierReader → CourierRepository` возвращает Page<CourierView>. DTO содержит id, name, office_id, shift_start, shift_end, position (lat/lon/at либо null), is_available, total_orders, completed_orders, open_alert_count, available_actions. Общие Page/Clock переиспользуются, Position находится в shared.api. revision передаётся строкой. Для диспетчера available_actions пуст: REFUSE_WORKDAY относится к действиям представителя.
+Цепочка `CourierController → CourierQueryService → CourierReader → JpaCourierReader → CourierRepository` возвращает Page<CourierView>. DTO содержит id, name, office_id, shift_start, shift_end, position (lat/lon/at либо null), is_available, total_orders, completed_orders, open_alert_count, available_actions. Общие Page/Clock переиспользуются, Position находится в `shared.api.dto`. revision передаётся строкой. Для диспетчера available_actions пуст: REFUSE_WORKDAY относится к действиям представителя.
 
 total_orders включает все текущие подтверждённые назначения выбранного дня, в том числе COMPLETED/CANCELLED и необычные NEW/UNASSIGNED с сохранённым назначением. completed_orders — их подмножество COMPLETED. workload=assigned означает наличие ASSIGNED/EN_ROUTE/ARRIVED/IN_PROGRESS; unassigned — отсутствие таких встреч. Перенесённые с выбранного дня заявки и неподтверждённые планы не учитываются. Доступность независима от нагрузки и относится к текущему сценарию; отдельной истории доступности по датам нет.
 
@@ -663,7 +687,7 @@ Origin и остальные правила доступа не меняются
 - Базовая вертикальная архитектура.
 - PostgreSQL 18.6 через Docker Compose.
 - JDBC-подключение и настройки Hibernate.
-- Успешно применённые миграции Flyway V1, V2 и V3.
+- Миграции Flyway V1–V4, проверенные на PostgreSQL.
 - 13 предметных таблиц и ограничения целостности.
 - 13 JPA-сущностей, проверенных на PostgreSQL с `ddl-auto=validate`.
 - 13 репозиториев и откатываемые PostgreSQL-проверки запросов.

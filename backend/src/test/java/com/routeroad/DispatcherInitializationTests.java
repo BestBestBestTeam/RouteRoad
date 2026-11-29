@@ -1,6 +1,8 @@
 package com.routeroad;
 
-import com.routeroad.auth.application.*;
+import com.routeroad.auth.application.Account;
+import com.routeroad.auth.application.interfaces.AccountStore;
+import com.routeroad.auth.application.service.AccountService;
 import com.routeroad.shared.domain.AppUserRole;
 import org.junit.jupiter.api.Test;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -17,6 +19,7 @@ class DispatcherInitializationTests {
                 .isInstanceOf(IllegalStateException.class);
         verifyNoInteractions(store, encoder);
     }
+
     @Test void existingDispatcherIsUnchanged() {
         var store = mock(AccountStore.class);
         var encoder = mock(PasswordEncoder.class);
@@ -25,6 +28,7 @@ class DispatcherInitializationTests {
         verifyNoInteractions(encoder);
         verify(store, never()).create(any(), any(), any(), any(), any());
     }
+
     @Test void occupiedRepresentativeLoginCannotBecomeDispatcher() {
         var store = mock(AccountStore.class);
         when(store.findByLogin("existing")).thenReturn(Optional.of(new Account(UUID.randomUUID(), "existing", "Name", AppUserRole.REPRESENTATIVE, UUID.randomUUID())));

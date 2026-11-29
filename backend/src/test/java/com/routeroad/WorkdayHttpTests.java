@@ -1,11 +1,11 @@
 package com.routeroad;
 
-import com.routeroad.couriers.infrastructure.CourierRepository;
+import com.routeroad.couriers.infrastructure.repository.CourierRepository;
 import com.routeroad.shared.domain.AppUserRole;
-import com.routeroad.shared.infrastructure.AppUserEntity;
-import com.routeroad.shared.infrastructure.AppUserRepository;
-import com.routeroad.simulation.infrastructure.ScenarioStateRepository;
-import com.routeroad.workday.application.WorkdayReader;
+import com.routeroad.shared.infrastructure.entity.AppUserEntity;
+import com.routeroad.shared.infrastructure.repository.AppUserRepository;
+import com.routeroad.simulation.infrastructure.repository.ScenarioStateRepository;
+import com.routeroad.workday.application.reader.WorkdayReader;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -33,22 +33,22 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @ActiveProfiles("context-smoke")
 class WorkdayHttpTests {
     @org.springframework.test.context.bean.override.mockito.MockitoBean
-    com.routeroad.execution.application.HistoryReader historyReader;
+    com.routeroad.execution.application.reader.HistoryReader historyReader;
 
     @org.springframework.test.context.bean.override.mockito.MockitoBean
-    com.routeroad.execution.application.AlertReader alertReader;
+    com.routeroad.execution.application.reader.AlertReader alertReader;
 
     @org.springframework.test.context.bean.override.mockito.MockitoBean
-    com.routeroad.workday.application.WorkdayMapReader mapReader;
+    com.routeroad.workday.application.reader.WorkdayMapReader mapReader;
 
     @org.springframework.test.context.bean.override.mockito.MockitoBean
-    com.routeroad.couriers.application.CourierScheduleReader scheduleReader;
+    com.routeroad.couriers.application.reader.CourierScheduleReader scheduleReader;
 
     @org.springframework.test.context.bean.override.mockito.MockitoBean
-    com.routeroad.execution.application.OrderAlerts orderAlerts;
+    com.routeroad.execution.application.reader.OrderAlerts orderAlerts;
 
     @org.springframework.test.context.bean.override.mockito.MockitoBean
-    com.routeroad.orders.application.OrderReader orderReader;
+    com.routeroad.orders.application.reader.OrderReader orderReader;
 
     private static final UUID SCENARIO = UUID.randomUUID();
     private static final LocalDate DATE = LocalDate.of(2026, 11, 15);
@@ -58,7 +58,7 @@ class WorkdayHttpTests {
     @MockitoBean CourierRepository couriers;
     @MockitoBean ScenarioStateRepository scenarios;
     @MockitoBean WorkdayReader reader;
-    @MockitoBean com.routeroad.simulation.application.ScenarioReader scenarioReader;
+    @MockitoBean com.routeroad.simulation.application.reader.ScenarioReader scenarioReader;
     @MockitoBean java.time.Clock realClock;
     @Autowired MockMvc mvc;
     @Autowired JsonMapper json;
@@ -71,11 +71,12 @@ class WorkdayHttpTests {
         when(users.findByLogin("representative")).thenReturn(Optional.of(new AppUserEntity(UUID.randomUUID(),
                 "representative", hash, "Representative", AppUserRole.REPRESENTATIVE, UUID.randomUUID())));
         when(realClock.instant()).thenReturn(Instant.parse("2026-11-15T07:00:10Z"));
-        when(scenarioReader.findCurrent()).thenReturn(Optional.of(new com.routeroad.simulation.application.ScenarioReader.Scenario(SCENARIO, DATE,
+        when(scenarioReader.findCurrent()).thenReturn(Optional.of(new com.routeroad.simulation.application.reader.ScenarioReader.Scenario(SCENARIO, DATE,
                 Instant.parse("2026-11-15T07:00:00Z"), Instant.parse("2026-11-15T07:00:00Z"), 0.5, 9_007_199_254_740_993L, java.util.Map.of())));
         when(reader.count(any())).thenReturn(new WorkdayReader.Counts(10, 7, 2, 5, 3, true));
         when(reader.findOffices()).thenReturn(List.of(new WorkdayReader.Office(UUID.randomUUID(), "Office", "Address", 55, 82)));
     }
+
     private MockHttpSession login(String login) throws Exception {
         var bootstrap = mvc.perform(get("/api/me")).andExpect(status().isUnauthorized()).andReturn();
         var session = (MockHttpSession) bootstrap.getRequest().getSession(false);
@@ -85,6 +86,7 @@ class WorkdayHttpTests {
                 .andExpect(status().isOk());
         return session;
     }
+
     @Test void dispatcherGetsExactContractWithoutCsrfAndRevisionIsString() throws Exception {
         var result = mvc.perform(get("/api/workday").session(login("dispatcher")))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.date").value("2026-11-15"))
@@ -105,17 +107,20 @@ class WorkdayHttpTests {
         assertThat(body.get("clock").get("revision").isString()).isTrue();
         verify(reader).count(DATE);
     }
+
     private void algorithm(Object value) {
         var current = scenarioReader.findCurrent().orElseThrow();
-        when(scenarioReader.findCurrent()).thenReturn(Optional.of(new com.routeroad.simulation.application.ScenarioReader.Scenario(
+        when(scenarioReader.findCurrent()).thenReturn(Optional.of(new com.routeroad.simulation.application.reader.ScenarioReader.Scenario(
                 current.id(), current.serviceDate(), current.modelAnchorAt(), current.realAnchorAt(), current.speed(),
                 current.revision(), java.util.Collections.singletonMap("algorithm", value))));
     }
+
     @Test void ortoolsIsReturnedFromScenarioConfiguration() throws Exception {
         algorithm("ortools");
         mvc.perform(get("/api/workday").session(login("dispatcher"))).andExpect(status().isOk())
                 .andExpect(jsonPath("$.algorithm").value("ortools"));
     }
+
     @Test void invalidServerAlgorithmIs500WithoutLeakingConfiguration() throws Exception {
         algorithm("private-invalid-setting");
         var response = mvc.perform(get("/api/workday").session(login("dispatcher"))).andExpect(status().isInternalServerError())
@@ -123,11 +128,13 @@ class WorkdayHttpTests {
         assertThat(response.getResponse().getContentAsString()).doesNotContain("private-invalid-setting", "algorithm");
         verifyNoInteractions(reader);
     }
+
     @Test void optionalDateIsPassedToTheApplication() throws Exception {
         mvc.perform(get("/api/workday").param("date", "2026-11-16").session(login("dispatcher")))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.date").value("2026-11-16"));
         verify(reader).count(DATE.plusDays(1));
     }
+
     @Test void missingScenarioReturnsDocumentedConflict() throws Exception {
         when(scenarioReader.findCurrent()).thenReturn(Optional.empty());
         mvc.perform(get("/api/workday").session(login("dispatcher"))).andExpect(status().isConflict())
@@ -135,6 +142,7 @@ class WorkdayHttpTests {
                 .andExpect(jsonPath("$.error.details").isMap());
         verify(reader, never()).count(any());
     }
+
     @Test void invalidDatesReturnJsonBadRequest() throws Exception {
         var session = login("dispatcher");
         for (String date : new String[]{"tomorrow", "2026-02-30", "15-11-2026", "2026-11-15T00:00:00Z", ""}) {
@@ -142,15 +150,18 @@ class WorkdayHttpTests {
                     .andExpect(jsonPath("$.error.code").value("INVALID_REQUEST"));
         }
     }
+
     @Test void noSessionReturnsUnauthorized() throws Exception {
         mvc.perform(get("/api/workday")).andExpect(status().isUnauthorized()).andExpect(jsonPath("$.error.code").value("UNAUTHENTICATED"));
         verifyNoInteractions(reader);
     }
+
     @Test void representativeIsForbidden() throws Exception {
         mvc.perform(get("/api/workday").session(login("representative"))).andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.error.code").value("FORBIDDEN"));
         verifyNoInteractions(reader);
     }
+
     @Test void emptyExistingScenarioReturnsZerosAndEmptyOffices() throws Exception {
         when(reader.count(any())).thenReturn(new WorkdayReader.Counts(0, 0, 0, 0, 0, false));
         when(reader.findOffices()).thenReturn(List.of());

@@ -3,7 +3,11 @@ package com.routeroad;
 import com.routeroad.offices.api.OfficeView;
 import com.routeroad.planning.domain.PlanningAlgorithm;
 import com.routeroad.planning.domain.RouteStopType;
-import com.routeroad.planning.infrastructure.*;
+import com.routeroad.planning.infrastructure.mapper.RouteViewAssembler;
+import com.routeroad.planning.infrastructure.entity.PlanningRunEntity;
+import com.routeroad.planning.infrastructure.entity.RouteEntity;
+import com.routeroad.planning.infrastructure.entity.RouteStopEntity;
+import com.routeroad.planning.infrastructure.entity.RouteStopId;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -32,6 +36,7 @@ class RouteGeometryTests {
         when(route.getCreatedAt()).thenReturn(NOW);
         return route;
     }
+
     private RouteStopEntity stop(int sequence,UUID office) {
         var stop=mock(RouteStopEntity.class);
         when(stop.getId()).thenReturn(new RouteStopId(ROUTE,sequence));
@@ -43,6 +48,7 @@ class RouteGeometryTests {
         when(stop.getWindowViolationS()).thenReturn(0);
         return stop;
     }
+
     @ParameterizedTest @ValueSource(ints={0,1,2})
     void geometryNeedsTwoRealPointsAndNeverRemovesTheRouteOrStops(int count) {
         var stops=new ArrayList<RouteStopEntity>();
@@ -56,6 +62,7 @@ class RouteGeometryTests {
         if(count<2) assertThat(result.geometry()).isNull();
         else assertThat(result.geometry().coordinates()).containsExactly(List.of(82.0,55.0),List.of(83.0,56.0));
     }
+
     @Test void severalStopsWithOnlyOneValidCoordinateKeepAllStopsAndNullGeometry() {
         var a=UUID.randomUUID();var b=UUID.randomUUID();var c=UUID.randomUUID();
         var stops=List.of(stop(1,a),stop(2,b),stop(3,c));
@@ -67,6 +74,7 @@ class RouteGeometryTests {
         assertThat(result.stops()).extracting(s->s.sequence()).containsExactly(1,2,3);
         assertThat(result.stops().get(1).arrivalEta()).isEqualTo(NOW.plusSeconds(1200));
     }
+
     @Test void validCoordinatesRetainTheirSequenceAroundAnInvalidCoordinate() {
         var a=UUID.randomUUID();var b=UUID.randomUUID();var c=UUID.randomUUID();
         var result=assembler.assemble(route(),List.of(stop(1,a),stop(2,b),stop(3,c)),List.of(),Map.of(
@@ -76,14 +84,16 @@ class RouteGeometryTests {
         assertThat(result.geometry().coordinates()).containsExactly(List.of(82.0,55.0),List.of(84.0,56.0));
         assertThat(result.geometryKind()).isEqualTo("straight");
     }
+
     @Test void allInvalidCoordinatesDoNotCreateAnEmptyLineString() {
         var a=UUID.randomUUID();var b=UUID.randomUUID();
         var result=assembler.assemble(route(),List.of(stop(1,a),stop(2,b)),List.of(),Map.of(
                 a,new OfficeView(a,"A","A",Double.NEGATIVE_INFINITY,82),b,new OfficeView(b,"B","B",55,181)));
         assertThat(result.stops()).hasSize(2);assertThat(result.geometry()).isNull();
     }
+
     @Test void missingStopTargetIsStillADataErrorRatherThanAReplacementCoordinate() {
         assertThatThrownBy(()->assembler.assemble(route(),List.of(stop(1,UUID.randomUUID())),List.of(),Map.of()))
-                .isInstanceOf(com.routeroad.couriers.application.InvalidScheduleException.class);
+                .isInstanceOf(com.routeroad.couriers.application.exception.InvalidScheduleException.class);
     }
 }

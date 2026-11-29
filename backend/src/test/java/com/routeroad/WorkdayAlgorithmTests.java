@@ -1,11 +1,11 @@
 package com.routeroad;
 
-import com.routeroad.simulation.application.ScenarioClockQuery;
-import com.routeroad.simulation.infrastructure.JpaScenarioReader;
-import com.routeroad.simulation.infrastructure.ScenarioStateEntity;
-import com.routeroad.simulation.infrastructure.ScenarioStateRepository;
-import com.routeroad.workday.application.WorkdayReader;
-import com.routeroad.workday.application.WorkdayService;
+import com.routeroad.simulation.application.service.ScenarioClockQuery;
+import com.routeroad.simulation.infrastructure.reader.JpaScenarioReader;
+import com.routeroad.simulation.infrastructure.entity.ScenarioStateEntity;
+import com.routeroad.simulation.infrastructure.repository.ScenarioStateRepository;
+import com.routeroad.workday.application.reader.WorkdayReader;
+import com.routeroad.workday.application.service.WorkdayService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -28,10 +28,12 @@ class WorkdayAlgorithmTests {
         when(states.findAll()).thenReturn(List.of(new ScenarioStateEntity(ID, 1, config, DATE,
                 NOW.minusSeconds(10), NOW.minusSeconds(5), 2.0, 9_007_199_254_740_993L)));
     }
+
     @BeforeEach void setup() {
         when(reader.count(DATE)).thenReturn(new WorkdayReader.Counts(10, 7, 2, 5, 3, true));
         when(reader.findOffices()).thenReturn(List.of(new WorkdayReader.Office(UUID.randomUUID(), "Office", "Address", 55, 82)));
     }
+
     @ParameterizedTest @ValueSource(strings = {"greedy", "ortools"})
     void configuredAlgorithmIsReadFromTheSameScenarioAsClock(String algorithm) {
         config(Map.of("algorithm", algorithm));
@@ -42,6 +44,7 @@ class WorkdayAlgorithmTests {
         assertThat(result.clock().revision()).isEqualTo(9_007_199_254_740_993L);
         verify(states, times(1)).findAll();
     }
+
     @Test void absentAlgorithmDefaultsToGreedyWithoutChangingStoredConfig() {
         var config = new HashMap<String, Object>();
         config.put("another_setting", "preserved");
@@ -49,6 +52,7 @@ class WorkdayAlgorithmTests {
         assertThat(service.get(null).algorithm()).isEqualTo("greedy");
         assertThat(config).containsExactlyEntriesOf(Map.of("another_setting", "preserved"));
     }
+
     @ParameterizedTest @ValueSource(strings = {"null", "1", "true", "[]", "{}", "\"GREEDY\"", "\"\"", "\"unknown\"", "\" ortools \""})
     void invalidPersistedAlgorithmIsAServerErrorBeforeReadingCounts(String value) {
         config(Collections.singletonMap("algorithm", JsonMapper.builder().build().readValue(value, Object.class)));
@@ -56,6 +60,7 @@ class WorkdayAlgorithmTests {
                 .hasMessage("Invalid scenario algorithm configuration");
         verifyNoInteractions(reader);
     }
+
     @Test void changingAlgorithmKeepsAllOtherResponseFieldsIdentical() {
         config(Map.of("algorithm", "greedy"));
         var before = service.get(null);

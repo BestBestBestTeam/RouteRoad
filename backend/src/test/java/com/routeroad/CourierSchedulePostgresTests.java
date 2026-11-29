@@ -1,13 +1,13 @@
 package com.routeroad;
 
-import com.routeroad.couriers.api.ScheduleView;
-import com.routeroad.couriers.application.CourierScheduleService;
-import com.routeroad.couriers.application.CourierQueryService;
-import com.routeroad.orders.api.OrderView;
-import com.routeroad.orders.application.OrderQueryService;
+import com.routeroad.couriers.api.dto.ScheduleView;
+import com.routeroad.couriers.application.service.CourierScheduleService;
+import com.routeroad.couriers.application.service.CourierQueryService;
+import com.routeroad.orders.api.dto.OrderView;
+import com.routeroad.orders.application.service.OrderQueryService;
 import com.routeroad.planning.api.RouteStop;
 import com.routeroad.planning.domain.RouteStopType;
-import com.routeroad.simulation.infrastructure.ScenarioStateRepository;
+import com.routeroad.simulation.infrastructure.repository.ScenarioStateRepository;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.EntityManagerFactory;
 import org.hibernate.SessionFactory;
@@ -62,15 +62,19 @@ class CourierSchedulePostgresTests {
     static UUID id(int group, int number) {
         return UUID.fromString("a0f8d%03x-0000-4000-8000-%012x".formatted(group, number));
     }
+
     @BeforeAll void protectScenario() {
         assumeTrue(scenarios.count() == 0, "Existing scenario must be preserved");
         hash = passwords.encode(password);
     }
+
     @BeforeEach void setup() {
         when(realClock.instant()).thenReturn(Instant.parse("2099-11-09T09:00:10Z"));
         jdbc.update("update app_user set password_hash=? where login in ('repo-dispatcher','repo-representative')", hash);
     }
+
     private ScheduleView schedule(int courier) { return service.get(id(0x200, courier), null, "repo-dispatcher"); }
+
     private MockHttpSession login(String login) throws Exception {
         var initial = mvc.perform(get("/api/me")).andExpect(status().isUnauthorized()).andReturn();
         var session = (MockHttpSession) initial.getRequest().getSession(false);
@@ -80,7 +84,9 @@ class CourierSchedulePostgresTests {
                 .andExpect(status().isOk());
         return session;
     }
+
     private String path(int courier) { return "/api/couriers/" + id(0x200, courier) + "/schedule"; }
+
     @Test void fullHttpDtoContractUsesStringVersionsZonedTimesAndExplicitNulls() throws Exception {
         var response = mvc.perform(get(path(1)).session(login("repo-dispatcher"))).andExpect(status().isOk())
                 .andExpect(jsonPath("$.route.plan_version").value(Long.toString(PLAN)))
@@ -124,6 +130,7 @@ class CourierSchedulePostgresTests {
         assertThat(root.get("orders").get(1).get("assignment").get("actor").get("role").asString()).isEqualTo("dispatcher");
         assertThat(response.getResponse().getContentAsString()).doesNotContain(hash, password, "password_hash", "availability_date");
     }
+
     @Test void stopsAndGeometryFollowSequenceAndUseBothOfficeAndOrderCoordinates() {
         var result = schedule(1);
         assertThat(result.route().stops()).extracting(RouteStop::sequence).containsExactly(1, 2, 3, 4, 5, 6);
@@ -136,6 +143,7 @@ class CourierSchedulePostgresTests {
                 List.of(82.05,55.05), List.of(82.04,55.04), List.of(82.06,55.06), List.of(83.0,56.0));
         assertThat(result.offices()).extracting(o -> o.id()).containsExactly(id(0x100,1), id(0x100,2));
     }
+
     @Test void officeOnlyRouteAndDifferentPlanVersionsAreValid() {
         var result = schedule(2);
         assertThat(result.route().planVersion()).isEqualTo(PLAN+1);
@@ -144,6 +152,7 @@ class CourierSchedulePostgresTests {
         assertThat(result.orders()).isEmpty();
         assertThat(schedule(1).route().planVersion()).isEqualTo(PLAN);
     }
+
     @Test void emptyScheduleAndAssignmentsWithoutAnActiveRouteRemainRealData() {
         var empty = schedule(3);
         assertThat(empty.route()).isNull(); assertThat(empty.orders()).isEmpty();
@@ -152,11 +161,13 @@ class CourierSchedulePostgresTests {
         var assigned = schedule(1);
         assertThat(assigned.route()).isNull(); assertThat(assigned.orders()).hasSize(4);
     }
+
     @Test void emptyStopsDoNotProduceInventedGeometry() {
         jdbc.update("delete from route_stop where route_id=?", id(0x500,2));
         assertThat(schedule(2).route().geometry()).isNull();
         assertThat(schedule(2).route().stops()).isEmpty();
     }
+
     @Test void pythonPlanIsHiddenEvenIfItsActiveFlagWasIncorrectlySet() {
         assertThat(schedule(1).route().planVersion()).isEqualTo(PLAN);
         assertThat(schedule(1).orders()).allSatisfy(o -> assertThat(o.assignment().planVersion()).isEqualTo(PLAN));
@@ -165,6 +176,7 @@ class CourierSchedulePostgresTests {
         assertThat(schedule(1).route()).isNull();
         assertThat(schedule(1).orders()).allSatisfy(o -> assertThat(o.assignment().planVersion()).isEqualTo(PLAN));
     }
+
     @Test void partialRebuildKeepsUnaffectedAssignmentsAndOtherCouriersOlderRoutes() {
         jdbc.update("insert into route_stop select ?,sequence,type,order_id,office_id,arrival_eta,departure_eta,distance_from_prev_m,window_violation_s from route_stop where route_id=? and sequence>1",
                 id(0x500,3), id(0x500,1));
@@ -178,38 +190,45 @@ class CourierSchedulePostgresTests {
                 .anySatisfy(o -> assertThat(o.assignment().planVersion()).isEqualTo(PLAN));
         assertThat(schedule(2).route().planVersion()).isEqualTo(PLAN+1);
     }
+
     private void unassignOrder5() {
         jdbc.update("insert into assignment(order_id,plan_version,source_order_version,reason_code,reason_text,decided_by,created_at) values(?,?,1,'NO_CAPACITY','Нет времени','SYSTEM','2099-11-09T09:02:00Z')", id(0x300,5), PLAN+1);
         jdbc.update("update business_event set payload=jsonb_set(payload,'{order_ids}',(payload->'order_ids') || to_jsonb(cast(? as text))) where id=?", id(0x300,5).toString(), id(0x700,2));
     }
+
     @Test void explicitUnassignedDecisionRemovesOrderWithoutFallingBackToOlderAssignment() {
         unassignOrder5();
         jdbc.update("delete from route_stop where route_id=? and order_id=?", id(0x500,1), id(0x300,5));
         assertThat(schedule(1).orders()).extracting(OrderView::id).doesNotContain(id(0x300,5));
     }
+
     @Test void staleUnassignedStopIsDataErrorWithNoPartialResponse() throws Exception {
         unassignOrder5();
         var response = mvc.perform(get(path(1)).session(login("repo-dispatcher"))).andExpect(status().isInternalServerError())
                 .andExpect(jsonPath("$.error.code").value("INTERNAL_ERROR")).andReturn();
         assertThat(response.getResponse().getContentAsString()).doesNotContain("Client", "route_id", "order_id");
     }
+
     @Test void foreignStopIsDataErrorWithoutRevealingForeignOrders() throws Exception {
         jdbc.update("insert into route_stop(route_id,sequence,type,order_id,arrival_eta,departure_eta,distance_from_prev_m,window_violation_s) values(?,7,'ORDER',?,'2099-11-09T12:10:00Z','2099-11-09T12:20:00Z',100,0)", id(0x500,1), id(0x300,2));
         mvc.perform(get(path(1)).session(login("repo-representative"))).andExpect(status().isInternalServerError())
                 .andExpect(jsonPath("$.error.code").value("INTERNAL_ERROR")).andExpect(jsonPath("$.orders").doesNotExist());
     }
+
     @Test void liveAssignmentMissingAStopIsDataError() {
         jdbc.update("delete from route_stop where route_id=? and order_id=?", id(0x500,1), id(0x300,5));
         org.assertj.core.api.Assertions.assertThatThrownBy(() -> schedule(1))
-                .isInstanceOf(com.routeroad.couriers.application.InvalidScheduleException.class);
+                .isInstanceOf(com.routeroad.couriers.application.exception.InvalidScheduleException.class);
     }
+
     @Test void completedOrCancelledAssignmentsMayBeOmittedAfterARebuild() {
         jdbc.update("delete from route_stop where route_id=? and order_id=?", id(0x500,1), id(0x300,6));
         assertThat(schedule(1).orders()).hasSize(4);
     }
+
     @Test void representativeActionsHonorSingleOrderAndWorkdayRefusal() {
         var initial = service.get(id(0x200,1), DATE, "repo-representative");
-        assertThat(initial.orders().get(0).availableActions()).isEmpty(); // individual refusal
+        assertThat(initial.orders().get(0).availableActions()).isEmpty(); // отказ от одной заявки
         assertThat(initial.orders().get(1).availableActions()).containsExactly("COMPLETED", "REPORT_DELAY");
         assertThat(initial.orders().get(2).availableActions()).containsExactly("EN_ROUTE", "REPORT_DELAY", "REFUSE_ORDER");
         assertThat(initial.courier().availableActions()).containsExactly("REFUSE_WORKDAY");
@@ -232,8 +251,9 @@ class CourierSchedulePostgresTests {
         var actor = schedule(2).orders().getFirst().assignment().actor();
         assertThat(actor.id()).isNull();
         assertThat(actor.name()).isEqualTo("Система");
-        assertThat(actor.role()).isEqualTo(com.routeroad.shared.api.Actor.Role.SYSTEM);
+        assertThat(actor.role()).isEqualTo(com.routeroad.shared.api.dto.Actor.Role.SYSTEM);
     }
+
     @Test void scheduleOrdersAndCountersAgreeWithBothExistingGetServices() {
         for (int n=1;n<=3;n++) {
             var courierId = id(0x200,n);
@@ -245,6 +265,7 @@ class CourierSchedulePostgresTests {
             assertThat(schedule.courier()).isEqualTo(courier);
         }
     }
+
     @Test void explicitDateHasNoInventedRouteAndDisablesActions() {
         var result = service.get(id(0x200,1), DATE.plusDays(1), "repo-representative");
         assertThat(result.date()).isEqualTo(DATE.plusDays(1));
@@ -252,6 +273,7 @@ class CourierSchedulePostgresTests {
         assertThat(result.courier().availableActions()).isEmpty();
         assertThat(result.clock()).isEqualTo(schedule(1).clock());
     }
+
     @Test void allSecurityOutcomesAndMissingScenarioUseRealSessionAndRepositories() throws Exception {
         mvc.perform(get(path(1))).andExpect(status().isUnauthorized());
         var representative = login("repo-representative");
@@ -266,6 +288,7 @@ class CourierSchedulePostgresTests {
                 .andExpect(jsonPath("$.error.code").value("SCENARIO_NOT_INITIALIZED"));
         assertThat(scenarios.count()).isZero();
     }
+
     @Test void getDoesNotModifyAnyBusinessTable() {
         var before = digests();
         schedule(1); schedule(2); schedule(3);
@@ -273,12 +296,14 @@ class CourierSchedulePostgresTests {
         entityManager.flush();
         assertThat(digests()).isEqualTo(before);
     }
+
     private Map<String,String> digests() {
         var result = new LinkedHashMap<String,String>();
         for (String table : List.of("office","courier","service_order","planning_run","route","route_stop","assignment","app_user","business_event","alert","alert_order","api_command","scenario_state"))
             result.put(table,jdbc.queryForObject("select md5(coalesce(string_agg(row_to_json(t)::text,',' order by row_to_json(t)::text),'')) from "+table+" t",String.class));
         return result;
     }
+
     @Test void moreThanOnePageOfOrdersDoesNotAddQueries() {
         var stats = entityManagerFactory.unwrap(SessionFactory.class).getStatistics();
         boolean enabled = stats.isStatisticsEnabled();

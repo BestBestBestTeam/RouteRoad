@@ -1,12 +1,12 @@
 package com.routeroad;
 
-import com.routeroad.auth.infrastructure.DispatcherBootstrap;
-import com.routeroad.couriers.infrastructure.CourierRepository;
+import com.routeroad.auth.infrastructure.bootstrap.DispatcherBootstrap;
+import com.routeroad.couriers.infrastructure.repository.CourierRepository;
 import com.routeroad.shared.domain.AppUserRole;
-import com.routeroad.shared.infrastructure.AppUserEntity;
-import com.routeroad.shared.infrastructure.AppUserRepository;
-import com.routeroad.simulation.infrastructure.ScenarioStateEntity;
-import com.routeroad.simulation.infrastructure.ScenarioStateRepository;
+import com.routeroad.shared.infrastructure.entity.AppUserEntity;
+import com.routeroad.shared.infrastructure.repository.AppUserRepository;
+import com.routeroad.simulation.infrastructure.entity.ScenarioStateEntity;
+import com.routeroad.simulation.infrastructure.repository.ScenarioStateRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -36,25 +36,25 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @AutoConfigureMockMvc
 class AuthenticationHttpTests {
     @org.springframework.test.context.bean.override.mockito.MockitoBean
-    com.routeroad.execution.application.HistoryReader historyReader;
+    com.routeroad.execution.application.reader.HistoryReader historyReader;
 
     @org.springframework.test.context.bean.override.mockito.MockitoBean
-    com.routeroad.execution.application.AlertReader alertReader;
+    com.routeroad.execution.application.reader.AlertReader alertReader;
 
     @org.springframework.test.context.bean.override.mockito.MockitoBean
-    com.routeroad.workday.application.WorkdayMapReader mapReader;
+    com.routeroad.workday.application.reader.WorkdayMapReader mapReader;
 
     @org.springframework.test.context.bean.override.mockito.MockitoBean
-    com.routeroad.couriers.application.CourierScheduleReader scheduleReader;
+    com.routeroad.couriers.application.reader.CourierScheduleReader scheduleReader;
 
     @org.springframework.test.context.bean.override.mockito.MockitoBean
-    com.routeroad.execution.application.OrderAlerts orderAlerts;
+    com.routeroad.execution.application.reader.OrderAlerts orderAlerts;
 
     @org.springframework.test.context.bean.override.mockito.MockitoBean
-    com.routeroad.orders.application.OrderReader orderReader;
+    com.routeroad.orders.application.reader.OrderReader orderReader;
 
     @org.springframework.test.context.bean.override.mockito.MockitoBean
-    com.routeroad.workday.application.WorkdayReader workdayReader;
+    com.routeroad.workday.application.reader.WorkdayReader workdayReader;
 
     private static final UUID DISPATCHER = UUID.randomUUID();
     private static final UUID COURIER = UUID.randomUUID();
@@ -94,12 +94,14 @@ class AuthenticationHttpTests {
                 .andExpect(jsonPath("$.error.code").value("UNAUTHENTICATED")).andReturn();
         return new Client((MockHttpSession) result.getRequest().getSession(false), result.getResponse().getHeader("X-CSRF-Token"));
     }
+
     private Client login(String login) throws Exception {
         var client = anonymous();
         var result = loginRequest(client, login, PASSWORD).andExpect(status().isOk()).andReturn();
         assertSafe(result);
         return new Client((MockHttpSession) result.getRequest().getSession(false), json.readTree(result.getResponse().getContentAsString()).get("csrf_token").asString());
     }
+
     private org.springframework.test.web.servlet.ResultActions loginRequest(Client client, String login, String password) throws Exception {
         return mvc.perform(post("/api/auth/login").session(client.session()).with(request -> {
                     request.setRequestedSessionId(client.session().getId());
@@ -110,11 +112,13 @@ class AuthenticationHttpTests {
                 .header("X-CSRF-Token", client.token()).contentType("application/json")
                 .content(json.writeValueAsString(Map.of("login", login, "password", password))));
     }
+
     private org.springframework.test.web.servlet.ResultActions register(Client client, String login, UUID courier, UUID scenario) throws Exception {
         return mvc.perform(post("/api/auth/register").session(client.session()).header("X-CSRF-Token", client.token())
                 .header("X-Scenario-ID", scenario).contentType("application/json")
                 .content(json.writeValueAsString(Map.of("login", login, "password", PASSWORD, "name", "Новый пользователь", "courier_id", courier))));
     }
+
     private void assertSafe(MvcResult result) throws Exception {
         assertThat(result.getResponse().getContentAsString()).doesNotContain(PASSWORD, hash, "password", "password_hash");
     }
@@ -132,16 +136,19 @@ class AuthenticationHttpTests {
         assertThat(authentication.getCredentials()).isNull();
         assertThat(((org.springframework.security.core.userdetails.User) authentication.getPrincipal()).getPassword()).isNull();
     }
+
     @Test void wrongPasswordAndUnknownLoginHaveIdenticalErrors() throws Exception {
         var client = anonymous();
         var wrong = loginRequest(client, "dispatcher", "wrong").andExpect(status().isUnauthorized()).andReturn();
         var unknown = loginRequest(client, "unknown", "wrong").andExpect(status().isUnauthorized()).andReturn();
         assertThat(wrong.getResponse().getContentAsString()).isEqualTo(unknown.getResponse().getContentAsString());
     }
+
     @Test void meRequiresSessionAndHealthIsPublic() throws Exception {
         anonymous();
         mvc.perform(get("/api/health")).andExpect(status().isOk()).andExpect(jsonPath("$.status").value("UP"));
     }
+
     @Test void meUsesSessionAndProfileRenamesOnlyAccount() throws Exception {
         var client = login("representative");
         mvc.perform(get("/api/me").session(client.session())).andExpect(status().isOk())
@@ -151,6 +158,7 @@ class AuthenticationHttpTests {
                 .andExpect(status().isOk()).andExpect(jsonPath("$.name").value("Новое имя")).andReturn();
         assertSafe(result); verifyNoInteractions(couriers);
     }
+
     @Test void profileRejectsUnknownAndProtectedFields() throws Exception {
         var client = login("dispatcher");
         for (String field : new String[]{"login", "password_hash", "role", "courier_id", "id"}) {
@@ -160,6 +168,7 @@ class AuthenticationHttpTests {
         }
         assertThat(accounts.get("dispatcher").getName()).isEqualTo("Диспетчер");
     }
+
     @Test void profileRejectsInvalidNamesAndMalformedJson() throws Exception {
         var client = login("dispatcher");
         for (String name : new String[]{"a", " ", "a".repeat(65), " a "}) {
@@ -169,6 +178,7 @@ class AuthenticationHttpTests {
         mvc.perform(patch("/api/me").session(client.session()).header("X-CSRF-Token", client.token())
                 .contentType("application/json").content("{")).andExpect(status().isBadRequest());
     }
+
     @Test void logoutInvalidatesSession() throws Exception {
         var client = login("dispatcher");
         mvc.perform(post("/api/auth/logout").session(client.session()).header("X-CSRF-Token", client.token()))
@@ -176,10 +186,12 @@ class AuthenticationHttpTests {
         assertThat(client.session().isInvalid()).isTrue();
         mvc.perform(get("/api/me")).andExpect(status().isUnauthorized());
     }
+
     @Test void representativeCannotRegister() throws Exception {
         register(login("representative"), "new", FREE_COURIER, SCENARIO).andExpect(status().isForbidden());
         verify(users, never()).saveAndFlush(any());
     }
+
     @Test void dispatcherRegistersRepresentativeWithoutSwitchingSession() throws Exception {
         var client = login("dispatcher");
         var result = register(client, "new", FREE_COURIER, SCENARIO).andExpect(status().isCreated())
@@ -190,14 +202,17 @@ class AuthenticationHttpTests {
         mvc.perform(get("/api/me").session(client.session())).andExpect(status().isOk())
                 .andExpect(jsonPath("$.id").value(DISPATCHER.toString())).andExpect(jsonPath("$.role").value("dispatcher"));
     }
+
     @Test void duplicateLoginAndCourierConflict() throws Exception {
         var client = login("dispatcher");
         register(client, "dispatcher", FREE_COURIER, SCENARIO).andExpect(status().isConflict());
         register(client, "new", COURIER, SCENARIO).andExpect(status().isConflict());
     }
+
     @Test void missingCourierReturnsNotFound() throws Exception {
         register(login("dispatcher"), "new", UUID.randomUUID(), SCENARIO).andExpect(status().isNotFound());
     }
+
     @Test void staleOrAbsentScenarioDoesNotCreateState() throws Exception {
         var client = login("dispatcher");
         register(client, "new", FREE_COURIER, UUID.randomUUID()).andExpect(status().isConflict())
@@ -206,6 +221,7 @@ class AuthenticationHttpTests {
         register(client, "new", FREE_COURIER, SCENARIO).andExpect(status().isConflict());
         verify(scenarios, never()).save(any()); verify(users, never()).saveAndFlush(any());
     }
+
     @Test void scenarioHeaderIsRequiredAndMustBeUuid() throws Exception {
         var client = login("dispatcher");
         for (String header : new String[]{"", "not-a-uuid"}) {
@@ -216,6 +232,7 @@ class AuthenticationHttpTests {
             mvc.perform(request).andExpect(status().isBadRequest());
         }
     }
+
     @Test void allModificationsRequireCsrf() throws Exception {
         var client = login("dispatcher");
         for (String token : new String[]{"", "invalid"}) {
@@ -229,6 +246,7 @@ class AuthenticationHttpTests {
             mvc.perform(patch).andExpect(status().isForbidden());
         }
     }
+
     @Test void loginRejectsMissingForeignAndMalformedOrigin() throws Exception {
         var client = anonymous();
         for (String origin : new String[]{"", "https://evil.example", "null", "http://localhost/path", "http://localhost@evil.example"}) {
@@ -237,6 +255,7 @@ class AuthenticationHttpTests {
             mvc.perform(request).andExpect(status().isForbidden()).andExpect(jsonPath("$.error.code").value("INVALID_ORIGIN"));
         }
     }
+
     @Test void loginChecksOriginForDecodedServletPathToo() throws Exception {
         var client = anonymous();
         mvc.perform(post("/api/auth/login").servletPath("/api/auth/login").with(request -> {
@@ -246,6 +265,7 @@ class AuthenticationHttpTests {
                 .header("Origin", "https://foreign.example"))
                 .andExpect(status().isForbidden()).andExpect(jsonPath("$.error.code").value("INVALID_ORIGIN"));
     }
+
     @Test void registrationRejectsClientRoleAndAnonymousCaller() throws Exception {
         var client = login("dispatcher");
         mvc.perform(post("/api/auth/register").session(client.session()).header("X-CSRF-Token", client.token())
@@ -256,6 +276,7 @@ class AuthenticationHttpTests {
         register(anonymous(), "new", FREE_COURIER, SCENARIO).andExpect(status().isUnauthorized());
         verify(users, never()).saveAndFlush(any());
     }
+
     @Test void loginRejectsInvalidBodyWithoutLeakingSubmittedPassword() throws Exception {
         var client = anonymous();
         var result = mvc.perform(post("/api/auth/login").session(client.session()).with(request -> {
@@ -269,6 +290,7 @@ class AuthenticationHttpTests {
                 .andExpect(status().isBadRequest()).andReturn();
         assertSafe(result);
     }
+
     @Test void bootstrapIsOffByDefaultAndUnexpectedErrorsAreSafe() throws Exception {
         assertThat(context.getBeansOfType(DispatcherBootstrap.class)).isEmpty();
         var client = login("dispatcher");
@@ -277,12 +299,14 @@ class AuthenticationHttpTests {
                 .andExpect(jsonPath("$.error.code").value("INTERNAL_ERROR"))
                 .andExpect(content().string(org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString("secret database text"))));
     }
+
     @Test void anonymousLogoutWithValidCsrfIsUnauthorized() throws Exception {
         var client=anonymous();
         var result=mvc.perform(post("/api/auth/logout").session(client.session()).header("X-CSRF-Token",client.token()))
                 .andExpect(status().isUnauthorized()).andExpect(jsonPath("$.error.code").value("UNAUTHENTICATED")).andReturn();
         assertSafe(result);
     }
+
     @Test void bothRolesLogoutAndLoseTheirSessions() throws Exception {
         for(String role:List.of("dispatcher","representative")) {
             var client=login(role);
@@ -292,6 +316,7 @@ class AuthenticationHttpTests {
             mvc.perform(get("/api/me")).andExpect(status().isUnauthorized());
         }
     }
+
     @Test void anonymousLogoutStillRequiresValidCsrf() throws Exception {
         var client=anonymous();
         mvc.perform(post("/api/auth/logout").session(client.session())).andExpect(status().isForbidden())
@@ -299,6 +324,7 @@ class AuthenticationHttpTests {
         mvc.perform(post("/api/auth/logout").session(client.session()).header("X-CSRF-Token","invalid"))
                 .andExpect(status().isForbidden()).andExpect(jsonPath("$.error.code").value("INVALID_CSRF"));
     }
+
     @Test void unsupportedMethodsPreserveAllowAndSafeErrorEnvelope() throws Exception {
         mvc.perform(get("/api/auth/login")).andExpect(status().isMethodNotAllowed())
                 .andExpect(header().string("Allow",org.hamcrest.Matchers.containsString("POST")))
@@ -311,11 +337,12 @@ class AuthenticationHttpTests {
             assertSafe(result);
         }
         mvc.perform(post("/api/orders").session(client.session())).andExpect(status().isForbidden());
-        mvc.perform(post("/api/orders")).andExpect(status().isForbidden()); // CSRF precedes MVC dispatch.
+        mvc.perform(post("/api/orders")).andExpect(status().isForbidden()); // Проверка CSRF выполняется до передачи запроса в MVC.
         var anonymous=anonymous();
         mvc.perform(post("/api/orders").session(anonymous.session()).header("X-CSRF-Token",anonymous.token()))
                 .andExpect(status().isUnauthorized());
     }
+
     @Test void confirmedStandardMvcErrorsKeepTheirClientStatus() throws Exception {
         var client=login("dispatcher");
         var missing=mvc.perform(get("/api/no-such-resource").session(client.session())).andExpect(status().isNotFound())

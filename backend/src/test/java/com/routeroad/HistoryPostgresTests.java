@@ -1,11 +1,12 @@
 package com.routeroad;
 
-import com.routeroad.execution.api.HistoryEntry;
-import com.routeroad.execution.application.*;
+import com.routeroad.execution.api.dto.HistoryEntry;
+import com.routeroad.execution.application.mapper.HistoryPresentation;
+import com.routeroad.execution.application.service.HistoryQueryService;
 import com.routeroad.execution.domain.BusinessEventType;
-import com.routeroad.execution.infrastructure.HistoryReadSql;
-import com.routeroad.shared.api.Page;
-import com.routeroad.simulation.infrastructure.ScenarioStateRepository;
+import com.routeroad.execution.infrastructure.sql.HistoryReadSql;
+import com.routeroad.shared.api.dto.Page;
+import com.routeroad.simulation.infrastructure.repository.ScenarioStateRepository;
 import jakarta.persistence.EntityManagerFactory;
 import org.hibernate.SessionFactory;
 import org.junit.jupiter.api.*;
@@ -35,7 +36,7 @@ import static org.mockito.Mockito.*;
 class HistoryPostgresTests {
     static final LocalDate DATE=LocalDate.of(2099,11,9);
     @Autowired HistoryQueryService service;
-    @Autowired com.routeroad.execution.infrastructure.BusinessEventRepository events;
+    @Autowired com.routeroad.execution.infrastructure.repository.BusinessEventRepository events;
     @Autowired jakarta.persistence.EntityManager entityManager;
     @Autowired JdbcTemplate jdbc;
     @MockitoSpyBean NamedParameterJdbcTemplate namedJdbc;
@@ -43,13 +44,19 @@ class HistoryPostgresTests {
     @Autowired EntityManagerFactory entityManagerFactory;
     @MockitoBean java.time.Clock realClock;
     static UUID id(int group,int n) {return UUID.fromString("a0f8d%03x-0000-4000-8000-%012x".formatted(group,n));}
+
     @BeforeAll void preserveData() {assumeTrue(scenarios.count()==0,"Existing scenario must be preserved");}
+
     @BeforeEach void setup() {when(realClock.instant()).thenReturn(Instant.parse("2099-11-09T09:00:10Z"));}
+
     private Page<HistoryEntry> list(String search,String type,String role,UUID order,int page,int size) {
         return service.get(null,search,type,role,order,page,size);
     }
+
     private Page<HistoryEntry> all() {return list(null,null,null,null,1,100);}
+
     private HistoryEntry event(int n) {return all().items().stream().filter(e->e.id().equals(id(0xc00,n))).findFirst().orElseThrow();}
+
     @Test void persistedTypesUseAccuratePublicClassification() {
         var all=all();assertThat(all.total()).isEqualTo(15);
         for(int n=1;n<=12;n++) {
@@ -61,6 +68,7 @@ class HistoryPostgresTests {
         assertThat(event(10).title()).isEqualTo("Решена одна из заявок алерта");
         assertThat(event(12).title()).isEqualTo("Сценарий сброшен");
     }
+
     @Test void sqlDictionaryMatchesAllThirteenSupportedTypes() {
         for(var type:BusinessEventType.values()) {
             var definition=HistoryPresentation.definition(type);
@@ -70,6 +78,7 @@ class HistoryPostgresTests {
                 +" from (select cast(? as text) as type) e",String.class,type.name())).isEqualTo(definition.title());
         }
     }
+
     private UUID saveOfflineConflict() {
         var payload = Map.<String,Object>of(
                 "reason_code", "ORDER_CANCELLED",
@@ -78,7 +87,7 @@ class HistoryPostgresTests {
                 "actor", Map.of("id",id(0x600,2).toString(),"name","Имя на момент конфликта","role","representative"),
                 "changes", List.of(Map.of("field","attempted_status","before","ARRIVED","after","IN_PROGRESS")),
                 "secret", "must not be exposed");
-        var event = new com.routeroad.execution.infrastructure.BusinessEventEntity(id(0xc00,13),
+        var event = new com.routeroad.execution.infrastructure.entity.BusinessEventEntity(id(0xc00,13),
                 BusinessEventType.OFFLINE_ACTION_CONFLICT, DATE, null, id(0x200,1), id(0x600,2),
                 Instant.parse("2099-11-09T01:07:00Z"), Instant.parse("2099-11-09T10:13:00Z"),
                 "Заявка отменена до применения офлайн-действия", payload);
@@ -87,6 +96,7 @@ class HistoryPostgresTests {
         entityManager.clear();
         return event.getId();
     }
+
     @Test void offlineConflictPersistsAndIsReadByRepositoryAndHistoryWithFullContract() {
         var eventId = saveOfflineConflict();
         var stored = events.findById(eventId).orElseThrow();
@@ -103,8 +113,8 @@ class HistoryPostgresTests {
         assertThat(view.title()).isEqualTo("Офлайн-действие отклонено");
         assertThat(view.reason()).isEqualTo(stored.getReason());
         assertThat(view.createdAt()).isEqualTo(stored.getCreatedAt());
-        assertThat(view.actor()).isEqualTo(new com.routeroad.shared.api.Actor(id(0x600,2),
-                "Имя на момент конфликта",com.routeroad.shared.api.Actor.Role.REPRESENTATIVE));
+        assertThat(view.actor()).isEqualTo(new com.routeroad.shared.api.dto.Actor(id(0x600,2),
+                "Имя на момент конфликта",com.routeroad.shared.api.dto.Actor.Role.REPRESENTATIVE));
         assertThat(view.orderId()).isNull();assertThat(view.alertId()).isNull();
         assertThat(view.changes()).hasSize(1);
         assertThat(view.changes().getFirst().field()).isEqualTo("attempted_status");
@@ -114,6 +124,7 @@ class HistoryPostgresTests {
                 .containsExactlyInAnyOrderElementsOf(Arrays.stream(BusinessEventType.values()).map(Enum::name).toList());
         assertThat(all().total()).isEqualTo(16);
     }
+
     @Test void offlineDescriptionUsesSavedCodeAndValidatedReferencesWithoutRawPayload() {
         var eventId=saveOfflineConflict();
         var page=list("ORDER_CANCELLED","sync_conflict","representative",null,1,10);
@@ -123,6 +134,7 @@ class HistoryPostgresTests {
                 +id(0xa00,1)+"; Команды: "+id(0x900,1));
         assertThat(page.items().getFirst().description()).doesNotContain("secret","must not be exposed");
     }
+
     @Test void unknownTypeStillFailsTheNamedCheckWithoutChangingAnyEvent() {
         var before=digests();
         jdbc.execute((org.springframework.jdbc.core.ConnectionCallback<Void>) connection -> {
@@ -142,17 +154,20 @@ class HistoryPostgresTests {
         });
         assertThat(digests()).isEqualTo(before);
     }
+
     @Test void createdAtAndUuidDetermineOrderRegardlessOfModelOccurredAtOrPlanVersion() {
         var result=all().items();assertThat(result.subList(0,3)).extracting(HistoryEntry::id).containsExactly(id(0xc00,11),id(0xc00,12),id(0xc00,10));
         assertThat(event(3).createdAt()).isEqualTo(Instant.parse("2099-11-09T10:03:00Z"));
         assertThat(list(null,null,null,null,1,1).items()).extracting(HistoryEntry::id).containsExactly(id(0xc00,11));
         assertThat(list(null,null,null,null,2,1).items()).extracting(HistoryEntry::id).containsExactly(id(0xc00,12));
     }
+
     @Test void allSevenCategoryFiltersAreAcceptedAndCountBeforePagination() {
         var counts=Map.of("data_loaded",2L,"routes_built",3L,"status_changed",3L,"assignment_changed",1L,"alert_created",4L,"alert_resolved",2L,"sync_conflict",0L);
         counts.forEach((type,total)-> {var page=list(null,type,null,null,1,1);assertThat(page.total()).isEqualTo(total.intValue());
             assertThat(page.items()).allSatisfy(e->assertThat(e.type()).isEqualTo(type));});
     }
+
     @Test void actorRoleUsesTheSameHistoricalSnapshotAsPublicActor() {
         assertThat(event(3).actor().name()).isEqualTo("Историческое имя");
         assertThat(event(3).actor().role().name()).isEqualTo("REPRESENTATIVE");
@@ -161,6 +176,7 @@ class HistoryPostgresTests {
         assertThat(list(null,null,"system",null,1,100).total()).isEqualTo(11);
         assertThat(event(6).actor().id()).isNull();assertThat(event(6).actor().name()).isEqualTo("Система");
     }
+
     @Test void missingInvalidOrMismatchedSnapshotsFallBackToCurrentUserMetadata() {
         for(String actor:List.of("null","{}","{\"id\":\"bad\",\"name\":\"Fake\",\"role\":\"system\"}",
             "{\"id\":\""+id(0x600,2)+"\",\"name\":\"Other\",\"role\":\"representative\"}")) {
@@ -169,17 +185,20 @@ class HistoryPostgresTests {
             assertThat(list(null,null,"dispatcher",null,1,100).total()).isEqualTo(2);
         }
     }
+
     @Test void nullActorIdAlwaysMeansSystemEvenWhenPayloadContainsAnotherAuthor() {
         jdbc.update("update business_event set payload=(select payload from business_event where id=?) where id=?",id(0xc00,3),id(0xc00,1));
         assertThat(event(1).actor().id()).isNull();assertThat(event(1).actor().role().name()).isEqualTo("SYSTEM");
     }
+
     @Test void directAndGroupOrderIdsIncludeEachEventOnce() {
         assertThat(list(null,null,null,id(0x300,1),1,100).total()).isEqualTo(4);
         assertThat(list(null,null,null,id(0x300,2),1,100).items()).extracting(HistoryEntry::id).containsExactly(id(0xc00,2),id(0x700,2));
-        assertThat(event(2).orderId()).isNull(); // Do not manufacture one order_id for a group.
+        assertThat(event(2).orderId()).isNull(); // Для группового события нельзя подставлять один order_id.
         jdbc.update("update business_event set payload=jsonb_set(payload,'{order_ids}',(payload->'order_ids')||(payload->'order_ids')) where id=?",id(0xc00,2));
         assertThat(list(null,null,null,id(0x300,2),1,100).total()).isEqualTo(2);
     }
+
     @Test void malformedOrderArraysNeverMatchAndNeverCauseInvalidUuidCasts() {
         for(String array:List.of("null","{}","\""+id(0x300,2)+"\"","[1]","[null]","[\"bad\"]",
             "[\""+id(0x300,2)+"\",7]","[\""+id(0x300,2)+"\",\"bad\"]")) {
@@ -187,6 +206,7 @@ class HistoryPostgresTests {
             assertThat(list(null,null,null,id(0x300,2),1,100).total()).as(array).isEqualTo(1);
         }
     }
+
     @Test void searchCoversExactlyDisplayedTitleDescriptionAndReasonWithLiteralEscaping() {
         for(String term:List.of("_%!","ОПИСАНИЕ_%!","Причина_%!","%","!"))
             assertThat(list(term,null,null,null,1,100).items()).as(term).extracting(HistoryEntry::id).containsExactly(id(0xc00,3));
@@ -196,6 +216,7 @@ class HistoryPostgresTests {
             assertThat(list(term,null,null,null,1,100).items()).as(term).isEmpty();
         assertThat(list("   ",null,null,null,1,100).total()).isEqualTo(15);
     }
+
     @Test void descriptionChangesAlertIdAndEmptyReasonRespectSavedValues() {
         var event=event(3);assertThat(event.description()).isEqualTo("Сохранённое описание_%!");
         assertThat(event.reason()).isEqualTo("Причина_%!");assertThat(event.alertId()).isEqualTo(id(0x800,1));
@@ -206,6 +227,7 @@ class HistoryPostgresTests {
             assertThat(event(3).alertId()).isNull();
         }
     }
+
     @Test void allFiltersCombineBeforeLimitAndTotalAndEmptyPageKeepsTotal() {
         var result=list("_%!","status_changed","representative",id(0x300,1),1,1);
         assertThat(result.total()).isEqualTo(1);assertThat(result.items()).extracting(HistoryEntry::id).containsExactly(id(0xc00,3));
@@ -213,11 +235,13 @@ class HistoryPostgresTests {
         var empty=list(null,null,null,null,4,7);assertThat(empty.items()).isEmpty();assertThat(empty.total()).isEqualTo(15);
         assertThat(list(null,null,null,null,Integer.MAX_VALUE,100).items()).isEmpty();
     }
+
     @Test void explicitDateAndDefaultScenarioDayUseServiceDateAndKeepSameClock() {
         assertThat(service.get(DATE,null,null,null,null,1,100)).isEqualTo(all());
         var tomorrow=service.get(DATE.plusDays(1),null,null,null,null,1,100);
         assertThat(tomorrow.items()).isEmpty();assertThat(tomorrow.clock()).isEqualTo(all().clock());
     }
+
     @Test void historicalEntriesDoNotChangeWithCurrentOrderAssignmentStatusOrNames() {
         var before=all();jdbc.update("update service_order set status='CANCELLED',client_name='Changed',version=version+1");
         jdbc.update("update assignment set reason_text='Changed decision'");jdbc.update("update courier set name='Changed courier'");
@@ -226,14 +250,18 @@ class HistoryPostgresTests {
         assertThat(event(3)).isEqualTo(before.items().stream().filter(e->e.id().equals(id(0xc00,3))).findFirst().orElseThrow());
         assertThat(all().items().stream().filter(e->e.id().equals(id(0x700,1))).findFirst().orElseThrow().actor().name()).isEqualTo("Renamed dispatcher");
     }
+
     @Test void payloadScenarioTagsAreNotUsedAsFalseGenerationProof() {
         var before=all();jdbc.update("update business_event set payload=jsonb_set(payload,'{scenario_id}',to_jsonb(cast(? as text)))",UUID.randomUUID().toString());
         assertThat(all()).isEqualTo(before);
         jdbc.update("update scenario_state set scenario_id=?",UUID.randomUUID());
-        assertThat(all().items()).isEqualTo(before.items()); // Future reset must DELETE old events; GET cannot infer generation.
+        assertThat(all().items()).isEqualTo(before.items()); // При будущем сбросе нужно удалить старые события. GET не может определить поколение сценария.
     }
+
     @Test void emptyHistoryIsAValidPage() {jdbc.update("delete from alert_order");jdbc.update("delete from alert");jdbc.update("delete from business_event");assertThat(all().total()).isZero();assertThat(all().items()).isEmpty();}
+
     @Test void allGetsLeaveAllBusinessRowsUnchanged() {var before=digests();all();list("_%!",null,null,null,1,1);service.get(DATE.plusDays(1),null,null,null,null,1,10);assertThat(digests()).isEqualTo(before);}
+
     @Test void growingEventsUsesTwoJdbcQueriesAndOneScenarioQueryWithoutNPlusOne() {
         var stats=entityManagerFactory.unwrap(SessionFactory.class).getStatistics();boolean enabled=stats.isStatisticsEnabled();stats.setStatisticsEnabled(true);
         try {
@@ -248,10 +276,12 @@ class HistoryPostgresTests {
             System.out.println("History SQL queries: 3 -> 3 for 15 -> 215 events (scenario + count + page).");
         } finally {stats.setStatisticsEnabled(enabled);}
     }
+
     private void assertQueries() {
         verify(namedJdbc,times(1)).queryForObject(eq(HistoryReadSql.COUNT),any(SqlParameterSource.class),eq(Long.class));
         verify(namedJdbc,times(1)).query(eq(HistoryReadSql.ROWS),any(SqlParameterSource.class),any(RowMapper.class));
     }
+
     private Map<String,String> digests() {
         var result=new LinkedHashMap<String,String>();
         for(String table:List.of("office","courier","service_order","planning_run","route","route_stop","assignment","app_user","business_event","alert","alert_order","api_command","scenario_state"))

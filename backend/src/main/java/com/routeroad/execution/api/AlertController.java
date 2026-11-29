@@ -1,12 +1,13 @@
 package com.routeroad.execution.api;
 
-import com.routeroad.auth.api.ApiError;
-import com.routeroad.execution.application.AlertQueryService;
+import com.routeroad.auth.api.dto.ApiError;
+import com.routeroad.execution.api.dto.AlertView;
+import com.routeroad.execution.application.service.AlertQueryService;
 import com.routeroad.execution.domain.AlertSeverity;
 import com.routeroad.execution.domain.AlertStatus;
-import com.routeroad.shared.api.Page;
-import com.routeroad.shared.api.QueryParameters;
-import com.routeroad.simulation.application.ScenarioNotInitializedException;
+import com.routeroad.shared.api.dto.Page;
+import com.routeroad.shared.api.mapper.QueryParameters;
+import com.routeroad.simulation.application.exception.ScenarioNotInitializedException;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import java.time.format.DateTimeParseException;
@@ -15,6 +16,7 @@ import java.time.format.DateTimeParseException;
 public class AlertController {
     private final AlertQueryService service;
     public AlertController(AlertQueryService service) { this.service = service; }
+
     @GetMapping("/api/alerts")
     public Page<AlertView> get(@RequestParam(required=false) String date,
             @RequestParam(required=false) String search, @RequestParam(required=false) String status,
@@ -28,10 +30,12 @@ public class AlertController {
             default -> throw new IllegalArgumentException("Unknown alert severity");
         }, QueryParameters.integer(page,1), QueryParameters.integer(pageSize,10));
     }
+
     @ExceptionHandler({IllegalArgumentException.class, DateTimeParseException.class})
     ResponseEntity<ApiError> invalid() {
         return ResponseEntity.badRequest().body(ApiError.of("INVALID_REQUEST","Некорректные параметры списка алертов"));
     }
+
     @ExceptionHandler(ScenarioNotInitializedException.class)
     ResponseEntity<ApiError> noScenario() {
         return ResponseEntity.status(409).body(ApiError.of("SCENARIO_NOT_INITIALIZED","Сценарий ещё не подготовлен"));

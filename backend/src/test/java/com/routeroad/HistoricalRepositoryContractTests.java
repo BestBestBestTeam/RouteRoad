@@ -1,12 +1,12 @@
 package com.routeroad;
 
-import com.routeroad.execution.infrastructure.BusinessEventRepository;
-import com.routeroad.planning.infrastructure.AssignmentId;
-import com.routeroad.planning.infrastructure.AssignmentRepository;
-import com.routeroad.planning.infrastructure.PlanningRunRepository;
-import com.routeroad.planning.infrastructure.RouteRepository;
-import com.routeroad.planning.infrastructure.RouteStopId;
-import com.routeroad.planning.infrastructure.RouteStopRepository;
+import com.routeroad.execution.infrastructure.repository.BusinessEventRepository;
+import com.routeroad.planning.infrastructure.entity.AssignmentId;
+import com.routeroad.planning.infrastructure.repository.AssignmentRepository;
+import com.routeroad.planning.infrastructure.repository.PlanningRunRepository;
+import com.routeroad.planning.infrastructure.repository.RouteRepository;
+import com.routeroad.planning.infrastructure.entity.RouteStopId;
+import com.routeroad.planning.infrastructure.repository.RouteStopRepository;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;

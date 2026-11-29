@@ -1,13 +1,15 @@
 package com.routeroad.orders.api;
 
-import com.routeroad.auth.api.ApiError;
-import com.routeroad.orders.application.OrderQueryService;
-import com.routeroad.orders.application.OrderNotFoundException;
+import com.routeroad.auth.api.dto.ApiError;
+import com.routeroad.orders.api.dto.OrderDetailView;
+import com.routeroad.orders.api.dto.OrderView;
+import com.routeroad.orders.application.service.OrderQueryService;
+import com.routeroad.orders.application.exception.OrderNotFoundException;
 import org.springframework.security.core.Authentication;
 import com.routeroad.orders.domain.ServiceOrderStatus;
-import com.routeroad.shared.api.Page;
-import com.routeroad.shared.api.QueryParameters;
-import com.routeroad.simulation.application.ScenarioNotInitializedException;
+import com.routeroad.shared.api.dto.Page;
+import com.routeroad.shared.api.mapper.QueryParameters;
+import com.routeroad.simulation.application.exception.ScenarioNotInitializedException;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import java.time.format.DateTimeParseException;

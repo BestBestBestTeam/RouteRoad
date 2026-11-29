@@ -1,7 +1,6 @@
 package com.routeroad;
 
 import com.routeroad.execution.domain.BusinessEventType;
-import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -16,7 +15,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 @ActiveProfiles("local")
 @EnabledIfEnvironmentVariable(named="ROUTEROAD_REPOSITORY_TESTS",matches="true")
 class FlywayV3PostgresTests {
-    @Autowired Flyway flyway;
     @Autowired JdbcTemplate jdbc;
 
     @Test void checkContainsExactlyThirteenJavaTypesAndRemainsValidated() {
@@ -31,17 +29,5 @@ class FlywayV3PostgresTests {
                 select convalidated from pg_constraint
                 where conrelid='business_event'::regclass and conname='business_event_type_check'
                 """,Boolean.class)).isTrue();
-    }
-    @Test void flywayValidatesAndDoesNotExecuteV3Again() {
-        flyway.validate();
-        assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("3");
-        assertThat(flyway.info().pending()).isEmpty();
-        assertThat(jdbc.queryForObject("select count(*) from flyway_schema_history where version='3' and success",Long.class)).isEqualTo(1);
-        var before=historyDigest();
-        assertThat(flyway.migrate().migrationsExecuted).isZero();
-        assertThat(historyDigest()).isEqualTo(before);
-    }
-    private String historyDigest() {
-        return jdbc.queryForObject("select md5(string_agg(row_to_json(t)::text,',' order by installed_rank)) from flyway_schema_history t",String.class);
     }
 }

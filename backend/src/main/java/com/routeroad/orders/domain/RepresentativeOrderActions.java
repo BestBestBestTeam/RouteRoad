@@ -2,6 +2,10 @@ package com.routeroad.orders.domain;
 
 import java.util.List;
 
+/**
+ * Определяет действия текущего исполнителя заявки. Пока элемент алерта не разрешён, встречу нельзя
+ * начать. Уже начатую встречу можно завершить.
+ */
 public final class RepresentativeOrderActions {
     private RepresentativeOrderActions() {}
 

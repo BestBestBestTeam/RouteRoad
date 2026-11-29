@@ -1,6 +1,6 @@
 package com.routeroad;
 
-import com.routeroad.simulation.infrastructure.ScenarioStateRepository;
+import com.routeroad.simulation.infrastructure.repository.ScenarioStateRepository;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -24,7 +24,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 import static org.mockito.Mockito.when;
 
-/** Real TCP, embedded Tomcat, cookie sessions and PostgreSQL. Committed fixtures are removed in finally. */
+/** Проверяет HTTP по TCP со встроенным Tomcat, сессиями на cookie и PostgreSQL. Записанные тестовые данные удаляются в finally. */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @ActiveProfiles("local")
 @EnabledIfEnvironmentVariable(named = "ROUTEROAD_REPOSITORY_TESTS", matches = "true")
@@ -40,12 +40,14 @@ class AlertsLiveHttpPostgresTests {
     @Autowired JsonMapper json;
     @MockitoBean java.time.Clock realClock;
     private String origin() { return "http://localhost:" + port; }
+
     private HttpResponse<String> get(HttpClient client, String path, int expected) throws Exception {
         var response = client.send(HttpRequest.newBuilder(URI.create(origin()+path)).GET().build(), HttpResponse.BodyHandlers.ofString());
         System.out.printf("Live HTTP GET %s -> %d%n", path, response.statusCode());
         assertThat(response.statusCode()).as(path).isEqualTo(expected);
         return response;
     }
+
     private void login(HttpClient client, String login, String password) throws Exception {
         var initial = get(client, "/api/me", 401);
         var response = client.send(HttpRequest.newBuilder(URI.create(origin()+"/api/auth/login"))
@@ -55,12 +57,14 @@ class AlertsLiveHttpPostgresTests {
                 .build(), HttpResponse.BodyHandlers.ofString());
         assertThat(response.statusCode()).isEqualTo(200);
     }
+
     private HttpClient client() {
         return HttpClient.newBuilder().cookieHandler(new CookieManager(null,CookiePolicy.ACCEPT_ALL)).build();
     }
+
     @Test void realHttpUsesTheFullStackAndLeavesThePersistentDatabaseUnchanged() throws Exception {
         assumeTrue(scenarios.count()==0,"Existing scenario must be preserved");
-        // Cleanup must never overlap pre-existing records, even if an earlier interrupted test left fixtures.
+        // Очистка не должна затронуть существующие записи, даже если их оставил прерванный тест.
         for (String table:TABLES) {
             if (!table.equals("planning_run")) {
                 String key = switch (table) {
@@ -104,6 +108,16 @@ class AlertsLiveHttpPostgresTests {
                 assertThat(literal.get("items").get(0).get("id").asString()).isEqualTo("a0f8d800-0000-4000-8000-00000000000a");
                 var combined=json.readTree(get(dispatcher,path+"?status=open&severity=critical",200).body());
                 assertThat(combined.get("total").asInt()).isEqualTo(4);
+                var group = filtered.get("items").get(0);
+                assertThat(group.get("kind").asString()).isEqualTo("refusal");
+                assertThat(group.get("scope").asString()).isEqualTo("courier_day");
+                assertThat(group.get("severity").asString()).isEqualTo("critical");
+                assertThat(group.get("status").asString()).isEqualTo("open");
+                assertThat(group.get("orders").get(0).get("status").asString()).isEqualTo("pending");
+                assertThat(group.get("orders").get(2).get("status").asString()).isEqualTo("resolved");
+                assertThat(group.get("orders").get(2).get("resolution").get("actor").get("role").asString())
+                        .isEqualTo("dispatcher");
+                get(dispatcher, path + "?status=OPEN", 400);
                 var tomorrow=json.readTree(get(dispatcher,path+"?date=2099-11-10",200).body());
                 assertThat(tomorrow.get("total").asInt()).isEqualTo(1);
                 assertThat(tomorrow.get("items").get(0).get("available_actions").isEmpty()).isTrue();
@@ -135,6 +149,7 @@ class AlertsLiveHttpPostgresTests {
             System.out.println("Live HTTP fixtures removed; all 13 table digests, Flyway history and sequence unchanged.");
         }
     }
+
     private Map<String,String> digests() {
         var result=new LinkedHashMap<String,String>();
         for (String table:TABLES)
