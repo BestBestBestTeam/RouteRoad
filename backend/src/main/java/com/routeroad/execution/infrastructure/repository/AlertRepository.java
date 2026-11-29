@@ -21,8 +21,11 @@ public interface AlertRepository extends JpaRepository<AlertEntity, UUID> {
     Page<AlertEntity> findByServiceDate(LocalDate serviceDate, Pageable pageable);
 
     Page<AlertEntity> findByServiceDateAndStatus(LocalDate serviceDate, AlertStatus status, Pageable pageable);
+
     long countByServiceDateAndStatus(LocalDate serviceDate, AlertStatus status);
+
     long countByCourierIdAndServiceDateAndStatus(UUID courierId, LocalDate serviceDate, AlertStatus status);
+
     @Query(value = """
             SELECT a.id, a.courier_id AS "courierId", ao.order_id AS "orderId"
             FROM alert a LEFT JOIN alert_order ao ON ao.alert_id = a.id

@@ -1,10 +1,10 @@
 package com.routeroad;
 
-import com.routeroad.couriers.infrastructure.CourierRepository;
+import com.routeroad.couriers.infrastructure.repository.CourierRepository;
 import com.routeroad.shared.domain.AppUserRole;
-import com.routeroad.shared.infrastructure.AppUserEntity;
-import com.routeroad.shared.infrastructure.AppUserRepository;
-import com.routeroad.simulation.infrastructure.ScenarioStateRepository;
+import com.routeroad.shared.infrastructure.entity.AppUserEntity;
+import com.routeroad.shared.infrastructure.repository.AppUserRepository;
+import com.routeroad.simulation.infrastructure.repository.ScenarioStateRepository;
 import com.routeroad.workday.application.WorkdayReader;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -82,12 +82,14 @@ class CourierScheduleHttpTests {
         when(courierReader.find(any(),anyInt(),anyLong()))
                 .thenReturn(new com.routeroad.couriers.application.CourierReader.Result(List.of(sample(true)),1));
     }
+
     private com.routeroad.couriers.api.dto.CourierView sample(boolean positioned) {
         return new com.routeroad.couriers.api.dto.CourierView(UUID.randomUUID(),"Courier",UUID.randomUUID(),
                 Instant.parse("2026-11-15T07:00:00Z"),Instant.parse("2026-11-15T16:00:00Z"),
                 positioned ? new com.routeroad.shared.api.Position(55,82,Instant.parse("2026-11-15T07:00:00Z")) : null,
                 true,4,1,2,List.of());
     }
+
     private MockHttpSession login(String login) throws Exception {
         var bootstrap = mvc.perform(get("/api/me")).andExpect(status().isUnauthorized()).andReturn();
         var session = (MockHttpSession) bootstrap.getRequest().getSession(false);
@@ -110,7 +112,9 @@ class CourierScheduleHttpTests {
                 new com.routeroad.couriers.application.CourierScheduleReader.Details(null,
                         List.of(new com.routeroad.offices.api.OfficeView(OFFICE, "Office", "Address", 55, 82)), 0, false));
     }
+
     private String path(UUID id) { return "/api/couriers/" + id + "/schedule"; }
+
     @Test void dispatcherGetsAnEmptyScheduleWithoutCsrf() throws Exception {
         var result = mvc.perform(get(path(COURIER)).session(login("dispatcher"))).andExpect(status().isOk())
                 .andExpect(jsonPath("$.date").value(DATE.toString()))
@@ -124,6 +128,7 @@ class CourierScheduleHttpTests {
         assertThat(body.get("courier").size()).isEqualTo(11);
         assertThat(body.get("route").isNull()).isTrue();
     }
+
     @Test void representativeCanReadOwnScheduleOnly() throws Exception {
         var session = login("representative");
         mvc.perform(get(path(COURIER)).session(session)).andExpect(status().isOk())
@@ -133,21 +138,25 @@ class CourierScheduleHttpTests {
                 .andExpect(jsonPath("$.error.code").value("FORBIDDEN"));
         verifyNoInteractions(scheduleReader, orderReader, scenarioReader);
     }
+
     @Test void anonymousCannotReadAnySchedule() throws Exception {
         mvc.perform(get(path(COURIER))).andExpect(status().isUnauthorized());
         verifyNoInteractions(scheduleReader, orderReader);
     }
+
     @Test void missingCourierIs404ForDispatcher() throws Exception {
         mvc.perform(get(path(UUID.randomUUID())).session(login("dispatcher"))).andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.error.code").value("NOT_FOUND"));
         verifyNoInteractions(orderReader);
     }
+
     @Test void explicitDateIsPassedToAllScheduleQueries() throws Exception {
         mvc.perform(get(path(COURIER)).param("date", DATE.plusDays(1).toString()).session(login("dispatcher")))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.date").value(DATE.plusDays(1).toString()));
         verify(orderReader).findSchedule(eq(COURIER), eq(DATE.plusDays(1)), anyBoolean(), any());
         verify(scheduleReader).details(any(), eq(DATE.plusDays(1)), anyList());
     }
+
     @Test void invalidUuidAndDatesAre400() throws Exception {
         var session = login("dispatcher");
         for (String id : List.of("invalid", "1-1-1-1-1"))
@@ -157,6 +166,7 @@ class CourierScheduleHttpTests {
                     .andExpect(jsonPath("$.error.code").value("INVALID_REQUEST"));
         verifyNoInteractions(scheduleReader, orderReader);
     }
+
     @Test void missingScenarioIs409() throws Exception {
         when(scenarioReader.findCurrent()).thenReturn(Optional.empty());
         mvc.perform(get(path(COURIER)).session(login("dispatcher"))).andExpect(status().isConflict())

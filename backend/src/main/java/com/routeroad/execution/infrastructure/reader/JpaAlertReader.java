@@ -11,8 +11,8 @@ import java.util.function.Function;
 import java.util.stream.Collectors;
 
 /**
- * Counts and pages matching alert headers before loading all children in one batch.
- * This keeps totals and page boundaries independent of group size.
+ * Подсчитывает подходящие заголовки алертов и выбирает их страницу до пакетной загрузки всех
+ * элементов. Размер группы не влияет на общее количество и границы страниц.
  */
 @Component
 public class JpaAlertReader implements AlertReader {
@@ -22,6 +22,7 @@ public class JpaAlertReader implements AlertReader {
         this.alerts = alerts;
         this.assembler = assembler;
     }
+
     @Override public Result find(Filter filter, int limit, long offset, boolean allowDispatcherActions, Instant modelNow) {
         String status = filter.status() == null ? null : filter.status().name();
         String severity = filter.severity() == null ? null : filter.severity().name();
@@ -31,7 +32,7 @@ public class JpaAlertReader implements AlertReader {
         if (ids.isEmpty()) return new Result(List.of(),total);
         var views = assembler.assemble(alerts.findViewsByIds(ids,filter.date()),allowDispatcherActions,modelNow).stream()
                 .collect(Collectors.toMap(AlertView::id, Function.identity()));
-        // Child-query order is independent of the agreed header-page order.
+        // Порядок строк из запроса элементов может отличаться от заданного порядка заголовков на странице.
         return new Result(ids.stream().map(id -> Objects.requireNonNull(views.get(id))).toList(),total);
     }
 }

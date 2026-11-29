@@ -30,8 +30,8 @@ public class AccountService {
     }
 
     /**
-     * Locks the requested scenario while binding a representative account to an existing courier.
-     * The server assigns the role; clients cannot use registration to create dispatchers.
+     * Блокирует указанный сценарий на время привязки аккаунта к существующему представителю. Роль
+     * назначает сервер, и регистрация не позволяет создать диспетчера.
      */
     @Transactional
     public Account register(UUID scenarioId, String login, String password, String name, UUID courierId) {
@@ -59,7 +59,7 @@ public class AccountService {
             if (existing.get().role() != AppUserRole.DISPATCHER) {
                 throw new IllegalStateException("Dispatcher bootstrap login is already occupied");
             }
-            return; // Never overwrite an existing account or its credentials.
+            return; // Данные существующего аккаунта и его учётные данные сохраняются.
         }
         accounts.create(login, passwords.encode(password), validName(name), AppUserRole.DISPATCHER, null);
     }

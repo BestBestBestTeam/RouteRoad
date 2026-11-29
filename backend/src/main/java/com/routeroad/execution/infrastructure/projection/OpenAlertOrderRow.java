@@ -4,6 +4,8 @@ import java.util.UUID;
 
 public interface OpenAlertOrderRow {
     UUID getId();
+
     UUID getCourierId();
+
     UUID getOrderId();
 }

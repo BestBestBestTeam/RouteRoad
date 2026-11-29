@@ -127,7 +127,7 @@ class FlywayV4PostgresTests {
         for (String table : TABLES) {
             String row = "to_jsonb(t)";
             if (migrated) {
-                // Compare whole rows including keys and JSONB, after undoing only the expected casing change.
+                // Сравниваем строки целиком, включая ключи и JSONB. При сравнении отменяем только ожидаемую смену регистра.
                 for (var field : COLUMNS) {
                     if (field.table().equals(table)) {
                         row = "jsonb_set(" + row + ", '{" + field.column() + "}', to_jsonb(lower(t."
@@ -172,7 +172,7 @@ class FlywayV4PostgresTests {
                     .results().map(match -> match.group(1)).toList();
             assertThat(allowed).containsExactlyInAnyOrderElementsOf(names);
 
-            // PostgreSQL can reject an invalid value via either the enum check or its dependent invariant.
+            // PostgreSQL может отклонить значение как по проверке enum, так и по зависимому ограничению.
             String dependent = switch (field.table() + "." + field.column()) {
                 case "alert.status" -> "alert_resolution_check";
                 case "alert_order.status" -> "alert_order_resolution_check";

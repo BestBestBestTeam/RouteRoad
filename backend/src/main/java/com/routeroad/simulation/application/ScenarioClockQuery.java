@@ -10,9 +10,9 @@ import java.util.Optional;
 import java.util.Map;
 
 /**
- * Advances the model anchor by the elapsed wall time scaled by the scenario speed.
- * At zero speed the anchor is returned unchanged. Callers capture one clock per
- * transaction so response timestamps and deadline decisions use the same model instant.
+ * Прибавляет к опорному модельному времени реальное прошедшее время с учётом скорости сценария. При
+ * нулевой скорости время остаётся опорным. В рамках транзакции используется один снимок часов,
+ * чтобы отметки в ответе и проверка сроков опирались на один модельный момент.
  */
 @Component
 public class ScenarioClockQuery {

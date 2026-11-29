@@ -300,6 +300,11 @@ orders/
 ├── application/
 ├── domain/
 └── infrastructure/
+    ├── entity/
+    ├── projection/
+    ├── reader/
+    ├── repository/
+    └── sql/
 ```
 
 | Слой | Назначение |
@@ -309,7 +314,7 @@ orders/
 | `domain` | Бизнес-модели и правила |
 | `infrastructure` | JPA, репозитории, внешние интеграции |
 
-В `execution.infrastructure` сущности и ключи, репозитории, реализации Reader, SQL, проекции и преобразователи распределены по подпакетам `entity`, `repository`, `reader`, `sql`, `projection` и `mapper`. В `planning.infrastructure` используются `entity`, `repository` и `sql`. Связанные настройки и фильтры Spring Security находятся в `auth.infrastructure.security`.
+В каждом модуле `infrastructure` делится по назначению классов: `entity` для сущностей и ключей, `repository` для доступа к данным, `reader` для реализаций Reader, `sql` для SQL, `projection` для проекций запросов и `mapper` для преобразователей. Подпакет создаётся только при наличии классов. В `auth.infrastructure` дополнительно выделены `security` для Spring Security и `bootstrap` для инициализации диспетчера.
 
 Правила зависимостей:
 
@@ -324,7 +329,7 @@ Java отвечает за проверку и активацию результ
 
 ### JPA-модель хранения
 
-Реализованы 13 сущностей в пакетах `infrastructure` соответствующих модулей. В `execution` и `planning` они сгруппированы в подпакетах `infrastructure.entity`:
+Реализованы 13 сущностей в подпакетах `infrastructure.entity` соответствующих модулей:
 
 | Модуль | Сущности |
 |---|---|
@@ -346,7 +351,7 @@ Hibernate работает с `ddl-auto=validate`: проверяет mapping, �
 
 ### Репозитории
 
-Реализованы 13 Spring Data JPA репозиториев в `infrastructure` соответствующих модулей. В `execution` и `planning` они сгруппированы в подпакетах `infrastructure.repository`. Для основных данных Java используются `JpaRepository`; `BusinessEventRepository` предоставляет создание и чтение событий без удаления. `PlanningRunRepository`, `RouteStopRepository` и `AssignmentRepository` имеют только методы чтения через Spring Data `Repository`, без общего базового интерфейса.
+Реализованы 13 Spring Data JPA репозиториев в подпакетах `infrastructure.repository` соответствующих модулей. Для основных данных Java используются `JpaRepository`; `BusinessEventRepository` предоставляет создание и чтение событий без удаления. `PlanningRunRepository`, `RouteStopRepository` и `AssignmentRepository` имеют только методы чтения через Spring Data `Repository`, без общего базового интерфейса.
 
 `RouteRepository` предоставляет чтение и единственный изменяющий запрос `setActive(id, active)`. Он обновляет только `is_active`, требует транзакции вызывающего кода, выполняет flush и очищает persistence context. Атомарное переключение маршрутов, проверки сценария, версий и отказов относятся к будущему application-сервису. Ограничение методов репозитория не заменяет правила владения данными и права PostgreSQL.
 

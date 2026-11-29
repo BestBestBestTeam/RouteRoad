@@ -19,7 +19,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.util.UUID;
 
-/** Python-owned run metadata. The metrics JSON belongs to the run and preserves its original result. */
+/** Метаданные запуска расчёта записывает Python. Метрики в JSON привязаны к запуску и сохраняют его исходный результат. */
 @Entity
 @Table(name = "planning_run")
 @Access(AccessType.FIELD)

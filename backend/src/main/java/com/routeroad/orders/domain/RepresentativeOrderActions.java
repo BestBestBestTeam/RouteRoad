@@ -3,8 +3,8 @@ package com.routeroad.orders.domain;
 import java.util.List;
 
 /**
- * Projects actions for the current owner of an order. An unresolved alert item
- * suspends starting the meeting, while a meeting already in progress can still finish.
+ * Определяет действия текущего исполнителя заявки. Пока элемент алерта не разрешён, встречу нельзя
+ * начать. Уже начатую встречу можно завершить.
  */
 public final class RepresentativeOrderActions {
     private RepresentativeOrderActions() {}

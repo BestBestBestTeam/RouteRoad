@@ -5,8 +5,8 @@ import java.util.*;
 import java.util.stream.Collectors;
 
 /**
- * Groups internal event types into public history categories while retaining specific titles.
- * SQL uses the same dictionary so searches match the titles returned by the API.
+ * Объединяет внутренние типы событий в публичные категории истории, сохраняя точные заголовки. SQL
+ * использует тот же словарь, поэтому поиск совпадает с заголовками в ответе API.
  */
 public final class HistoryPresentation {
     public record Definition(String category, String title) {}
@@ -30,7 +30,9 @@ public final class HistoryPresentation {
         DEFINITIONS = Map.copyOf(definitions);
     }
     private HistoryPresentation() {}
+
     public static Definition definition(BusinessEventType type) { return Objects.requireNonNull(DEFINITIONS.get(type)); }
+
     public static Set<String> categories() {
         return DEFINITIONS.values().stream().map(Definition::category).collect(Collectors.toUnmodifiableSet());
     }

@@ -12,12 +12,15 @@ public interface OrderReader {
     record Filter(LocalDate date, String search, ServiceOrderStatus status, UUID courierId, Boolean assigned) {}
     record Result(List<OrderView> items, long total) {}
     Result find(Filter filter, int pageSize, long offset, boolean allowActions, Instant modelNow);
+
     List<OrderView> findDay(LocalDate date);
+
     Optional<LocalDate> currentDate(UUID id);
+
     Optional<OrderView> findOne(UUID id, LocalDate date, boolean allowDispatcherActions, Instant modelNow);
     record ScheduledOrder(OrderView order, ActionContext context) {}
     List<ScheduledOrder> findSchedule(UUID courierId, LocalDate date, boolean allowDispatcherActions, Instant modelNow);
-    /** Per-order restrictions carried by the batched schedule projection and the detail read. */
+    /** Ограничения для каждой заявки возвращаются при пакетном чтении расписания и при чтении карточки. */
     record ActionContext(boolean orderRefused, boolean dayRefused, boolean awaitingDecision) {}
     ActionContext actionContext(UUID orderId, UUID courierId, LocalDate date);
 }

@@ -19,7 +19,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.util.UUID;
 
-/** Python-owned route definition. Java can change only the activation flag via the route repository. */
+/** Описание маршрута записывает Python. Через репозиторий Java может изменить только флаг активации. */
 @Entity
 @Table(name = "route")
 @Access(AccessType.FIELD)

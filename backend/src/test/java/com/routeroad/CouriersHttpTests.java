@@ -1,10 +1,10 @@
 package com.routeroad;
 
-import com.routeroad.couriers.infrastructure.CourierRepository;
+import com.routeroad.couriers.infrastructure.repository.CourierRepository;
 import com.routeroad.shared.domain.AppUserRole;
-import com.routeroad.shared.infrastructure.AppUserEntity;
-import com.routeroad.shared.infrastructure.AppUserRepository;
-import com.routeroad.simulation.infrastructure.ScenarioStateRepository;
+import com.routeroad.shared.infrastructure.entity.AppUserEntity;
+import com.routeroad.shared.infrastructure.repository.AppUserRepository;
+import com.routeroad.simulation.infrastructure.repository.ScenarioStateRepository;
 import com.routeroad.workday.application.WorkdayReader;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -82,12 +82,14 @@ class CouriersHttpTests {
         when(courierReader.find(any(),anyInt(),anyLong()))
                 .thenReturn(new com.routeroad.couriers.application.CourierReader.Result(List.of(sample(true)),1));
     }
+
     private com.routeroad.couriers.api.dto.CourierView sample(boolean positioned) {
         return new com.routeroad.couriers.api.dto.CourierView(UUID.randomUUID(),"Courier",UUID.randomUUID(),
                 Instant.parse("2026-11-15T07:00:00Z"),Instant.parse("2026-11-15T16:00:00Z"),
                 positioned ? new com.routeroad.shared.api.Position(55,82,Instant.parse("2026-11-15T07:00:00Z")) : null,
                 true,4,1,2,List.of());
     }
+
     private MockHttpSession login(String login) throws Exception {
         var bootstrap = mvc.perform(get("/api/me")).andExpect(status().isUnauthorized()).andReturn();
         var session = (MockHttpSession) bootstrap.getRequest().getSession(false);
@@ -97,6 +99,7 @@ class CouriersHttpTests {
                 .andExpect(status().isOk());
         return session;
     }
+
     @Test void dispatcherGetsCompleteCourierContractWithoutCsrf() throws Exception {
         var response=mvc.perform(get("/api/couriers").session(login("dispatcher"))).andExpect(status().isOk())
                 .andExpect(jsonPath("$.total").value(1)).andExpect(jsonPath("$.page").value(1)).andExpect(jsonPath("$.page_size").value(10))
@@ -112,17 +115,20 @@ class CouriersHttpTests {
         assertThat(body.get("items").get(0).get("position").size()).isEqualTo(3);
         assertThat(body.get("clock").get("revision").isString()).isTrue();
     }
+
     @Test void anonymousAndRepresentativeCannotReadCouriers() throws Exception {
         mvc.perform(get("/api/couriers")).andExpect(status().isUnauthorized());
         mvc.perform(get("/api/couriers").session(login("representative"))).andExpect(status().isForbidden());
         verifyNoInteractions(courierReader);
     }
+
     @Test void noScenarioUsesTheAgreedConflict() throws Exception {
         when(scenarioReader.findCurrent()).thenReturn(Optional.empty());
         mvc.perform(get("/api/couriers").session(login("dispatcher"))).andExpect(status().isConflict())
                 .andExpect(jsonPath("$.error.code").value("SCENARIO_NOT_INITIALIZED"));
         verifyNoInteractions(courierReader);
     }
+
     @Test void parametersAreStrictAndPaginationBounded() throws Exception {
         var session=login("dispatcher");
         for(var param:List.of(Map.entry("date","2026-02-30"),Map.entry("date",""),Map.entry("is_available","yes"),
@@ -135,21 +141,25 @@ class CouriersHttpTests {
         }
         verifyNoInteractions(courierReader);
     }
+
     @Test void filteringAndOffsetAreForwardedAsSqlParameters() throws Exception {
         mvc.perform(get("/api/couriers").param("date","2026-11-16").param("search"," Name_%! ")
                 .param("is_available","false").param("has_open_alerts","true").param("workload","unassigned")
                 .param("page","3").param("page_size","2").session(login("dispatcher"))).andExpect(status().isOk());
         verify(courierReader).find(new com.routeroad.couriers.application.CourierReader.Filter(DATE.plusDays(1),"%name!_!%!!%",false,true,false),2,4L);
     }
+
     @Test void dateDefaultsToPersistedScenarioDay() throws Exception {
         mvc.perform(get("/api/couriers").session(login("dispatcher"))).andExpect(status().isOk());
         verify(courierReader).find(new com.routeroad.couriers.application.CourierReader.Filter(DATE,null,null,null,null),10,0L);
     }
+
     @Test void missingPositionIsNullRatherThanInventedCoordinates() throws Exception {
         when(courierReader.find(any(),anyInt(),anyLong())).thenReturn(new com.routeroad.couriers.application.CourierReader.Result(List.of(sample(false)),1));
         mvc.perform(get("/api/couriers").session(login("dispatcher"))).andExpect(status().isOk())
                 .andExpect(jsonPath("$.items[0].position").isEmpty()).andExpect(jsonPath("$.items[0].position_lat").doesNotExist());
     }
+
     @Test void existingEmptyScenarioReturnsAnEmptyPage() throws Exception {
         when(courierReader.find(any(),anyInt(),anyLong())).thenReturn(new com.routeroad.couriers.application.CourierReader.Result(List.of(),0));
         mvc.perform(get("/api/couriers").session(login("dispatcher"))).andExpect(status().isOk())

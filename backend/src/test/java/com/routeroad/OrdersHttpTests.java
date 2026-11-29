@@ -1,10 +1,10 @@
 package com.routeroad;
 
-import com.routeroad.couriers.infrastructure.CourierRepository;
+import com.routeroad.couriers.infrastructure.repository.CourierRepository;
 import com.routeroad.shared.domain.AppUserRole;
-import com.routeroad.shared.infrastructure.AppUserEntity;
-import com.routeroad.shared.infrastructure.AppUserRepository;
-import com.routeroad.simulation.infrastructure.ScenarioStateRepository;
+import com.routeroad.shared.infrastructure.entity.AppUserEntity;
+import com.routeroad.shared.infrastructure.repository.AppUserRepository;
+import com.routeroad.simulation.infrastructure.repository.ScenarioStateRepository;
 import com.routeroad.workday.application.WorkdayReader;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -78,6 +78,7 @@ class OrdersHttpTests {
         when(orderReader.find(any(), anyInt(), anyLong(), anyBoolean(), any()))
                 .thenReturn(new com.routeroad.orders.application.OrderReader.Result(List.of(), 0));
     }
+
     private MockHttpSession login(String login) throws Exception {
         var bootstrap = mvc.perform(get("/api/me")).andExpect(status().isUnauthorized()).andReturn();
         var session = (MockHttpSession) bootstrap.getRequest().getSession(false);
@@ -87,23 +88,27 @@ class OrdersHttpTests {
                 .andExpect(status().isOk());
         return session;
     }
+
     @Test void dispatcherGetsEmptyPageWithStringClockWithoutCsrf() throws Exception {
         mvc.perform(get("/api/orders").session(login("dispatcher"))).andExpect(status().isOk())
                 .andExpect(jsonPath("$.items").isEmpty()).andExpect(jsonPath("$.total").value(0))
                 .andExpect(jsonPath("$.page").value(1)).andExpect(jsonPath("$.page_size").value(10))
                 .andExpect(jsonPath("$.clock.revision").value("9007199254740993"));
     }
+
     @Test void representativeAndAnonymousCannotReadOrders() throws Exception {
         mvc.perform(get("/api/orders")).andExpect(status().isUnauthorized());
         mvc.perform(get("/api/orders").session(login("representative"))).andExpect(status().isForbidden());
         verifyNoInteractions(orderReader);
     }
+
     @Test void missingScenarioUsesSameConflictAsWorkday() throws Exception {
         when(scenarioReader.findCurrent()).thenReturn(Optional.empty());
         mvc.perform(get("/api/orders").session(login("dispatcher"))).andExpect(status().isConflict())
                 .andExpect(jsonPath("$.error.code").value("SCENARIO_NOT_INITIALIZED"));
         verifyNoInteractions(orderReader);
     }
+
     @Test void parametersAreStrictlyParsedAndPaginationIsBounded() throws Exception {
         var session=login("dispatcher");
         for(var param:List.of(Map.entry("date","bad"),Map.entry("date",""),Map.entry("assigned","yes"),Map.entry("page","0"),
@@ -113,6 +118,7 @@ class OrdersHttpTests {
         }
         verifyNoInteractions(orderReader);
     }
+
     @Test void dateFiltersAndOffsetAreForwardedWithoutLoadingAllOrders() throws Exception {
         mvc.perform(get("/api/orders").param("date","2026-11-16").param("page","3").param("page_size","2")
                 .param("assigned","false").param("search"," a_%! ").session(login("dispatcher"))).andExpect(status().isOk());

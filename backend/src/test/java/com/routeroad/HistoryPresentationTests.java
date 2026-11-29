@@ -25,11 +25,14 @@ class HistoryPresentationTests {
         assertThat(definition.category()).isEqualTo(category);assertThat(definition.title()).isEqualTo(title);
         assertThat(HistoryPresentation.categories()).hasSize(7);
     }
+
     @ParameterizedTest @ValueSource(strings={"null","{}","[null]","[{}]","[1]","bad",
         "[{\"field\":\"status\",\"before\":null}]", "[{\"field\":\"\",\"before\":null,\"after\":1}]",
         "[{\"field\":\"version\",\"before\":1,\"after\":9223372036854775808}]"})
     void invalidChangesReturnEmptyArray(String value) { assertThat(changes.read(value)).isEmpty(); }
+
     @Test void nullChangesAreEmpty() { assertThat(changes.read(null)).isEmpty(); }
+
     @Test void validChangesPreserveNullAndEmptyValuesAndStringifyLongVersionsRecursively() {
         var result=changes.read("""
             [{"field":"version","before":9007199254740993,"after":"9223372036854775807"},

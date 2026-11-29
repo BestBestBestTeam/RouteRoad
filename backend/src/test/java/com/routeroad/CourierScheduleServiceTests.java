@@ -38,36 +38,43 @@ class CourierScheduleServiceTests {
         when(orders.findSchedule(eq(COURIER), any(), anyBoolean(), any())).thenReturn(List.of());
         when(reader.details(eq(courier), any(), anyList())).thenReturn(new CourierScheduleReader.Details(null, List.of(), 0, false));
     }
+
     private void viewer(AppUserRole role, UUID courierId) {
         when(accounts.current("session")).thenReturn(new Account(UUID.randomUUID(), "session", "Viewer", role, courierId));
     }
+
     private OrderReader.ScheduledOrder order(ServiceOrderStatus status, boolean refused, boolean dayRefused) {
         return new OrderReader.ScheduledOrder(new OrderView(UUID.randomUUID(), "1", "Client", "Address", null, "Card",
                 55, 82, NOW, NOW.plusSeconds(3600), 600, status, DATE, 1L, status, null, List.of("REASSIGN")),
                 new OrderReader.ActionContext(refused, dayRefused, false));
     }
+
     @Test void foreignCourierIsDeniedBeforeReadingAnyScheduleOrScenarioData() {
         viewer(AppUserRole.REPRESENTATIVE, UUID.randomUUID());
         assertThatThrownBy(() -> service.get(COURIER, null, "session")).isInstanceOf(AccessDeniedException.class);
         verifyNoInteractions(reader, orders, scenario);
     }
+
     @Test void missingServerSideCourierLinkIsDenied() {
         viewer(AppUserRole.REPRESENTATIVE, null);
         assertThatThrownBy(() -> service.get(COURIER, DATE, "session")).isInstanceOf(AccessDeniedException.class);
         verifyNoInteractions(reader, orders, scenario);
     }
+
     @Test void missingCourierIsNotFoundBeforeDetailedReads() {
         when(reader.findCourier(COURIER)).thenReturn(Optional.empty());
         assertThatThrownBy(() -> service.get(COURIER, null, "session")).isInstanceOf(CourierNotFoundException.class);
         verifyNoInteractions(orders, scenario);
         verify(reader, never()).details(any(), any(), anyList());
     }
+
     @Test void missingScenarioDoesNotReadOrdersOrInventAClock() {
         when(scenario.findCurrent()).thenReturn(Optional.empty());
         assertThatThrownBy(() -> service.get(COURIER, null, "session")).isInstanceOf(ScenarioNotInitializedException.class);
         verifyNoInteractions(orders);
         verify(reader, never()).details(any(), any(), anyList());
     }
+
     @Test void emptyScheduleUsesScenarioDayAndNullableRoute() {
         var result = service.get(COURIER, null, "session");
         assertThat(result.date()).isEqualTo(DATE);
@@ -77,6 +84,7 @@ class CourierScheduleServiceTests {
         assertThat(result.courier().position()).isNull();
         verify(orders).findSchedule(eq(COURIER), eq(DATE), anyBoolean(), any());
     }
+
     @Test void explicitDateDisablesRepresentativeActionsWithoutChangingScenarioClock() {
         viewer(AppUserRole.REPRESENTATIVE, COURIER);
         when(orders.findSchedule(eq(COURIER), eq(DATE.plusDays(1)), anyBoolean(), any())).thenReturn(List.of(order(ServiceOrderStatus.ASSIGNED, false, false)));
@@ -86,12 +94,14 @@ class CourierScheduleServiceTests {
         assertThat(result.orders().getFirst().availableActions()).isEmpty();
         assertThat(result.courier().availableActions()).isEmpty();
     }
+
     @Test void dispatcherKeepsReassignmentFromReaderWithoutRepresentativeActions() {
         when(orders.findSchedule(eq(COURIER), eq(DATE), anyBoolean(), any())).thenReturn(List.of(order(ServiceOrderStatus.ASSIGNED, false, false)));
         var result = service.get(COURIER, DATE, "session");
         assertThat(result.orders().getFirst().availableActions()).containsExactly("REASSIGN");
         assertThat(result.courier().availableActions()).isEmpty();
     }
+
     @Test void representativeActionsRespectStatusAndBothRefusals() {
         viewer(AppUserRole.REPRESENTATIVE, COURIER);
         when(orders.findSchedule(eq(COURIER), eq(DATE), anyBoolean(), any())).thenReturn(List.of(
@@ -107,12 +117,14 @@ class CourierScheduleServiceTests {
         assertThat(result.courier().totalOrders()).isEqualTo(5);
         assertThat(result.courier().completedOrders()).isEqualTo(1);
     }
+
     @Test void workdayRefusalActionNeedsCurrentAvailableCourierWithoutDayRefusal() {
         viewer(AppUserRole.REPRESENTATIVE, COURIER);
         assertThat(service.get(COURIER, DATE, "session").courier().availableActions()).containsExactly("REFUSE_WORKDAY");
         when(reader.details(eq(courier), any(), anyList())).thenReturn(new CourierScheduleReader.Details(null, List.of(), 0, true));
         assertThat(service.get(COURIER, DATE, "session").courier().availableActions()).isEmpty();
     }
+
     @Test void serviceOwnsOneRepeatableReadReadOnlyTransaction() throws Exception {
         var transaction = CourierScheduleService.class.getMethod("get", UUID.class, LocalDate.class, String.class)
                 .getAnnotation(Transactional.class);

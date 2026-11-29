@@ -6,7 +6,7 @@ import org.springframework.data.repository.Repository;
 import java.util.Optional;
 import java.util.UUID;
 
-/** Reads runs persisted by Python without exposing save or delete methods. */
+/** Читает запуски расчёта, сохранённые Python. Операций сохранения и удаления в репозитории нет. */
 public interface PlanningRunRepository extends Repository<PlanningRunEntity, Long> {
 
     Optional<PlanningRunEntity> findById(Long planVersion);

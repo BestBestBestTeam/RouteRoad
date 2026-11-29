@@ -17,7 +17,8 @@ public class WorkdayMapService {
         this.reader = reader;
         this.scenario = scenario;
     }
-    // Read the clock, routes, stops and orders from one PostgreSQL snapshot for a consistent map.
+
+    // Чтобы карта была согласованной, читаем часы, маршруты, остановки и заявки из одного снимка PostgreSQL.
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public MapView get(@Nullable LocalDate date) {
         var context = scenario.get(date).orElseThrow(ScenarioNotInitializedException::new);

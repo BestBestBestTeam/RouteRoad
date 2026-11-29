@@ -35,10 +35,10 @@ public class WorkdayService {
     }
 
     private static String algorithm(Map<String, Object> config) {
-        // Scenario config is a public JSON document, independent of relational algorithm columns.
+        // Конфигурация сценария хранит публичные значения в JSON независимо от формата колонок алгоритма.
         Object value = config.getOrDefault("algorithm", "greedy");
         if ("greedy".equals(value) || "ortools".equals(value)) return (String) value;
-        // Persisted configuration is a server error, not an invalid client query.
+        // Некорректная сохранённая конфигурация считается ошибкой сервера.
         throw new IllegalStateException("Invalid scenario algorithm configuration");
     }
 }

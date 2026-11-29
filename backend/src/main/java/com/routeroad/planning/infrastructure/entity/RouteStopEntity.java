@@ -16,7 +16,7 @@ import org.hibernate.type.SqlTypes;
 import java.time.Instant;
 import java.util.UUID;
 
-/** Python-owned route visit. Publication does not modify the recorded sequence or estimates. */
+/** Остановку маршрута записывает Python. Публикация сохраняет исходный порядок и расчётное время. */
 @Entity
 @Table(name = "route_stop")
 @Access(AccessType.FIELD)

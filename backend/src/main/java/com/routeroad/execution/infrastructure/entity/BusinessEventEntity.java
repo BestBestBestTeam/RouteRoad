@@ -18,7 +18,7 @@ import java.time.LocalDate;
 import java.util.Map;
 import java.util.UUID;
 
-/** Append-only event. JSONB keeps event-specific facts, such as affected order IDs and actor snapshots. */
+/** Событие только для добавления. В JSONB хранятся сведения конкретного события, например идентификаторы затронутых заявок и снимки профилей авторов. */
 @Entity
 @Table(name = "business_event")
 @Access(AccessType.FIELD)

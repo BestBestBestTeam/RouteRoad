@@ -7,7 +7,7 @@ import com.routeroad.execution.domain.AlertSeverity;
 import com.routeroad.execution.domain.AlertStatus;
 import com.routeroad.orders.application.OrderQueryService;
 import com.routeroad.shared.api.Page;
-import com.routeroad.simulation.infrastructure.ScenarioStateRepository;
+import com.routeroad.simulation.infrastructure.repository.ScenarioStateRepository;
 import com.routeroad.workday.application.WorkdayMapService;
 import com.routeroad.workday.application.WorkdayService;
 import jakarta.persistence.EntityManager;
@@ -64,16 +64,22 @@ class AlertsPostgresTests {
     private final String password=UUID.randomUUID().toString();
     private String hash;
     static UUID id(int group,int number) {return UUID.fromString("a0f8d%03x-0000-4000-8000-%012x".formatted(group,number));}
+
     @BeforeAll void preserveScenario() {assumeTrue(scenarios.count()==0,"Existing scenario must be preserved");hash=passwords.encode(password);}
+
     @BeforeEach void setup() {
         when(realClock.instant()).thenReturn(Instant.parse("2099-11-09T09:00:10Z"));
         jdbc.update("update app_user set password_hash=? where login in ('repo-dispatcher','repo-representative')",hash);
     }
+
     private Page<AlertView> list(String search,AlertStatus status,AlertSeverity severity,int page,int size) {
         return service.get(null,search,status,severity,page,size);
     }
+
     private Page<AlertView> all() {return list(null,null,null,1,100);}
+
     private AlertView alert(int number) {return all().items().stream().filter(a->a.id().equals(id(0x800,number))).findFirst().orElseThrow();}
+
     private MockHttpSession login(String login) throws Exception {
         var initial=mvc.perform(get("/api/me")).andExpect(status().isUnauthorized()).andReturn();
         var session=(MockHttpSession)initial.getRequest().getSession(false);
@@ -83,6 +89,7 @@ class AlertsPostgresTests {
                 .andExpect(status().isOk());
         return session;
     }
+
     @Test void exactPublicPageContractContainsFullGroupsAndStringClockRevision() throws Exception {
         jdbc.update("update scenario_state set revision=9007199254740993");
         var response=mvc.perform(get("/api/alerts").session(login("repo-dispatcher"))).andExpect(status().isOk())
@@ -102,6 +109,7 @@ class AlertsPostgresTests {
         assertThat(first.get("resolution").get("actor").get("role").asString()).isEqualTo("system");
         assertThat(response.getResponse().getContentAsString()).doesNotContain(hash,password,"password_hash");
     }
+
     @Test void newHeadersFirstAndEqualTimeIdsAscendingAreStableAcrossPages() {
         assertThat(all().items()).extracting(AlertView::id).containsExactly(id(0x800,11),id(0x800,10),id(0x800,9),id(0x800,8),
                 id(0x800,7),id(0x800,6),id(0x800,5),id(0x800,1),id(0x800,3),id(0x800,2));
@@ -109,6 +117,7 @@ class AlertsPostgresTests {
         assertThat(list(null,null,null,9,1).items()).extracting(AlertView::id).containsExactly(id(0x800,3));
         assertThat(all().items()).isEqualTo(all().items());
     }
+
     @Test void optionalStatusAndSeverityFiltersApplyBeforePagination() {
         assertThat(list(null,AlertStatus.OPEN,null,1,100).total()).isEqualTo(7);
         assertThat(list(null,AlertStatus.RESOLVED,null,1,100).total()).isEqualTo(3);
@@ -118,6 +127,7 @@ class AlertsPostgresTests {
                 .containsExactly(id(0x800,9),id(0x800,8),id(0x800,5),id(0x800,1));
         assertThat(list(null,AlertStatus.RESOLVED,AlertSeverity.CRITICAL,1,100).items()).extracting(AlertView::id).containsExactly(id(0x800,6));
     }
+
     @Test void searchMatchesReasonCodeTextAndHistoricalCourierNameWithoutCaseSensitivity() {
         assertThat(list("courier_refused",null,null,1,100).items()).extracting(AlertView::id).containsExactly(id(0x800,9),id(0x800,6),id(0x800,5));
         assertThat(list("ГРУППА",null,null,1,100).items()).extracting(AlertView::id).containsExactly(id(0x800,6),id(0x800,5));
@@ -125,6 +135,7 @@ class AlertsPostgresTests {
                 .containsExactly(id(0x800,11),id(0x800,9),id(0x800,6),id(0x800,5),id(0x800,1));
         assertThat(list("repo courier b",null,null,1,100).items()).extracting(AlertView::id).containsExactly(id(0x800,7));
     }
+
     @Test void matchingOneOrderIncludesAllPendingAndResolvedMembersOfEveryMatchingGroup() {
         var result=list("schedule-5",null,null,1,100);
         assertThat(result.total()).isEqualTo(3);
@@ -135,6 +146,7 @@ class AlertsPostgresTests {
         assertThat(group.orders().get(2).resolution().reason()).isEqualTo("Передано диспетчером");
         assertThat(group.impact()).containsExactly("Затронуто заявок: 3","Ожидают решения: 2");
     }
+
     @Test void multipleMatchingChildrenDoNotDuplicateTheHeaderOrInflateTotal() {
         var result=list("schedule-",null,null,1,2);
         assertThat(result.total()).isEqualTo(5);assertThat(result.items()).extracting(AlertView::id).containsExactly(id(0x800,9),id(0x800,7));
@@ -142,11 +154,13 @@ class AlertsPostgresTests {
         assertThat(list("schedule-",null,null,3,2).items()).extracting(AlertView::id).containsExactly(id(0x800,3));
         assertThat(list("Группа: отказ",null,null,1,1).items().getFirst().orders()).hasSize(3);
     }
+
     @Test void orderClientNameAndAddressAreSearchableIncludingResolvedMembers() {
         jdbc.update("update service_order set client_name=?,address=? where id=?","Уникальный_КЛИЕНТ%!","Уникальный_АДРЕС%!",id(0x300,5));
         for(String term:List.of("уникальный_клиент%!","УНИКАЛЬНЫЙ_АДРЕС%!"))
             assertThat(list(term,null,null,1,100).items()).extracting(AlertView::id).containsExactly(id(0x800,6),id(0x800,5),id(0x800,3));
     }
+
     @Test void percentUnderscoreAndEscapeCharacterAreLiteralAndSqlIsParameterized() {
         for(String term:List.of("%","!","_%!","Поиск_","  Поиск_%!  "))
             assertThat(list(term,null,null,1,100).items()).as(term).extracting(AlertView::id).containsExactly(id(0x800,10));
@@ -154,10 +168,12 @@ class AlertsPostgresTests {
             assertThat(list(term,null,null,1,100).items()).as(term).isEmpty();
         assertThat(list("   ",null,null,1,100).total()).isEqualTo(10);
     }
+
     @Test void allFiltersCombineBeforeTotalAndLimitOffset() {
         var result=list("Repo courier A",AlertStatus.OPEN,AlertSeverity.CRITICAL,2,1);
         assertThat(result.total()).isEqualTo(3);assertThat(result.items()).extracting(AlertView::id).containsExactly(id(0x800,5));
     }
+
     @Test void paginationDoesNotSplitGroupsAndSupportsLastEmptyAndVeryLargePages() {
         var first=list(null,null,null,1,3);assertThat(first.total()).isEqualTo(10);assertThat(first.items()).hasSize(3);
         assertThat(list(null,null,null,4,3).items()).extracting(AlertView::id).containsExactly(id(0x800,2));
@@ -166,6 +182,7 @@ class AlertsPostgresTests {
         var group=list("Группа: отказ",null,null,1,1);assertThat(group.total()).isEqualTo(1);assertThat(group.items()).hasSize(1);
         assertThat(group.items().getFirst().orders()).hasSize(3);
     }
+
     @Test void actionsDependOnPendingEligibleOrdersAndHeaderStatus() {
         for(int n:List.of(1,3,5)) assertThat(alert(n).availableActions()).containsExactly("REASSIGN","AUTO_REASSIGN");
         for(int n:List.of(2,6,7,8,9,10,11)) assertThat(alert(n).availableActions()).isEmpty();
@@ -173,6 +190,7 @@ class AlertsPostgresTests {
         assertThat(alert(7).title()).isEqualTo("Задержка встречи");
         assertThat(alert(8).status()).isEqualTo("open");assertThat(alert(8).orders().getFirst().status()).isEqualTo("resolved");
     }
+
     @Test void generalAndIndividualResolutionsRemainSeparate() {
         var group=alert(6);assertThat(group.status()).isEqualTo("resolved");assertThat(group.resolution().reason()).isEqualTo("Заявки переданы");
         assertThat(group.orders().get(0).resolution().reason()).isEqualTo("Передано автоматически");
@@ -181,10 +199,12 @@ class AlertsPostgresTests {
         assertThat(alert(5).resolution()).isNull();assertThat(alert(11).resolutionReason()).isNull();
         assertThat(alert(11).resolution().reason()).isEmpty();assertThat(alert(9).reasonText()).isEmpty();
     }
+
     @Test void alertViewsMatchDispatcherOrderDetailsIncludingWholeGroups() {
         for(var alert:all().items()) for(var order:alert.orderIds())
             assertThat(orders.detail(order,DATE,"repo-dispatcher").alerts()).contains(alert);
     }
+
     @Test void openListMatchesWorkdayCourierCountersAndMapWithoutAttributingNullCouriers() {
         var open=list(null,AlertStatus.OPEN,null,1,100);var summary=workday.get(DATE);var mapView=map.get(DATE);
         assertThat(open.total()).isEqualTo(summary.counts().openAlerts());
@@ -198,6 +218,7 @@ class AlertsPostgresTests {
         assertThat(open.items().stream().filter(a->a.courierId()==null).count()).isEqualTo(3);
         assertThat(open.clock()).isEqualTo(summary.clock()).isEqualTo(mapView.clock());
     }
+
     @Test void reassignmentDoesNotTransferAlertOwnershipOrCourierCounters() {
         jdbc.update("insert into assignment(order_id,plan_version,courier_id,route_id,source_order_version,reason_code,reason_text,decided_by,created_at) values(?,?,?,?,2,'OPTIMIZED','Переназначено','SYSTEM','2099-11-09T09:02:00Z')",id(0x300,1),PLAN+1,id(0x200,2),id(0x500,2));
         jdbc.update("update business_event set payload=jsonb_set(payload,'{order_ids}',(payload->'order_ids') || to_jsonb(cast(? as text))) where id=?",id(0x300,1).toString(),id(0x700,2));
@@ -208,12 +229,14 @@ class AlertsPostgresTests {
         assertThat(people.stream().filter(c->c.id().equals(id(0x200,1))).findFirst().orElseThrow().openAlertCount()).isEqualTo(3);
         assertThat(people.stream().filter(c->c.id().equals(id(0x200,2))).findFirst().orElseThrow().openAlertCount()).isEqualTo(1);
     }
+
     @Test void explicitOtherDateUsesHeaderDateAndSuppressesActions() {
         var result=service.get(DATE.plusDays(1),null,null,null,1,10);
         assertThat(result.items()).extracting(AlertView::id).containsExactly(id(0x800,4));
         assertThat(result.items().getFirst().availableActions()).isEmpty();assertThat(result.clock()).isEqualTo(all().clock());
         assertThat(result.items().getFirst()).isIn(orders.detail(id(0x300,7),DATE.plusDays(1),"repo-dispatcher").alerts());
     }
+
     @Test void securityInvalidParametersAndMissingScenarioUseRealSessions() throws Exception {
         mvc.perform(get("/api/alerts")).andExpect(status().isUnauthorized());
         mvc.perform(get("/api/alerts").session(login("repo-representative"))).andExpect(status().isForbidden());
@@ -224,13 +247,16 @@ class AlertsPostgresTests {
         mvc.perform(get("/api/alerts").session(session)).andExpect(status().isConflict()).andExpect(jsonPath("$.error.code").value("SCENARIO_NOT_INITIALIZED"));
         assertThat(scenarios.count()).isZero();
     }
+
     @Test @Sql("/empty-workday-fixture.sql") void emptyScenarioReturnsAnEmptyPage() {
         var result=all();assertThat(result.items()).isEmpty();assertThat(result.total()).isZero();assertThat(result.clock()).isNotNull();
     }
+
     @Test void allGetsLeaveEveryBusinessTableUnchanged() {
         var before=digests();all();list("schedule-5",AlertStatus.OPEN,null,1,1);service.get(DATE.plusDays(1),null,null,null,1,10);
         entityManager.flush();assertThat(digests()).isEqualTo(before);
     }
+
     @Test void growingHeadersAndGroupMembersKeepsConstantQueryCount() {
         var stats=entityManagerFactory.unwrap(SessionFactory.class).getStatistics();boolean enabled=stats.isStatisticsEnabled();stats.setStatisticsEnabled(true);
         try {
@@ -257,6 +283,7 @@ class AlertsPostgresTests {
             System.out.printf("Alert SQL queries: %d -> %d for 10 -> 90 headers and 960 additional group members.%n",baseline,stats.getPrepareStatementCount());
         } finally {stats.setStatisticsEnabled(enabled);}
     }
+
     private Map<String,String> digests() {
         var result=new LinkedHashMap<String,String>();
         for(String table:List.of("office","courier","service_order","planning_run","route","route_stop","assignment","app_user","business_event","alert","alert_order","api_command","scenario_state"))

@@ -16,6 +16,7 @@ class ReassignmentActionsTests {
         assertThat(ReassignmentActions.forAlert(true,now,DEADLINE))
                 .containsExactlyElementsOf(offset<0 ? java.util.List.of("REASSIGN","AUTO_REASSIGN") : java.util.List.of("AUTO_REASSIGN"));
     }
+
     @Test void ineligibleAlertNeverOffersManualOrAutomaticAction() {
         assertThat(ReassignmentActions.forAlert(false,DEADLINE.minusSeconds(1),DEADLINE)).isEmpty();
         assertThat(ReassignmentActions.forAlert(false,DEADLINE,DEADLINE)).isEmpty();

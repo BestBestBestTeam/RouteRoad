@@ -1,6 +1,6 @@
 package com.routeroad;
 
-import com.routeroad.simulation.infrastructure.ScenarioStateRepository;
+import com.routeroad.simulation.infrastructure.repository.ScenarioStateRepository;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -24,7 +24,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 import static org.mockito.Mockito.when;
 
-/** Real TCP, embedded Tomcat, cookie sessions and PostgreSQL. Committed fixtures are removed in finally. */
+/** Проверяет HTTP по TCP со встроенным Tomcat, сессиями на cookie и PostgreSQL. Записанные тестовые данные удаляются в finally. */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @ActiveProfiles("local")
 @EnabledIfEnvironmentVariable(named = "ROUTEROAD_REPOSITORY_TESTS", matches = "true")
@@ -42,12 +42,14 @@ class HistoryLiveHttpPostgresTests {
     @org.springframework.test.context.bean.override.mockito.MockitoSpyBean
     com.routeroad.execution.infrastructure.reader.JpaHistoryReader historyReader;
     private String origin() { return "http://localhost:" + port; }
+
     private HttpResponse<String> get(HttpClient client, String path, int expected) throws Exception {
         var response = client.send(HttpRequest.newBuilder(URI.create(origin()+path)).GET().build(), HttpResponse.BodyHandlers.ofString());
         System.out.printf("Live HTTP GET %s -> %d%n", path, response.statusCode());
         assertThat(response.statusCode()).as(path).isEqualTo(expected);
         return response;
     }
+
     private void login(HttpClient client, String login, String password) throws Exception {
         var initial = get(client, "/api/me", 401);
         var response = client.send(HttpRequest.newBuilder(URI.create(origin()+"/api/auth/login"))
@@ -57,12 +59,14 @@ class HistoryLiveHttpPostgresTests {
                 .build(), HttpResponse.BodyHandlers.ofString());
         assertThat(response.statusCode()).isEqualTo(200);
     }
+
     private HttpClient client() {
         return HttpClient.newBuilder().cookieHandler(new CookieManager(null,CookiePolicy.ACCEPT_ALL)).build();
     }
+
     @Test void realHttpUsesTheFullStackAndLeavesThePersistentDatabaseUnchanged() throws Exception {
         assumeTrue(scenarios.count()==0,"Existing scenario must be preserved");
-        // Cleanup must never overlap pre-existing records, even if an earlier interrupted test left fixtures.
+        // Очистка не должна затронуть существующие записи, даже если их оставил прерванный тест.
         for (String table:TABLES) {
             if (!table.equals("planning_run")) {
                 String key = switch (table) {
@@ -174,6 +178,7 @@ class HistoryLiveHttpPostgresTests {
             System.out.println("Live HTTP fixtures removed; all 13 table digests, Flyway history and sequence unchanged.");
         }
     }
+
     private Map<String,String> digests() {
         var result=new LinkedHashMap<String,String>();
         for (String table:TABLES)

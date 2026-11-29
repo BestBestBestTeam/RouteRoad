@@ -4,7 +4,7 @@ import com.routeroad.execution.api.dto.AlertView;
 import com.routeroad.execution.application.OrderAlerts;
 import com.routeroad.execution.infrastructure.repository.AlertRepository;
 import com.routeroad.execution.infrastructure.mapper.AlertViewAssembler;
-import com.routeroad.simulation.infrastructure.ScenarioStateRepository;
+import com.routeroad.simulation.infrastructure.repository.ScenarioStateRepository;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -35,10 +35,13 @@ class AlertBatchPostgresTests {
     @Autowired ScenarioStateRepository scenarios;
     @Autowired JdbcTemplate jdbc;
     static UUID id(int group,int number) {return UUID.fromString("a0f8d%03x-0000-4000-8000-%012x".formatted(group,number));}
+
     @BeforeAll void preserveScenario() {assumeTrue(scenarios.count()==0,"Existing scenario must be preserved");}
+
     private List<AlertView> batch(int...numbers) {
         return assembler.assemble(repository.findViewsByIds(Arrays.stream(numbers).mapToObj(n->id(0x800,n)).toList(),DATE), true, java.time.Instant.parse("2099-11-09T09:00:10Z"));
     }
+
     @Test void completeGroupsAndResolutionsMatchOrderDetails() {
         var result=batch(5,6,11);
         assertThat(result).hasSize(3);
@@ -51,6 +54,7 @@ class AlertBatchPostgresTests {
         var detail=orderAlerts.find(id(0x300,1), DATE, null, true, java.time.Instant.parse("2099-11-09T09:00:10Z"));
         for(var alert:result) assertThat(detail).contains(alert);
     }
+
     @Test void openHeaderAndPendingElementAreBothInsufficientWithoutAnEligibleOrder() {
         var result=batch(5,7,8,9,10);
         assertThat(result.get(0).availableActions()).containsExactly("REASSIGN","AUTO_REASSIGN");
@@ -58,12 +62,14 @@ class AlertBatchPostgresTests {
         assertThat(result.get(3).reasonText()).isEmpty();
         assertThat(result.get(4).orders()).isEmpty();
     }
+
     @Test void nullAndEmptyReasonsPreserveTheirExistingContractMeaning() {
         var alert=batch(11).getFirst();
         assertThat(alert.resolutionReason()).isNull();assertThat(alert.resolution().reason()).isEmpty();
         assertThat(alert.orders().getFirst().resolution().reason()).isEmpty();
         assertThat(batch(9).getFirst().reasonText()).isEmpty();
     }
+
     @Test void reasonTextNullIsRejectedByTheExistingSchema() {
         jdbc.execute((ConnectionCallback<Void>)connection->{
             var savepoint=connection.setSavepoint();
@@ -75,11 +81,13 @@ class AlertBatchPostgresTests {
         });
         assertThat(batch(9).getFirst().reasonText()).isEmpty();
     }
+
     @Test void batchIsLimitedBySelectedIdsAndDate() {
         assertThat(batch(1,4,5)).extracting(AlertView::id).containsExactly(id(0x800,1),id(0x800,5));
         var result=assembler.assemble(repository.findViewsByIds(List.of(id(0x800,4)),DATE.plusDays(1)), false, java.time.Instant.parse("2099-11-09T09:00:10Z"));
         assertThat(result).hasSize(1).allSatisfy(a->assertThat(a.availableActions()).isEmpty());
     }
+
     @Test void representativeStillCannotReadGroupDetails() {
         var result=orderAlerts.find(id(0x300,1), DATE, id(0x200,1), false, java.time.Instant.parse("2099-11-09T09:00:10Z"));
         assertThat(result).allSatisfy(a->{assertThat(a.scope()).isEqualTo("order");assertThat(a.orderIds()).containsExactly(id(0x300,1));assertThat(a.availableActions()).isEmpty();});

@@ -20,7 +20,8 @@ public class AlertQueryService {
         this.reader = reader;
         this.scenario = scenario;
     }
-    // Keep the count, page of headers and their children on the same database snapshot.
+
+    // Количество, страницу заголовков и элементы алертов читаем из одного снимка базы.
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public Page<AlertView> get(LocalDate date, String search, AlertStatus status, AlertSeverity severity,
                                int page, int pageSize) {

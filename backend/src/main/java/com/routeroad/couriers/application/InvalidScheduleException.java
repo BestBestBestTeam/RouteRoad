@@ -1,6 +1,6 @@
 package com.routeroad.couriers.application;
 
-/** A confirmed route contradicts the current confirmed assignments; never expose its partial contents. */
+/** Подтверждённый маршрут противоречит текущим подтверждённым назначениям. Его частичные данные нельзя возвращать. */
 public class InvalidScheduleException extends RuntimeException {
     public InvalidScheduleException() { super("Confirmed route and assignments are inconsistent"); }
 }

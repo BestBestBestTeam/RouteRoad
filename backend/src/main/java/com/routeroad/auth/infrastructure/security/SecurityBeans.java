@@ -1,6 +1,6 @@
 package com.routeroad.auth.infrastructure.security;
 
-import com.routeroad.shared.infrastructure.AppUserRepository;
+import com.routeroad.shared.infrastructure.repository.AppUserRepository;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.security.authentication.AuthenticationManager;
@@ -22,6 +22,7 @@ public class SecurityBeans {
         String id = "pbkdf2@SpringSecurity_v5_8";
         return new DelegatingPasswordEncoder(id, Map.of(id, Pbkdf2PasswordEncoder.defaultsForSpringSecurity_v5_8()));
     }
+
     @Bean AuthenticationManager authenticationManager(AppUserRepository users, PasswordEncoder passwords) {
         var provider = new DaoAuthenticationProvider(login -> users.findByLogin(login)
                 .map(user -> User.withUsername(user.getLogin()).password(user.getPasswordHash())
@@ -30,7 +31,9 @@ public class SecurityBeans {
         provider.setPasswordEncoder(passwords);
         return new ProviderManager(provider);
     }
+
     @Bean SecurityContextRepository securityContextRepository() { return new HttpSessionSecurityContextRepository(); }
+
     @Bean HttpSessionCsrfTokenRepository csrfTokenRepository() {
         var repository = new HttpSessionCsrfTokenRepository();
         repository.setHeaderName("X-CSRF-Token");

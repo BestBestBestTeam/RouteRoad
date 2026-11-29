@@ -9,11 +9,12 @@ import java.io.IOException;
 import java.net.URI;
 import java.util.Set;
 
-/** Validates the browser Origin before the login request can establish an authenticated session. */
+/** Проверяет заголовок Origin браузера до создания аутентифицированной сессии. */
 final class LoginOriginFilter extends OncePerRequestFilter {
     private final Set<String> origins;
     private final JsonSecurityErrors errors;
     LoginOriginFilter(Set<String> origins, JsonSecurityErrors errors) { this.origins = origins; this.errors = errors; }
+
     @Override protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response,
                                             FilterChain chain) throws ServletException, IOException {
         boolean loginPath = "/api/auth/login".equals(request.getServletPath())
@@ -27,6 +28,7 @@ final class LoginOriginFilter extends OncePerRequestFilter {
         }
         chain.doFilter(request, response);
     }
+
     private boolean allowed(String value, HttpServletRequest request) {
         if (value == null || value.equals("null")) return false;
         try {

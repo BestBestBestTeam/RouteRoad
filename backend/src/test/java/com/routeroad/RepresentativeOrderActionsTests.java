@@ -21,21 +21,25 @@ class RepresentativeOrderActionsTests {
         };
         assertThat(actions).isEqualTo(expected);
     }
+
     @Test void individualRefusalBlocksAllFurtherActions() {
         for (var status : ServiceOrderStatus.values()) {
             assertThat(RepresentativeOrderActions.forOrder(status, true, true, false, false)).isEmpty();
         }
     }
+
     @Test void dayRefusalPreservesAnInProgressMeetingOnly() {
         assertThat(RepresentativeOrderActions.forOrder(ServiceOrderStatus.IN_PROGRESS, true, false, true, false))
                 .containsExactly("COMPLETED", "REPORT_DELAY");
         assertThat(RepresentativeOrderActions.forOrder(ServiceOrderStatus.ASSIGNED, true, false, true, false)).isEmpty();
     }
+
     @Test void otherScenarioDayDoesNotOfferCommands() {
         for (var status : ServiceOrderStatus.values()) {
             assertThat(RepresentativeOrderActions.forOrder(status, false, false, false, false)).isEmpty();
         }
     }
+
     @Test void pendingDecisionBlocksOnlyStartingTheAffectedMeeting() {
         assertThat(RepresentativeOrderActions.forOrder(ServiceOrderStatus.ARRIVED,true,false,false,true))
                 .containsExactly("REPORT_DELAY","REFUSE_ORDER");
@@ -44,6 +48,7 @@ class RepresentativeOrderActionsTests {
         assertThat(RepresentativeOrderActions.forOrder(ServiceOrderStatus.ASSIGNED,true,false,false,true))
                 .containsExactly("EN_ROUTE","REPORT_DELAY","REFUSE_ORDER");
     }
+
     @Test void pendingDecisionKeepsCompletionAndDelayOfStartedMeeting() {
         for(boolean dayRefused:List.of(false,true))
             assertThat(RepresentativeOrderActions.forOrder(ServiceOrderStatus.IN_PROGRESS,true,false,dayRefused,true))

@@ -21,6 +21,7 @@ public class SessionAuthentication {
                                  HttpSessionCsrfTokenRepository tokens) {
         this.manager = manager; this.contexts = contexts; this.tokens = tokens;
     }
+
     public String login(String login, String password, HttpServletRequest request, HttpServletResponse response) {
         var authentication = manager.authenticate(UsernamePasswordAuthenticationToken.unauthenticated(login, password));
         new ChangeSessionIdAuthenticationStrategy().onAuthentication(authentication, request, response);
@@ -28,12 +29,13 @@ public class SessionAuthentication {
         context.setAuthentication(authentication);
         SecurityContextHolder.setContext(context);
         contexts.saveContext(context, request, response);
-        // Rotate the pre-authentication CSRF token together with the session identifier.
+        // При входе обновляем исходный CSRF-токен вместе с идентификатором сессии.
         var fresh = tokens.generateToken(request);
         tokens.saveToken(fresh, request, response);
         new XorCsrfTokenRequestAttributeHandler().handle(request, response, () -> fresh);
         return token(request);
     }
+
     public static String token(HttpServletRequest request) {
         return ((CsrfToken) request.getAttribute(CsrfToken.class.getName())).getToken();
     }

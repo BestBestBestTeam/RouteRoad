@@ -9,7 +9,7 @@ import java.io.Serializable;
 import java.util.Objects;
 import java.util.UUID;
 
-/** Identifies a historical decision by order and planning version. */
+/** Определяет историческое решение по заявке и версии расчёта. */
 @Embeddable
 @Access(AccessType.FIELD)
 public class AssignmentId implements Serializable {

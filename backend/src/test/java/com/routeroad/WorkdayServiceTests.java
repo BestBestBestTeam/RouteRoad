@@ -28,14 +28,17 @@ class WorkdayServiceTests {
         when(reader.count(any())).thenReturn(new WorkdayReader.Counts(0, 0, 0, 0, 0, false));
         when(reader.findOffices()).thenReturn(List.of());
     }
+
     @Test void fractionalSpeedPreservesSubsecondPrecision() {
         scenario(realNow.minusMillis(1250), 0.5);
         assertThat(service.get(null).clock().now()).isEqualTo(modelAnchor.plusMillis(625));
     }
+
     @Test void pausedClockStaysAtModelAnchor() {
         scenario(realNow.minusSeconds(1000), 0);
         assertThat(service.get(null).clock().now()).isEqualTo(modelAnchor);
     }
+
     @Test void defaultDateIsPersistedScenarioDayEvenAfterMidnight() {
         scenario(realNow.minusSeconds(2), 1);
         var result = service.get(null);
@@ -43,6 +46,7 @@ class WorkdayServiceTests {
         assertThat(result.clock().now()).isEqualTo(Instant.parse("2026-11-16T00:00:01Z"));
         verify(reader).count(date);
     }
+
     @Test void explicitDateDoesNotChangeScenarioClock() {
         scenario(realNow, 2);
         var selected = date.plusDays(1);
@@ -51,16 +55,19 @@ class WorkdayServiceTests {
         assertThat(result.clock().now()).isEqualTo(modelAnchor);
         verify(reader).count(selected);
     }
+
     @Test void realTimeBeforeAnchorUsesTheSameClockFormula() {
         scenario(realNow.plusMillis(250), 2);
         assertThat(service.get(null).clock().now()).isEqualTo(modelAnchor.minusMillis(500));
     }
+
     @Test void longElapsedIntervalDoesNotOverflowNanosecondDuration() {
         Instant ancient = Instant.parse("1000-01-01T00:00:00Z");
         scenario(ancient, 1);
         var elapsed = java.time.Duration.between(ancient, realNow);
         assertThat(service.get(null).clock().now()).isEqualTo(modelAnchor.plus(elapsed));
     }
+
     @Test void missingScenarioDoesNotQueryCountsOrInventData() {
         when(scenarioReader.findCurrent()).thenReturn(Optional.empty());
         assertThatThrownBy(() -> service.get(date)).isInstanceOf(ScenarioNotInitializedException.class);

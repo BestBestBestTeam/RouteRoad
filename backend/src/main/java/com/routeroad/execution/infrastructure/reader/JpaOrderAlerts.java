@@ -18,6 +18,7 @@ public class JpaOrderAlerts implements OrderAlerts {
         this.alerts = alerts;
         this.assembler = assembler;
     }
+
     @Override public List<AlertView> find(UUID orderId, LocalDate date, UUID courierId, boolean allowDispatcherActions, Instant modelNow) {
         return assembler.assemble(alerts.findForOrder(orderId,date,courierId),courierId == null && allowDispatcherActions,modelNow);
     }

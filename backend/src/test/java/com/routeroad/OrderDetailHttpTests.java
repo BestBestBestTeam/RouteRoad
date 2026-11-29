@@ -1,10 +1,10 @@
 package com.routeroad;
 
-import com.routeroad.couriers.infrastructure.CourierRepository;
+import com.routeroad.couriers.infrastructure.repository.CourierRepository;
 import com.routeroad.shared.domain.AppUserRole;
-import com.routeroad.shared.infrastructure.AppUserEntity;
-import com.routeroad.shared.infrastructure.AppUserRepository;
-import com.routeroad.simulation.infrastructure.ScenarioStateRepository;
+import com.routeroad.shared.infrastructure.entity.AppUserEntity;
+import com.routeroad.shared.infrastructure.repository.AppUserRepository;
+import com.routeroad.simulation.infrastructure.repository.ScenarioStateRepository;
 import com.routeroad.workday.application.WorkdayReader;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -79,6 +79,7 @@ class OrderDetailHttpTests {
         when(orderReader.find(any(), anyInt(), anyLong(), anyBoolean(), any()))
                 .thenReturn(new com.routeroad.orders.application.OrderReader.Result(List.of(), 0));
     }
+
     private com.routeroad.orders.api.dto.OrderView view(UUID courier, List<String> actions) {
         var actor=new com.routeroad.shared.api.Actor(null,"Система",com.routeroad.shared.api.Actor.Role.SYSTEM);
         var assignment=new com.routeroad.orders.api.dto.AssignmentView(ORDER,courier,UUID.randomUUID(),9007199254740993L,
@@ -88,7 +89,9 @@ class OrderDetailHttpTests {
                 Instant.EPOCH,Instant.EPOCH.plusSeconds(3600),600,com.routeroad.orders.domain.ServiceOrderStatus.ASSIGNED,
                 DATE,9007199254740993L,com.routeroad.orders.domain.ServiceOrderStatus.ASSIGNED,assignment,actions);
     }
+
     private UUID ownCourier() { return users.findByLogin("representative").orElseThrow().getCourierId(); }
+
     private void setupOrder(UUID courier) {
         when(orderReader.currentDate(ORDER)).thenReturn(Optional.of(DATE));
         when(orderReader.findOne(eq(ORDER), eq(DATE), anyBoolean(), any())).thenAnswer(call -> Optional.of(view(courier,
@@ -96,6 +99,7 @@ class OrderDetailHttpTests {
         when(orderReader.actionContext(ORDER,courier,DATE)).thenReturn(new com.routeroad.orders.application.OrderReader.ActionContext(false, false, false));
         when(orderAlerts.find(any(), any(), any(), anyBoolean(), any())).thenReturn(List.of());
     }
+
     private MockHttpSession login(String login) throws Exception {
         var bootstrap = mvc.perform(get("/api/me")).andExpect(status().isUnauthorized()).andReturn();
         var session = (MockHttpSession) bootstrap.getRequest().getSession(false);
@@ -105,6 +109,7 @@ class OrderDetailHttpTests {
                 .andExpect(status().isOk());
         return session;
     }
+
     @Test void dispatcherGetsCardAndStringVersionsWithoutCsrf() throws Exception {
         setupOrder(ownCourier());
         mvc.perform(get("/api/orders/"+ORDER).session(login("dispatcher"))).andExpect(status().isOk())
@@ -114,6 +119,7 @@ class OrderDetailHttpTests {
                 .andExpect(jsonPath("$.clock.revision").value("9007199254740993"));
         verify(orderReader,never()).find(any(), anyInt(), anyLong(), anyBoolean(), any());
     }
+
     @Test void ownRepresentativeGetsOnlyRepresentativeActions() throws Exception {
         UUID courier=ownCourier();setupOrder(courier);
         mvc.perform(get("/api/orders/"+ORDER).session(login("representative"))).andExpect(status().isOk())
@@ -122,6 +128,7 @@ class OrderDetailHttpTests {
                 .andExpect(jsonPath("$.order.available_actions[2]").value("REFUSE_ORDER"));
         verify(orderAlerts).find(ORDER, DATE, courier, false, java.time.Instant.parse("2026-11-15T07:00:05Z"));
     }
+
     @Test void foreignOrderIsForbiddenWithoutReadingAlertsOrExposingData() throws Exception {
         setupOrder(UUID.randomUUID());
         var result=mvc.perform(get("/api/orders/"+ORDER).param("courier_id",ownCourier().toString()).session(login("representative")))
@@ -129,6 +136,7 @@ class OrderDetailHttpTests {
         assertThat(result.getResponse().getContentAsString()).doesNotContain("PRIVATE-ORDER","Private client",ORDER.toString());
         verifyNoInteractions(orderAlerts);
     }
+
     @Test void refusedOrderCanBeReadButNoCommandsAreOffered() throws Exception {
         UUID courier=ownCourier();setupOrder(courier);
         when(orderReader.actionContext(ORDER,courier,DATE)).thenReturn(new com.routeroad.orders.application.OrderReader.ActionContext(true, false, false));
@@ -136,6 +144,7 @@ class OrderDetailHttpTests {
                 .andExpect(jsonPath("$.order.assignment.courier_id").value(courier.toString()))
                 .andExpect(jsonPath("$.order.available_actions").isEmpty());
     }
+
     @Test void historicalDateCannotGrantAccess() throws Exception {
         setupOrder(ownCourier());
         mvc.perform(get("/api/orders/"+ORDER).param("date",DATE.minusDays(1).toString()).session(login("representative")))
@@ -143,6 +152,7 @@ class OrderDetailHttpTests {
         verify(orderReader,never()).findOne(ORDER, DATE.minusDays(1), false, java.time.Instant.parse("2026-11-15T07:00:05Z"));
         verifyNoInteractions(orderAlerts);
     }
+
     @Test void accountCourierIsReadAgainOnEveryRequest() throws Exception {
         UUID courier=ownCourier();setupOrder(courier);var session=login("representative");
         when(users.findByLogin("representative")).thenReturn(Optional.of(new AppUserEntity(UUID.randomUUID(),"representative",hash,
@@ -150,6 +160,7 @@ class OrderDetailHttpTests {
         mvc.perform(get("/api/orders/"+ORDER).session(session)).andExpect(status().isForbidden());
         verifyNoInteractions(orderAlerts);
     }
+
     @Test void anonymousNotFoundBadUuidAndMissingScenarioAreJsonErrors() throws Exception {
         mvc.perform(get("/api/orders/"+ORDER)).andExpect(status().isUnauthorized());
         var session=login("dispatcher");

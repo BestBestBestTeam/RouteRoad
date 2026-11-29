@@ -30,11 +30,11 @@ class RouteRoadApplicationTests {
 
 
     @org.springframework.test.context.bean.override.mockito.MockitoBean
-    com.routeroad.shared.infrastructure.AppUserRepository users;
+    com.routeroad.shared.infrastructure.repository.AppUserRepository users;
     @org.springframework.test.context.bean.override.mockito.MockitoBean
-    com.routeroad.couriers.infrastructure.CourierRepository couriers;
+    com.routeroad.couriers.infrastructure.repository.CourierRepository couriers;
     @org.springframework.test.context.bean.override.mockito.MockitoBean
-    com.routeroad.simulation.infrastructure.ScenarioStateRepository scenarios;
+    com.routeroad.simulation.infrastructure.repository.ScenarioStateRepository scenarios;
 
 
 	@Test

@@ -16,6 +16,7 @@ import java.time.format.DateTimeParseException;
 public class AlertController {
     private final AlertQueryService service;
     public AlertController(AlertQueryService service) { this.service = service; }
+
     @GetMapping("/api/alerts")
     public Page<AlertView> get(@RequestParam(required=false) String date,
             @RequestParam(required=false) String search, @RequestParam(required=false) String status,
@@ -29,10 +30,12 @@ public class AlertController {
             default -> throw new IllegalArgumentException("Unknown alert severity");
         }, QueryParameters.integer(page,1), QueryParameters.integer(pageSize,10));
     }
+
     @ExceptionHandler({IllegalArgumentException.class, DateTimeParseException.class})
     ResponseEntity<ApiError> invalid() {
         return ResponseEntity.badRequest().body(ApiError.of("INVALID_REQUEST","Некорректные параметры списка алертов"));
     }
+
     @ExceptionHandler(ScenarioNotInitializedException.class)
     ResponseEntity<ApiError> noScenario() {
         return ResponseEntity.status(409).body(ApiError.of("SCENARIO_NOT_INITIALIZED","Сценарий ещё не подготовлен"));

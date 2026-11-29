@@ -17,6 +17,7 @@ class DispatcherInitializationTests {
                 .isInstanceOf(IllegalStateException.class);
         verifyNoInteractions(store, encoder);
     }
+
     @Test void existingDispatcherIsUnchanged() {
         var store = mock(AccountStore.class);
         var encoder = mock(PasswordEncoder.class);
@@ -25,6 +26,7 @@ class DispatcherInitializationTests {
         verifyNoInteractions(encoder);
         verify(store, never()).create(any(), any(), any(), any(), any());
     }
+
     @Test void occupiedRepresentativeLoginCannotBecomeDispatcher() {
         var store = mock(AccountStore.class);
         when(store.findByLogin("existing")).thenReturn(Optional.of(new Account(UUID.randomUUID(), "existing", "Name", AppUserRole.REPRESENTATIVE, UUID.randomUUID())));

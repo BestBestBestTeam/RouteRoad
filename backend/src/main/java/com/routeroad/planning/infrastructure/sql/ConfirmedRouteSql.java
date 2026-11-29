@@ -1,8 +1,8 @@
 package com.routeroad.planning.infrastructure.sql;
 
 /**
- * Requires both the Java activation event and the active flag. A partial replan
- * can leave active routes from several versions visible across summary, schedule and map.
+ * Требует события активации Java и флага активности. После частичного перерасчёта в сводке,
+ * расписании и на карте могут одновременно отображаться активные маршруты разных версий.
  */
 public final class ConfirmedRouteSql {
     private ConfirmedRouteSql() {}

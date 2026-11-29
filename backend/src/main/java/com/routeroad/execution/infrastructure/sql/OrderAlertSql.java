@@ -29,7 +29,7 @@ public final class OrderAlertSql {
                         WHERE other.alert_id = al.id AND other.order_id <> :orderId)))
             ORDER BY al.created_at DESC, al.id, ao.order_id
             """;
-    /** Fetch all children after selecting unique alert IDs; never paginate joined rows. */
+    /** После выбора уникальных идентификаторов алертов загружает все элементы. Разбивка применяется к заголовкам, а не к строкам после соединения. */
     public static final String BATCH = COLUMNS + JOINS + """
             WHERE al.service_date = :date AND al.id IN (:ids)
             ORDER BY al.id, ao.order_id

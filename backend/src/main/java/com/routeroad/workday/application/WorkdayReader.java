@@ -6,6 +6,7 @@ import java.util.UUID;
 
 public interface WorkdayReader {
     Counts count(LocalDate date);
+
     List<Office> findOffices();
 
     record Counts(long ordersTotal, long ordersAssigned, long ordersCompleted,

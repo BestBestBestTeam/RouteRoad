@@ -1,10 +1,10 @@
 package com.routeroad;
 
-import com.routeroad.couriers.infrastructure.CourierRepository;
+import com.routeroad.couriers.infrastructure.repository.CourierRepository;
 import com.routeroad.shared.domain.AppUserRole;
-import com.routeroad.shared.infrastructure.AppUserEntity;
-import com.routeroad.shared.infrastructure.AppUserRepository;
-import com.routeroad.simulation.infrastructure.ScenarioStateRepository;
+import com.routeroad.shared.infrastructure.entity.AppUserEntity;
+import com.routeroad.shared.infrastructure.repository.AppUserRepository;
+import com.routeroad.simulation.infrastructure.repository.ScenarioStateRepository;
 import com.routeroad.workday.application.WorkdayReader;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -76,6 +76,7 @@ class WorkdayHttpTests {
         when(reader.count(any())).thenReturn(new WorkdayReader.Counts(10, 7, 2, 5, 3, true));
         when(reader.findOffices()).thenReturn(List.of(new WorkdayReader.Office(UUID.randomUUID(), "Office", "Address", 55, 82)));
     }
+
     private MockHttpSession login(String login) throws Exception {
         var bootstrap = mvc.perform(get("/api/me")).andExpect(status().isUnauthorized()).andReturn();
         var session = (MockHttpSession) bootstrap.getRequest().getSession(false);
@@ -85,6 +86,7 @@ class WorkdayHttpTests {
                 .andExpect(status().isOk());
         return session;
     }
+
     @Test void dispatcherGetsExactContractWithoutCsrfAndRevisionIsString() throws Exception {
         var result = mvc.perform(get("/api/workday").session(login("dispatcher")))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.date").value("2026-11-15"))
@@ -105,17 +107,20 @@ class WorkdayHttpTests {
         assertThat(body.get("clock").get("revision").isString()).isTrue();
         verify(reader).count(DATE);
     }
+
     private void algorithm(Object value) {
         var current = scenarioReader.findCurrent().orElseThrow();
         when(scenarioReader.findCurrent()).thenReturn(Optional.of(new com.routeroad.simulation.application.ScenarioReader.Scenario(
                 current.id(), current.serviceDate(), current.modelAnchorAt(), current.realAnchorAt(), current.speed(),
                 current.revision(), java.util.Collections.singletonMap("algorithm", value))));
     }
+
     @Test void ortoolsIsReturnedFromScenarioConfiguration() throws Exception {
         algorithm("ortools");
         mvc.perform(get("/api/workday").session(login("dispatcher"))).andExpect(status().isOk())
                 .andExpect(jsonPath("$.algorithm").value("ortools"));
     }
+
     @Test void invalidServerAlgorithmIs500WithoutLeakingConfiguration() throws Exception {
         algorithm("private-invalid-setting");
         var response = mvc.perform(get("/api/workday").session(login("dispatcher"))).andExpect(status().isInternalServerError())
@@ -123,11 +128,13 @@ class WorkdayHttpTests {
         assertThat(response.getResponse().getContentAsString()).doesNotContain("private-invalid-setting", "algorithm");
         verifyNoInteractions(reader);
     }
+
     @Test void optionalDateIsPassedToTheApplication() throws Exception {
         mvc.perform(get("/api/workday").param("date", "2026-11-16").session(login("dispatcher")))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.date").value("2026-11-16"));
         verify(reader).count(DATE.plusDays(1));
     }
+
     @Test void missingScenarioReturnsDocumentedConflict() throws Exception {
         when(scenarioReader.findCurrent()).thenReturn(Optional.empty());
         mvc.perform(get("/api/workday").session(login("dispatcher"))).andExpect(status().isConflict())
@@ -135,6 +142,7 @@ class WorkdayHttpTests {
                 .andExpect(jsonPath("$.error.details").isMap());
         verify(reader, never()).count(any());
     }
+
     @Test void invalidDatesReturnJsonBadRequest() throws Exception {
         var session = login("dispatcher");
         for (String date : new String[]{"tomorrow", "2026-02-30", "15-11-2026", "2026-11-15T00:00:00Z", ""}) {
@@ -142,15 +150,18 @@ class WorkdayHttpTests {
                     .andExpect(jsonPath("$.error.code").value("INVALID_REQUEST"));
         }
     }
+
     @Test void noSessionReturnsUnauthorized() throws Exception {
         mvc.perform(get("/api/workday")).andExpect(status().isUnauthorized()).andExpect(jsonPath("$.error.code").value("UNAUTHENTICATED"));
         verifyNoInteractions(reader);
     }
+
     @Test void representativeIsForbidden() throws Exception {
         mvc.perform(get("/api/workday").session(login("representative"))).andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.error.code").value("FORBIDDEN"));
         verifyNoInteractions(reader);
     }
+
     @Test void emptyExistingScenarioReturnsZerosAndEmptyOffices() throws Exception {
         when(reader.count(any())).thenReturn(new WorkdayReader.Counts(0, 0, 0, 0, 0, false));
         when(reader.findOffices()).thenReturn(List.of());

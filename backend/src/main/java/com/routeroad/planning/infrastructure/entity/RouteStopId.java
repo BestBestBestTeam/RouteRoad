@@ -9,7 +9,7 @@ import java.io.Serializable;
 import java.util.Objects;
 import java.util.UUID;
 
-/** Identifies a visit by its position within a route, including repeated visits to an office. */
+/** Определяет остановку по её позиции в маршруте, в том числе при повторных заездах в один офис. */
 @Embeddable
 @Access(AccessType.FIELD)
 public class RouteStopId implements Serializable {

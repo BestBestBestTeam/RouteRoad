@@ -28,6 +28,7 @@ public class OrderQueryService {
         this.accounts = accounts;
         this.alerts = alerts;
     }
+
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public Page<OrderView> get(LocalDate date, String search, ServiceOrderStatus status, UUID courierId,
                                Boolean assigned, int page, int pageSize) {
@@ -44,7 +45,7 @@ public class OrderQueryService {
         var viewer = accounts.current(sessionLogin);
         var context = scenario.get(date).orElseThrow(com.routeroad.simulation.application.ScenarioNotInitializedException::new);
         var currentDate = reader.currentDate(id).orElseThrow(OrderNotFoundException::new);
-        // Use the account courier binding and confirmed assignment when deciding who can read the order.
+        // Право читать заявку определяется привязкой аккаунта к представителю и подтверждённым назначением.
         boolean dispatcher = viewer.role() == AppUserRole.DISPATCHER;
         OrderView order;
         if (dispatcher) {

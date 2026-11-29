@@ -3,10 +3,10 @@ package com.routeroad.planning.infrastructure.sql;
 import com.routeroad.execution.infrastructure.sql.ReassignmentReadSql;
 
 /**
- * Builds one workday view from the latest Java-confirmed decision for each order.
- * An activation event limits a Python run to the orders it confirms, so partial
- * replans can leave decisions from older runs in effect. A confirmed decision with
- * no courier must also supersede the previous assignment.
+ * Строит срез рабочего дня по последнему подтверждённому Java решению для каждой заявки. Событие
+ * активации подтверждает результат Python лишь для перечисленных заявок, поэтому при частичном
+ * перерасчёте некоторые старые решения продолжают действовать. Подтверждённое решение без
+ * исполнителя также заменяет прежнее назначение.
  */
 public final class ConfirmedOrderSnapshotSql {
     private ConfirmedOrderSnapshotSql() {}
@@ -16,7 +16,7 @@ public final class ConfirmedOrderSnapshotSql {
                 FROM service_order o
             """;
 
-    // Rescheduled orders remain visible on the original day recorded by the event.
+    // Перенесённые заявки видны в день, указанный в событии как исходный.
     private static final String DAY_MEMBERSHIP = """
             o.service_date = :date OR EXISTS (
                     SELECT 1 FROM business_event e WHERE e.type = 'ORDER_RESCHEDULED' AND e.order_id = o.id
@@ -55,7 +55,7 @@ public final class ConfirmedOrderSnapshotSql {
 
     public static final String SNAPSHOT = DAY_SELECT + " WHERE (" + DAY_MEMBERSHIP + ")" + SNAPSHOT_BODY;
     
-    /** Restrict candidates before resolving the same latest confirmed decision as every other read. */
+    /** Ограничивает круг заявок до выбора последнего подтверждённого решения по общим правилам чтения. */
     public static final String COURIER_SNAPSHOT = DAY_SELECT + """
              WHERE o.service_date = :date AND EXISTS (
                  SELECT 1 FROM assignment candidate

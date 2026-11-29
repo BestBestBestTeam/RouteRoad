@@ -15,8 +15,9 @@ import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Repository;
 
 /**
- * Builds history from stored events. References to live accounts are used only as an
- * actor fallback. The active dataset defines the history boundary until reset clears old events.
+ * Строит историю по сохранённым событиям. Текущий профиль используется только как запасной источник
+ * сведений об авторе. До очистки старых событий при сбросе границы истории определяет активный
+ * набор данных.
  */
 @Repository
 public class JpaHistoryReader implements HistoryReader {
@@ -26,6 +27,7 @@ public class JpaHistoryReader implements HistoryReader {
         this.jdbc = jdbc;
         this.changes = changes;
     }
+
     @Override public Result find(Filter filter, int limit, long offset) {
         var parameters = new MapSqlParameterSource().addValue("date", filter.date(), Types.DATE)
                 .addValue("search", filter.search(), Types.VARCHAR).addValue("type", filter.type(), Types.VARCHAR)

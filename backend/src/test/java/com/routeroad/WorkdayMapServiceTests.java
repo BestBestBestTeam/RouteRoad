@@ -24,6 +24,7 @@ class WorkdayMapServiceTests {
                 Instant.parse("2026-11-21T23:59:59Z"), now.minusSeconds(2),2,9_007_199_254_740_993L, java.util.Map.of())));
         when(reader.read(any())).thenReturn(new WorkdayMapReader.Result(List.of(),List.of(),List.of(),List.of(),List.of()));
     }
+
     @Test void emptyMapUsesScenarioDayEvenIfModelClockPassedMidnight() {
         scenario();
         var result = service.get(null);
@@ -33,17 +34,20 @@ class WorkdayMapServiceTests {
         assertThat(result.clock().scenarioId()).isEqualTo(scenarioId);
         assertThat(result.clock().now()).isEqualTo(Instant.parse("2026-11-22T00:00:03Z"));
     }
+
     @Test void explicitDateDoesNotChangeModelClock() {
         scenario();
         var result = service.get(day.plusDays(1));
         verify(reader).read(day.plusDays(1));
         assertThat(result.clock().now()).isEqualTo(Instant.parse("2026-11-22T00:00:03Z"));
     }
+
     @Test void missingScenarioDoesNotReadMapOrCreateState() {
         when(scenarios.findCurrent()).thenReturn(Optional.empty());
         assertThatThrownBy(() -> service.get(null)).isInstanceOf(ScenarioNotInitializedException.class);
         verifyNoInteractions(reader);
     }
+
     @Test void mapIsReadInOneRepeatableReadReadOnlyTransaction() throws Exception {
         var transaction = WorkdayMapService.class.getMethod("get",LocalDate.class).getAnnotation(Transactional.class);
         assertThat(transaction.readOnly()).isTrue();

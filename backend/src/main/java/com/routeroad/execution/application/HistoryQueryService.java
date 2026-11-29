@@ -20,6 +20,7 @@ public class HistoryQueryService {
         this.reader = reader;
         this.scenario = scenario;
     }
+
     @Transactional(readOnly=true,isolation=Isolation.REPEATABLE_READ)
     public Page<HistoryEntry> get(LocalDate date, String search, String type, String actorRole, UUID orderId,
                                   int page, int pageSize) {

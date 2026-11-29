@@ -1,10 +1,10 @@
 package com.routeroad;
 
-import com.routeroad.couriers.infrastructure.CourierRepository;
+import com.routeroad.couriers.infrastructure.repository.CourierRepository;
 import com.routeroad.shared.domain.AppUserRole;
-import com.routeroad.shared.infrastructure.AppUserEntity;
-import com.routeroad.shared.infrastructure.AppUserRepository;
-import com.routeroad.simulation.infrastructure.ScenarioStateRepository;
+import com.routeroad.shared.infrastructure.entity.AppUserEntity;
+import com.routeroad.shared.infrastructure.repository.AppUserRepository;
+import com.routeroad.simulation.infrastructure.repository.ScenarioStateRepository;
 import com.routeroad.workday.application.WorkdayReader;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -76,6 +76,7 @@ class HistoryHttpTests {
         when(reader.count(any())).thenReturn(new WorkdayReader.Counts(10, 7, 2, 5, 3, true));
         when(reader.findOffices()).thenReturn(List.of(new WorkdayReader.Office(UUID.randomUUID(), "Office", "Address", 55, 82)));
     }
+
     private MockHttpSession login(String login) throws Exception {
         var bootstrap = mvc.perform(get("/api/me")).andExpect(status().isUnauthorized()).andReturn();
         var session = (MockHttpSession) bootstrap.getRequest().getSession(false);
@@ -85,12 +86,14 @@ class HistoryHttpTests {
                 .andExpect(status().isOk());
         return session;
     }
+
     @BeforeEach void historySetup() {
         var entry=new com.routeroad.execution.api.dto.HistoryEntry(UUID.randomUUID(),"sync_conflict",Instant.parse("2026-11-15T07:00:00Z"),
             new com.routeroad.shared.api.Actor(null,"Система",com.routeroad.shared.api.Actor.Role.SYSTEM),null,null,
             "Офлайн-действие отклонено","Код причины: ORDER_CANCELLED","Отмена",List.of());
         when(historyReader.find(any(),anyInt(),anyLong())).thenReturn(new com.routeroad.execution.application.HistoryReader.Result(List.of(entry),1));
     }
+
     @Test void dispatcherReceivesExactHistoryContractWithoutCsrf() throws Exception {
         var response=mvc.perform(get("/api/history").session(login("dispatcher"))).andExpect(status().isOk())
             .andExpect(jsonPath("$.total").value(1)).andExpect(jsonPath("$.page").value(1)).andExpect(jsonPath("$.page_size").value(10))
@@ -103,6 +106,7 @@ class HistoryHttpTests {
         assertThat(item.path("order_id").isNull()).isTrue();assertThat(item.path("alert_id").isNull()).isTrue();
         verify(historyReader).find(new com.routeroad.execution.application.HistoryReader.Filter(DATE,null,null,null,null),10,0);
     }
+
     @Test void filtersAndLargeOffsetsArePassedToSqlReader() throws Exception {
         var id=UUID.randomUUID();
         mvc.perform(get("/api/history").session(login("dispatcher")).param("date","2026-11-16").param("search"," NAME_%! ")
@@ -111,6 +115,7 @@ class HistoryHttpTests {
         verify(historyReader).find(new com.routeroad.execution.application.HistoryReader.Filter(DATE.plusDays(1),"%name!_!%!!%",
             "alert_created","system",id),100,214748364600L);
     }
+
     @Test void invalidQueryIsRejectedBeforeReadingHistory() throws Exception {
         var session=login("dispatcher");
         for(var pair:List.of(Map.entry("date","2026-02-30"),Map.entry("date",""),Map.entry("date","2026-1-01"),
@@ -122,17 +127,20 @@ class HistoryHttpTests {
                 .andExpect(jsonPath("$.error.code").value("INVALID_REQUEST"));
         verifyNoInteractions(historyReader);
     }
+
     @Test void anonymousAndRepresentativeCannotReadHistory() throws Exception {
         mvc.perform(get("/api/history")).andExpect(status().isUnauthorized());
         mvc.perform(get("/api/history").session(login("representative"))).andExpect(status().isForbidden());
         verifyNoInteractions(historyReader,scenarioReader);
     }
+
     @Test void missingScenarioIs409() throws Exception {
         when(scenarioReader.findCurrent()).thenReturn(Optional.empty());
         mvc.perform(get("/api/history").session(login("dispatcher"))).andExpect(status().isConflict())
             .andExpect(jsonPath("$.error.code").value("SCENARIO_NOT_INITIALIZED"));
         verifyNoInteractions(historyReader);
     }
+
     @Test void emptyPagesKeepFilteredTotalAndClock() throws Exception {
         when(historyReader.find(any(),anyInt(),anyLong())).thenReturn(new com.routeroad.execution.application.HistoryReader.Result(List.of(),12));
         mvc.perform(get("/api/history").session(login("dispatcher")).param("page","20"))

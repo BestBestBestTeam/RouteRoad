@@ -1,10 +1,10 @@
 package com.routeroad;
 
-import com.routeroad.couriers.infrastructure.CourierRepository;
+import com.routeroad.couriers.infrastructure.repository.CourierRepository;
 import com.routeroad.shared.domain.AppUserRole;
-import com.routeroad.shared.infrastructure.AppUserEntity;
-import com.routeroad.shared.infrastructure.AppUserRepository;
-import com.routeroad.simulation.infrastructure.ScenarioStateRepository;
+import com.routeroad.shared.infrastructure.entity.AppUserEntity;
+import com.routeroad.shared.infrastructure.repository.AppUserRepository;
+import com.routeroad.simulation.infrastructure.repository.ScenarioStateRepository;
 import com.routeroad.workday.application.WorkdayReader;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -76,6 +76,7 @@ class AlertsHttpTests {
         when(reader.count(any())).thenReturn(new WorkdayReader.Counts(10, 7, 2, 5, 3, true));
         when(reader.findOffices()).thenReturn(List.of(new WorkdayReader.Office(UUID.randomUUID(), "Office", "Address", 55, 82)));
     }
+
     private MockHttpSession login(String login) throws Exception {
         var bootstrap = mvc.perform(get("/api/me")).andExpect(status().isUnauthorized()).andReturn();
         var session = (MockHttpSession) bootstrap.getRequest().getSession(false);
@@ -102,6 +103,7 @@ class AlertsHttpTests {
         when(alertReader.find(any(), anyInt(), anyLong(), anyBoolean(), any()))
                 .thenReturn(new com.routeroad.execution.application.AlertReader.Result(List.of(alert),1));
     }
+
     @Test void dispatcherReceivesPageOfFullGroupsWithoutCsrf() throws Exception {
         var response=mvc.perform(get("/api/alerts").session(login("dispatcher"))).andExpect(status().isOk())
                 .andExpect(jsonPath("$.total").value(1)).andExpect(jsonPath("$.page").value(1)).andExpect(jsonPath("$.page_size").value(10))
@@ -119,6 +121,7 @@ class AlertsHttpTests {
         assertThat(root.get("items").get(0).get("resolution").isNull()).isTrue();
         verify(alertReader).find(new com.routeroad.execution.application.AlertReader.Filter(DATE,null,null,null), 10, 0, true, java.time.Instant.parse("2026-11-15T07:00:05Z"));
     }
+
     @Test void acceptedFiltersReachTheReaderAsSqlParameters() throws Exception {
         mvc.perform(get("/api/alerts").param("date","2026-11-16").param("search"," NAME_%! ")
                 .param("status","resolved").param("severity","warning").param("page","3").param("page_size","2")
@@ -126,6 +129,7 @@ class AlertsHttpTests {
         verify(alertReader).find(new com.routeroad.execution.application.AlertReader.Filter(DATE.plusDays(1),"%name!_!%!!%",
                 com.routeroad.execution.domain.AlertStatus.RESOLVED,com.routeroad.execution.domain.AlertSeverity.WARNING), 2, 4, false, java.time.Instant.parse("2026-11-15T07:00:05Z"));
     }
+
     @Test void invalidFiltersAndPaginationAreBadRequests() throws Exception {
         var session=login("dispatcher");
         for(var entry:List.of(Map.entry("date",""),Map.entry("date","2026-02-30"),Map.entry("date","2026-1-01"),
@@ -137,17 +141,20 @@ class AlertsHttpTests {
                     .andExpect(jsonPath("$.error.code").value("INVALID_REQUEST"));
         verifyNoInteractions(alertReader);
     }
+
     @Test void anonymousAndRepresentativeAreDeniedBeforeReadingAlerts() throws Exception {
         mvc.perform(get("/api/alerts")).andExpect(status().isUnauthorized()).andExpect(jsonPath("$.error.code").value("UNAUTHENTICATED"));
         mvc.perform(get("/api/alerts").session(login("representative"))).andExpect(status().isForbidden());
         verifyNoInteractions(alertReader,scenarioReader);
     }
+
     @Test void missingScenarioHasExistingConflictCode() throws Exception {
         when(scenarioReader.findCurrent()).thenReturn(Optional.empty());
         mvc.perform(get("/api/alerts").session(login("dispatcher"))).andExpect(status().isConflict())
                 .andExpect(jsonPath("$.error.code").value("SCENARIO_NOT_INITIALIZED"));
         verifyNoInteractions(alertReader);
     }
+
     @Test void emptyPageKeepsFilteredTotalAndRequestedPage() throws Exception {
         when(alertReader.find(any(), anyInt(), anyLong(), anyBoolean(), any()))
                 .thenReturn(new com.routeroad.execution.application.AlertReader.Result(List.of(),12));

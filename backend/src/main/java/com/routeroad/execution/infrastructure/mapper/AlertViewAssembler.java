@@ -10,8 +10,9 @@ import java.time.Instant;
 import java.util.*;
 
 /**
- * Builds the same public alert in order details and dispatcher lists.
- * A group can still offer actions after one item is resolved if another eligible item is pending.
+ * Формирует одинаковое представление алерта для карточки заявки и списка диспетчера. После решения
+ * одного элемента действия для группы остаются доступны, если есть другой ожидающий элемент,
+ * подходящий для переназначения.
  */
 @Component
 public class AlertViewAssembler {
@@ -21,7 +22,7 @@ public class AlertViewAssembler {
         return groups.values().stream().map(group -> view(group,allowActions,modelNow)).toList();
     }
 
-    // The header and each order retain their own resolution and status.
+    // У заголовка алерта и каждой заявки собственные статус и резолюция.
     private AlertView view(List<OrderAlertRow> rows, boolean allowActions, Instant modelNow) {
         var header = rows.getFirst();
         var entries = rows.stream().filter(row -> row.getOrderId() != null).map(row -> new AlertView.OrderEntry(row.getOrderId(), row.getItemStatus().toLowerCase(Locale.ROOT),
@@ -51,7 +52,7 @@ public class AlertViewAssembler {
         if (at == null) return null;
         Actor actor = by == null ? new Actor(null, "Система", Actor.Role.SYSTEM)
                 : new Actor(by, name, Actor.Role.valueOf(role.toUpperCase(Locale.ROOT)));
-        // The source reason is nullable; an empty display reason adds no invented explanation.
+        // Причина в источнике может отсутствовать. Пустая строка для отображения не добавляет вымышленного объяснения.
         return new Resolution(at, actor, reason == null ? "" : reason);
     }
 }

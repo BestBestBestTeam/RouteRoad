@@ -15,5 +15,6 @@ public interface CourierScheduleReader {
                    Position position, boolean available) {}
     record Details(RouteView route, List<OfficeView> offices, int openAlertCount, boolean dayRefused) {}
     Optional<Courier> findCourier(UUID id);
+
     Details details(Courier courier, LocalDate date, List<OrderView> orders);
 }

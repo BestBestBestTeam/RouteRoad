@@ -9,7 +9,8 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * Decodes optional audit deltas while preserving nullable values and the string format of versions.
+ * Читает необязательные изменения из журнала событий, сохраняя значения null и строковый формат
+ * версий.
  */
 @Component
 public class HistoryChanges {
@@ -31,10 +32,11 @@ public class HistoryChanges {
             }
             return List.copyOf(changes);
         } catch (RuntimeException ex) {
-            // A malformed optional audit fragment must not prevent reading the event itself.
+            // Некорректный необязательный фрагмент журнала не должен мешать чтению самого события.
             return List.of();
         }
     }
+
     private JsonNode normalize(JsonNode value, String field) {
         if (value.isNull()) return value;
         var leaf = field.substring(field.lastIndexOf('.') + 1);

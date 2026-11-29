@@ -7,6 +7,6 @@ import java.util.List;
 import java.util.UUID;
 
 public interface OrderAlerts {
-    /** Null courier means dispatcher; otherwise only single-order alerts for that courier are visible. */
+    /** Пустой идентификатор представителя означает доступ диспетчера. Представителю видны только его алерты по отдельным заявкам. */
     List<AlertView> find(UUID orderId, LocalDate date, UUID courierId, boolean allowDispatcherActions, Instant modelNow);
 }

@@ -8,7 +8,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
-/** Reads Python stops in route order without exposing mutations. */
+/** Читает записанные Python остановки в порядке маршрута. Операций записи в репозитории нет. */
 public interface RouteStopRepository extends Repository<RouteStopEntity, RouteStopId> {
 
     Optional<RouteStopEntity> findById(RouteStopId id);

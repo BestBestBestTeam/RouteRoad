@@ -26,6 +26,7 @@ class AlertViewAssemblerTests {
         when(row.getItemStatus()).thenReturn(itemStatus == null ? null : itemStatus.toUpperCase(Locale.ROOT));when(row.getItemCanReassign()).thenReturn(eligible);
         return row;
     }
+
     @Test void partialGroupHasOneHeaderFullMembershipAndIndependentItemResolutions() {
         var a=row(ALERT,UUID.randomUUID(),"resolved",true);
         var b=row(ALERT,UUID.randomUUID(),"pending",true);
@@ -43,12 +44,14 @@ class AlertViewAssemblerTests {
         assertThat(view.impact()).containsExactly("Затронуто заявок: 2","Ожидают решения: 1");
         assertThat(view.availableActions()).containsExactly("REASSIGN","AUTO_REASSIGN");
     }
+
     @Test void openHeaderAloneNeverGrantsActions() {
         var resolved=row(ALERT,UUID.randomUUID(),"resolved",true);
         var ineligible=row(ALERT,UUID.randomUUID(),"pending",false);
         assertThat(assembler.assemble(List.of(resolved,ineligible), true, NOW).getFirst().availableActions()).isEmpty();
         assertThat(assembler.assemble(List.of(row(ALERT,UUID.randomUUID(),"pending",true)), false, NOW).getFirst().availableActions()).isEmpty();
     }
+
     @Test void closedHeaderHasNoActionsAndRetainsTheGeneralResolution() {
         var row=row(ALERT,UUID.randomUUID(),"pending",true);
         when(row.getStatus()).thenReturn("RESOLVED");when(row.getResolvedAt()).thenReturn(NOW);
@@ -59,6 +62,7 @@ class AlertViewAssemblerTests {
         assertThat(view.resolution().actor()).isEqualTo(new Actor(null,"Система",Actor.Role.SYSTEM));
         assertThat(view.resolution().reason()).isEqualTo("Решено системой");
     }
+
     @Test void nullableSourceResolutionReasonRemainsNullWhileRequiredDisplayReasonRemainsAString() {
         var row=row(ALERT,UUID.randomUUID(),"resolved",false);
         when(row.getStatus()).thenReturn("RESOLVED");when(row.getResolvedAt()).thenReturn(NOW);
@@ -67,13 +71,16 @@ class AlertViewAssemblerTests {
         assertThat(view.reasonText()).isEmpty();assertThat(view.resolutionReason()).isNull();
         assertThat(view.resolution().reason()).isEmpty();assertThat(view.orders().getFirst().resolution().reason()).isEmpty();
     }
+
     @Test void headerWithoutChildrenHasEmptyArraysAndNoInventedOrder() {
         var row=row(ALERT,null,null,false);
         var view=assembler.assemble(List.of(row), true, NOW).getFirst();
         assertThat(view.orderIds()).isEmpty();assertThat(view.orders()).isEmpty();assertThat(view.availableActions()).isEmpty();
         assertThat(view.impact()).containsExactly("Затронуто заявок: 0","Ожидают решения: 0");
     }
+
     @Test void emptyInputIsAnEmptyList() { assertThat(assembler.assemble(List.of(), true, NOW)).isEmpty(); }
+
     @Test void titleUsesExistingKindAndScopeLabels() {
         var expected=Map.of("delay/order","Задержка встречи","delay/courier_day","Задержка представителя",
                 "refusal/order","Отказ от заявки","refusal/courier_day","Отказ от заявок на день",

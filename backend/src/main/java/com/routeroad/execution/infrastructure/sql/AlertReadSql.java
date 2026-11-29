@@ -1,6 +1,6 @@
 package com.routeroad.execution.infrastructure.sql;
 
-/** Filter unique headers first; matching one child never trims the returned group. */
+/** Сначала отбирает уникальные заголовки. Совпадение по одному элементу не сокращает состав группы в ответе. */
 public final class AlertReadSql {
     private AlertReadSql() {}
     private static final String FILTER = """

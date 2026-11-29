@@ -10,7 +10,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
-/** Reads historical Python decisions without exposing write operations. */
+/** Читает сохранённые Python решения по назначениям. Операций записи в репозитории нет. */
 public interface AssignmentRepository extends Repository<AssignmentEntity, AssignmentId> {
 
     Optional<AssignmentEntity> findById(AssignmentId id);

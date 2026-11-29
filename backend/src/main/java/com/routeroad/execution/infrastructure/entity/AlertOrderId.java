@@ -9,7 +9,7 @@ import java.io.Serializable;
 import java.util.Objects;
 import java.util.UUID;
 
-/** Identifies one order within an alert. The same order can appear in different alerts. */
+/** Определяет заявку внутри алерта. Одна заявка может входить в разные алерты. */
 @Embeddable
 @Access(AccessType.FIELD)
 public class AlertOrderId implements Serializable {

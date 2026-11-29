@@ -1,10 +1,10 @@
 package com.routeroad;
 
-import com.routeroad.couriers.infrastructure.CourierRepository;
+import com.routeroad.couriers.infrastructure.repository.CourierRepository;
 import com.routeroad.shared.domain.AppUserRole;
-import com.routeroad.shared.infrastructure.AppUserEntity;
-import com.routeroad.shared.infrastructure.AppUserRepository;
-import com.routeroad.simulation.infrastructure.ScenarioStateRepository;
+import com.routeroad.shared.infrastructure.entity.AppUserEntity;
+import com.routeroad.shared.infrastructure.repository.AppUserRepository;
+import com.routeroad.simulation.infrastructure.repository.ScenarioStateRepository;
 import com.routeroad.workday.application.WorkdayReader;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -76,6 +76,7 @@ class WorkdayMapHttpTests {
         when(reader.count(any())).thenReturn(new WorkdayReader.Counts(10, 7, 2, 5, 3, true));
         when(reader.findOffices()).thenReturn(List.of(new WorkdayReader.Office(UUID.randomUUID(), "Office", "Address", 55, 82)));
     }
+
     private MockHttpSession login(String login) throws Exception {
         var bootstrap = mvc.perform(get("/api/me")).andExpect(status().isUnauthorized()).andReturn();
         var session = (MockHttpSession) bootstrap.getRequest().getSession(false);
@@ -105,6 +106,7 @@ class WorkdayMapHttpTests {
                                 List.of(List.of(82.0,55.0),List.of(82.2,55.1))),"straight")),
                 List.of(new com.routeroad.workday.api.dto.MapView.MapAlert(UUID.randomUUID(),List.of(ORDER),null))));
     }
+
     @Test void dispatcherGetsExactMapContractWithoutCsrf() throws Exception {
         var response = mvc.perform(get("/api/workday/map").session(login("dispatcher"))).andExpect(status().isOk())
                 .andExpect(jsonPath("$.routes[0].plan_version").value("9007199254740993"))
@@ -134,6 +136,7 @@ class WorkdayMapHttpTests {
         assertThat(root.get("counts")).isNull();
         verify(mapReader).read(DATE);
     }
+
     @Test void dateIsStrictAndExplicitDateReachesReader() throws Exception {
         var session = login("dispatcher");
         for (String date : List.of("", "2026-02-30", "2026-1-01", "tomorrow", "2026-11-21T09:00:00Z"))
@@ -143,17 +146,20 @@ class WorkdayMapHttpTests {
         mvc.perform(get("/api/workday/map").param("date","2026-11-16").session(session)).andExpect(status().isOk());
         verify(mapReader).read(DATE.plusDays(1));
     }
+
     @Test void representativeAndAnonymousAreDeniedBeforeReadingMap() throws Exception {
         mvc.perform(get("/api/workday/map")).andExpect(status().isUnauthorized());
         mvc.perform(get("/api/workday/map").session(login("representative"))).andExpect(status().isForbidden());
         verifyNoInteractions(mapReader,scenarioReader);
     }
+
     @Test void missingScenarioIsConflict() throws Exception {
         when(scenarioReader.findCurrent()).thenReturn(Optional.empty());
         mvc.perform(get("/api/workday/map").session(login("dispatcher"))).andExpect(status().isConflict())
                 .andExpect(jsonPath("$.error.code").value("SCENARIO_NOT_INITIALIZED"));
         verifyNoInteractions(mapReader);
     }
+
     @Test void initializedEmptyScenarioReturnsFiveEmptyArraysAndClock() throws Exception {
         when(mapReader.read(any())).thenReturn(new com.routeroad.workday.application.WorkdayMapReader.Result(
                 List.of(),List.of(),List.of(),List.of(),List.of()));
