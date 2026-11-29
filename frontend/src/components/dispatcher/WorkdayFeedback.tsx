@@ -1,50 +1,34 @@
-import { Button } from '@/components/ui/Button';
-import { Icon } from '@/components/ui/Icon';
 import { useWorkdayStore } from '@/stores/workdayStore';
+import { useWorkdaySummary } from '@/hooks/useWorkdayQueries';
+import { errorMessage } from '@/api/http';
+import { QueryFeedback } from '@/components/ui/QueryControls';
 
 export function WorkdayFeedback() {
-  const notice = useWorkdayStore((state) => state.notice);
-  const error = useWorkdayStore((state) => state.error);
-  const setNotice = useWorkdayStore((state) => state.setNotice);
-  const loadStatus = useWorkdayStore((state) => state.loadStatus);
-  const planStatus = useWorkdayStore((state) => state.planStatus);
-  const loadRequests = useWorkdayStore((state) => state.loadRequests);
-  const buildRoutes = useWorkdayStore((state) => state.buildRoutes);
+  const notice = useWorkdayStore((s) => s.notice);
+  const setNotice = useWorkdayStore((s) => s.setNotice);
+  const summary = useWorkdaySummary();
+
   return (
     <>
+      <QueryFeedback
+        loading={summary.isLoading}
+        error={errorMessage(summary.error)}
+        retry={() => void summary.refetch()}
+      />
       {notice && (
         <div
           role="status"
-          className="flex items-start gap-3 rounded-xl border border-accent/40 bg-accent-soft/70 px-4 py-3 text-sm"
+          className="flex items-center gap-3 rounded-xl bg-accent-soft p-4 text-sm"
         >
-          <Icon name="check" className="mt-0.5 size-4 shrink-0" />
-          <p className="min-w-0 flex-1 leading-relaxed">{notice}</p>
+          <p className="flex-1">{notice}</p>
           <button
             type="button"
             aria-label="Закрыть сообщение"
+            className="min-h-10 px-3"
             onClick={() => setNotice(null)}
-            className="flex size-7 shrink-0 items-center justify-center rounded-lg hover:bg-white"
           >
-            <Icon name="close" className="size-3" />
+            ×
           </button>
-        </div>
-      )}
-      {error && (
-        <div
-          role="alert"
-          className="flex flex-wrap items-center gap-3 rounded-xl border border-danger/25 bg-red-50 px-4 py-3 text-sm text-danger"
-        >
-          <p className="min-w-0 flex-1">{error}</p>
-          {loadStatus === 'error' && (
-            <Button type="button" variant="secondary" onClick={() => void loadRequests()}>
-              Повторить загрузку
-            </Button>
-          )}
-          {planStatus === 'error' && (
-            <Button type="button" variant="secondary" onClick={() => void buildRoutes()}>
-              Повторить построение
-            </Button>
-          )}
         </div>
       )}
     </>

@@ -57,9 +57,11 @@ export function VisitsTable({ visits, representatives, onSelectVisit }: VisitsTa
                   <p className="mt-1 text-muted">{visit.duration} минут</p>
                 </td>
                 <td className="px-3 py-4 text-xs">
-                  {representatives.find(
-                    (representative) => representative.id === visit.representativeId,
-                  )?.shortName ?? 'Не назначен'}
+                  {visit.assignment?.representativeName ??
+                    representatives.find(
+                      (representative) => representative.id === visit.representativeId,
+                    )?.shortName ??
+                    'Не назначен'}
                 </td>
                 <td className="px-3 py-4">
                   <VisitStatusBadge visit={visit} />

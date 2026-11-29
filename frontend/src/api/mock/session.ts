@@ -1,0 +1,64 @@
+import type { MockReply } from './state';
+import { z } from 'zod';
+import { mockState, accounts } from './state';
+import { fail } from './errors';
+import { getMockUser } from './model';
+
+/** Мок входа и CSRF нужен для сценариев UI; это не настоящая серверная защита. */
+export function handleSessionRequest(
+  request: Request,
+  path: string,
+  raw: unknown,
+): MockReply | undefined {
+  const method = request.method;
+
+  if (path === '/auth/login' && method === 'POST') {
+    const credentials = z.object({ login: z.string(), password: z.string() }).parse(raw);
+
+    mockState.activeAccount = accounts.find(
+      (a) => a.login === credentials.login && a.password === credentials.password,
+    );
+    if (!mockState.activeAccount) {
+      return fail(401, 'INVALID_CREDENTIALS', 'Неверный логин или пароль.');
+    }
+
+    try {
+      sessionStorage.setItem('routeroad-mock-user', mockState.activeAccount.id);
+    } catch {
+      /* В Node нет браузерного хранилища. */
+    }
+
+    return { status: 200, body: getMockUser() };
+  }
+
+  const current = getMockUser();
+
+  if (path === '/me' && method === 'GET') {
+    return { status: 200, body: current };
+  }
+
+  if (method !== 'GET' && request.headers.get('X-CSRF-Token') !== current.csrf_token) {
+    fail(403, 'CSRF_INVALID', 'Обновите сессию и повторите действие.');
+  }
+
+  if (path === '/auth/logout' && method === 'POST') {
+    mockState.activeAccount = undefined;
+    try {
+      sessionStorage.removeItem('routeroad-mock-user');
+    } catch {
+      /* В Node нет sessionStorage. */
+    }
+
+    return { status: 204 };
+  }
+
+  if (path === '/me' && method === 'PATCH') {
+    const { name } = z.object({ name: z.string().trim().min(2).max(64) }).parse(raw);
+
+    if (mockState.activeAccount) {
+      mockState.activeAccount.name = name;
+    }
+
+    return { status: 200, body: getMockUser() };
+  }
+}

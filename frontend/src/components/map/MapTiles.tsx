@@ -15,6 +15,7 @@ export function MapTiles() {
     }),
     [],
   );
+
   return (
     <>
       <TileLayer

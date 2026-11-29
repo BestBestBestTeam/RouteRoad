@@ -16,13 +16,18 @@ interface MenuPosition {
 }
 
 function isMapSurface(target: EventTarget | null, wrapper: HTMLElement): target is Element {
-  if (!(target instanceof Element)) return false;
+  if (!(target instanceof Element)) {
+    return false;
+  }
+
   if (
     target.closest(
       'button, a, input, select, textarea, [role="menu"], .leaflet-control, .leaflet-popup, .leaflet-marker-icon',
     )
-  )
+  ) {
     return false;
+  }
+
   return target === wrapper || target.closest('.leaflet-container') !== null;
 }
 
@@ -41,13 +46,20 @@ export function MapPanelMenu({
   const hintId = useId();
 
   const clearPress = useCallback(() => {
-    if (press.current) window.clearTimeout(press.current.timeout);
+    if (press.current) {
+      window.clearTimeout(press.current.timeout);
+    }
+
     press.current = null;
   }, []);
 
   const openAt = useCallback((clientX: number, clientY: number, focusTarget: HTMLElement) => {
     const rect = wrapper.current?.getBoundingClientRect();
-    if (!rect) return;
+
+    if (!rect) {
+      return;
+    }
+
     setMenu({
       x: Math.max(8, Math.min(clientX - rect.left, rect.width - 264)),
       y: Math.max(8, Math.min(clientY - rect.top, Math.min(rect.height - 176, 240))),
@@ -58,7 +70,9 @@ export function MapPanelMenu({
   const closeMenu = useCallback(
     (restoreFocus = true) => {
       setMenu(null);
-      if (restoreFocus) menu?.focusTarget.focus({ preventScroll: true });
+      if (restoreFocus) {
+        menu?.focusTarget.focus({ preventScroll: true });
+      }
     },
     [menu],
   );
@@ -66,14 +80,19 @@ export function MapPanelMenu({
   useEffect(() => clearPress, [clearPress]);
 
   useEffect(() => {
-    if (!menu) return;
+    if (!menu) {
+      return;
+    }
+
     menuElement.current?.querySelector<HTMLButtonElement>('button')?.focus({ preventScroll: true });
     const outside = (event: globalThis.PointerEvent) => {
       if (event.target instanceof Node && !menuElement.current?.contains(event.target)) {
         closeMenu(false);
       }
     };
+
     document.addEventListener('pointerdown', outside);
+
     return () => document.removeEventListener('pointerdown', outside);
   }, [menu, closeMenu]);
 
@@ -83,11 +102,14 @@ export function MapPanelMenu({
       !event.isPrimary ||
       (event.pointerType !== 'touch' && event.pointerType !== 'pen') ||
       !isMapSurface(event.target, event.currentTarget)
-    )
+    ) {
       return;
+    }
+
     const { pointerId, clientX, clientY } = event;
     const focusTarget =
       event.target.closest<HTMLElement>('.leaflet-container') ?? event.currentTarget;
+
     press.current = {
       id: pointerId,
       x: clientX,
@@ -102,12 +124,14 @@ export function MapPanelMenu({
 
   function movePress(event: PointerEvent<HTMLDivElement>) {
     const start = press.current;
+
     if (
       start &&
       start.id === event.pointerId &&
       Math.hypot(event.clientX - start.x, event.clientY - start.y) > 10
-    )
+    ) {
       clearPress();
+    }
   }
 
   function menuKeys(event: KeyboardEvent<HTMLDivElement>) {
@@ -115,9 +139,14 @@ export function MapPanelMenu({
       event.preventDefault();
       event.stopPropagation();
       closeMenu();
+
       return;
     }
-    if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
+
+    if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) {
+      return;
+    }
+
     event.preventDefault();
     const buttons = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('button'));
     const current = buttons.findIndex((button) => button === document.activeElement);
@@ -127,6 +156,7 @@ export function MapPanelMenu({
         : event.key === 'End'
           ? buttons.length - 1
           : (current + (event.key === 'ArrowDown' ? 1 : -1) + buttons.length) % buttons.length;
+
     buttons[next]?.focus();
   }
 
@@ -139,20 +169,31 @@ export function MapPanelMenu({
       tabIndex={0}
       className="relative isolate rounded-2xl"
       onContextMenu={(event) => {
-        if (!isMapSurface(event.target, event.currentTarget)) return;
+        if (!isMapSurface(event.target, event.currentTarget)) {
+          return;
+        }
+
         event.preventDefault();
         const focusTarget =
           event.target.closest<HTMLElement>('.leaflet-container') ?? event.currentTarget;
+
         openAt(event.clientX, event.clientY, focusTarget);
       }}
       onKeyDown={(event) => {
-        if (!isMapSurface(event.target, event.currentTarget)) return;
-        if (event.key !== 'ContextMenu' && !(event.shiftKey && event.key === 'F10')) return;
+        if (!isMapSurface(event.target, event.currentTarget)) {
+          return;
+        }
+
+        if (event.key !== 'ContextMenu' && !(event.shiftKey && event.key === 'F10')) {
+          return;
+        }
+
         event.preventDefault();
         event.stopPropagation();
         const rect = event.currentTarget.getBoundingClientRect();
         const focusTarget =
           event.target.closest<HTMLElement>('.leaflet-container') ?? event.currentTarget;
+
         openAt(rect.left + rect.width / 2, rect.top + 120, focusTarget);
       }}
       onPointerDownCapture={beginPress}
@@ -160,9 +201,15 @@ export function MapPanelMenu({
       onPointerUpCapture={clearPress}
       onPointerCancelCapture={clearPress}
       onClickCapture={(event) => {
-        if (!suppressClick.current) return;
+        if (!suppressClick.current) {
+          return;
+        }
+
         suppressClick.current = false;
-        if (event.target instanceof Node && menuElement.current?.contains(event.target)) return;
+        if (event.target instanceof Node && menuElement.current?.contains(event.target)) {
+          return;
+        }
+
         event.preventDefault();
         event.stopPropagation();
       }}
@@ -180,7 +227,9 @@ export function MapPanelMenu({
           style={{ left: menu.x, top: menu.y }}
           onKeyDown={menuKeys}
           onBlur={(event) => {
-            if (!event.currentTarget.contains(event.relatedTarget)) closeMenu(false);
+            if (!event.currentTarget.contains(event.relatedTarget)) {
+              closeMenu(false);
+            }
           }}
         >
           <p className="px-3 py-2 text-xs font-semibold text-muted">Отображение панелей</p>

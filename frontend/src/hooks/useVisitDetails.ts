@@ -1,59 +1,22 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { workdayApi } from '@/api/workdayApi';
-import { useWorkdayStore } from '@/stores/workdayStore';
-import type { VisitDetails } from '@/types/workdayApi';
+import { errorMessage } from '@/api/http';
+import { useSession } from './useSession';
 
-type DetailsFetcher = (id: string) => Promise<VisitDetails>;
-
-interface DetailsRequest {
-  id: string | null;
-  revision: number;
-  retry: number;
-  fetcher: DetailsFetcher;
-}
-
-interface DetailsResult {
-  request: DetailsRequest;
-  details?: VisitDetails;
-  error?: string;
-}
-
-/** Details come from the source by ID, independently of the currently loaded list page. */
-export function useVisitDetails(
-  id: string | null,
-  fetcher: DetailsFetcher = workdayApi.getVisitDetails,
-) {
-  const revision = useWorkdayStore((state) => state.revision);
-  const [retry, setRetry] = useState(0);
-  const [result, setResult] = useState<DetailsResult>();
-  const request = useMemo(() => ({ id, revision, retry, fetcher }), [id, revision, retry, fetcher]);
-
-  useEffect(() => {
-    if (request.id === null) return;
-    let active = true;
-    void request.fetcher(request.id).then(
-      (details) => {
-        if (active) setResult({ request, details });
-      },
-      (error: unknown) => {
-        if (active)
-          setResult({
-            request,
-            error: error instanceof Error ? error.message : 'Не удалось загрузить заявку.',
-          });
-      },
-    );
-    return () => {
-      active = false;
-    };
-  }, [request]);
-
-  const current = result?.request === request;
+/** Карточка открывается по ID, даже если её нет на текущей странице списка. */
+export function useVisitDetails(id: string | null) {
+  const { data: user } = useSession();
+  const result = useQuery({
+    queryKey: ['workday', user?.id, 'order', id],
+    queryFn: ({ signal }) => workdayApi.getVisitDetails(id ?? '', signal),
+    enabled: Boolean(user && id),
+    refetchInterval: 15_000,
+  });
 
   return {
-    details: current ? result.details : undefined,
-    error: current ? result.error : undefined,
-    loading: id !== null && !current,
-    refetch: () => setRetry((value) => value + 1),
+    details: result.data,
+    error: errorMessage(result.error),
+    loading: result.isLoading,
+    refetch: () => void result.refetch(),
   };
 }

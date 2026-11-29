@@ -18,6 +18,7 @@ export default function HistoryPage() {
   const [selected, setSelected] = useState<HistoryEntry | null>(null);
   const result = usePagedQuery(workdayApi.listHistory, query);
   const change = (patch: Partial<HistoryQuery>) => setQuery((q) => ({ ...q, ...patch, page: 1 }));
+
   return (
     <div className="space-y-6 p-4 md:p-6">
       <PageHeader
@@ -135,8 +136,11 @@ export default function HistoryPage() {
                   className="mt-5"
                   onClick={() => {
                     const visitId = selected.visitId;
+
                     setSelected(null);
-                    if (visitId) openVisit(visitId);
+                    if (visitId) {
+                      openVisit(visitId);
+                    }
                   }}
                 >
                   Открыть связанную заявку

@@ -1,9 +1,8 @@
-import { useEffect, useRef } from 'react';
+﻿import { useEffect, useRef } from 'react';
 import { Link, NavLink, Outlet } from 'react-router';
-import { useDemoSessionStore } from '@/stores/sessionStore';
-import { useWorkdayStore } from '@/stores/workdayStore';
+import { useWorkdaySummary } from '@/hooks/useWorkdayQueries';
+import { apiConfig } from '@/config/api';
 import { useUiStore } from '@/stores/uiStore';
-import { getWorkdayCounts } from '@/utils/workday';
 import { formatServiceDate } from '@/utils/date';
 import { Icon } from '@/components/ui/Icon';
 import { ProfileMenu } from '@/components/profile/ProfileMenu';
@@ -22,25 +21,30 @@ const navigation = [
 ] as const;
 
 export function DispatcherLayout() {
-  const visits = useWorkdayStore((s) => s.visits);
-  const alerts = useWorkdayStore((s) => s.alerts);
-  const representatives = useWorkdayStore((s) => s.representatives);
-  const serviceDate = useWorkdayStore((s) => s.serviceDate);
-  const user = useDemoSessionStore((s) => s.user);
+  const summary = useWorkdaySummary();
+  const serviceDate = summary.data?.date;
   const { menuOpen, setMenuOpen, sidebarCollapsed, toggleSidebar } = useUiStore();
   const menuButton = useRef<HTMLButtonElement>(null);
-  const counts = getWorkdayCounts(visits, alerts);
+  const counts = summary.data?.counts;
+  const attention = counts?.attention ?? 0;
+
   useEffect(() => {
-    if (!menuOpen) return;
+    if (!menuOpen) {
+      return;
+    }
+
     const close = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         setMenuOpen(false);
         menuButton.current?.focus();
       }
     };
+
     window.addEventListener('keydown', close);
+
     return () => window.removeEventListener('keydown', close);
   }, [menuOpen, setMenuOpen]);
+
   return (
     <div className="min-h-dvh bg-canvas">
       <a
@@ -49,9 +53,9 @@ export function DispatcherLayout() {
       >
         К содержимому
       </a>
-      {counts.attention > 0 && (
+      {attention > 0 && (
         <span id="navigation-alert-status" className="sr-only">
-          Открытых алертов: {counts.attention}
+          Открытых алертов: {attention}
         </span>
       )}
       {menuOpen && (
@@ -88,12 +92,13 @@ export function DispatcherLayout() {
           {navigation.map((item) => {
             const badge =
               item.key === 'total'
-                ? counts.total
+                ? (counts?.total ?? '—')
                 : item.key === 'representatives'
-                  ? representatives.length
-                  : item.key === 'attention' && counts.attention > 0
-                    ? counts.attention
+                  ? (summary.data?.representativesCount ?? '—')
+                  : item.key === 'attention' && attention > 0
+                    ? attention
                     : null;
+
             return (
               <NavLink
                 key={item.to}
@@ -102,9 +107,7 @@ export function DispatcherLayout() {
                 title={item.label}
                 aria-label={item.label}
                 aria-describedby={
-                  item.key === 'attention' && counts.attention > 0
-                    ? 'navigation-alert-status'
-                    : undefined
+                  item.key === 'attention' && attention > 0 ? 'navigation-alert-status' : undefined
                 }
                 onClick={() => setMenuOpen(false)}
                 className={({ isActive }) =>
@@ -113,7 +116,7 @@ export function DispatcherLayout() {
               >
                 <span className="relative inline-flex size-5" aria-hidden="true">
                   <Icon name={item.icon} className="size-5" />
-                  {item.key === 'attention' && counts.attention > 0 && sidebarCollapsed && (
+                  {item.key === 'attention' && attention > 0 && sidebarCollapsed && (
                     <span
                       data-alert-indicator="sidebar"
                       className="absolute -right-1 -top-1 hidden size-2.5 rounded-full bg-danger ring-2 ring-white md:block"
@@ -136,14 +139,16 @@ export function DispatcherLayout() {
           })}
         </nav>
         <div className="mt-auto">
-          <div className={`p-4 text-xs text-muted ${sidebarCollapsed ? 'md:hidden' : ''}`}>
-            <div className="rounded-xl bg-canvas p-3">
-              <p className="font-medium text-ink">Локальное демо</p>
-              <p className="mt-2 text-[10px] leading-relaxed">
-                Синтетические данные · изменения до перезагрузки
-              </p>
+          {apiConfig.mocking && (
+            <div className={`p-4 text-xs text-muted ${sidebarCollapsed ? 'md:hidden' : ''}`}>
+              <div className="rounded-xl bg-canvas p-3">
+                <p className="font-medium text-ink">Мок API</p>
+                <p className="mt-2 text-[10px] leading-relaxed">
+                  Синтетические данные · до перезагрузки
+                </p>
+              </div>
             </div>
-          </div>
+          )}
           <div
             className={`hidden border-t border-line p-3 md:flex ${sidebarCollapsed ? 'justify-center' : 'justify-end'}`}
           >
@@ -172,12 +177,12 @@ export function DispatcherLayout() {
             aria-label="Открыть меню"
             aria-controls="dispatcher-sidebar"
             aria-expanded={menuOpen}
-            aria-describedby={counts.attention > 0 ? 'navigation-alert-status' : undefined}
+            aria-describedby={attention > 0 ? 'navigation-alert-status' : undefined}
             onClick={() => setMenuOpen(!menuOpen)}
             className="relative flex size-10 shrink-0 items-center justify-center rounded-xl bg-canvas md:hidden"
           >
             <Icon name="list" />
-            {counts.attention > 0 && (
+            {attention > 0 && (
               <span
                 data-alert-indicator="mobile-menu"
                 aria-hidden="true"
@@ -187,22 +192,22 @@ export function DispatcherLayout() {
           </button>
           <span className="hidden items-center gap-2 text-sm min-[420px]:flex">
             <Icon name="pin" className="size-[18px]" />
-            {user?.city}
+            Новосибирск
           </span>
           <span className="hidden items-center gap-2 text-sm lg:flex">
             <Icon name="calendar" className="size-[18px]" />
-            {formatServiceDate(serviceDate)}
+            {serviceDate ? formatServiceDate(serviceDate) : 'Дата загружается'}
           </span>
           <span className="ml-auto rounded-md bg-accent-soft px-2 py-1 text-[10px] font-medium text-[#786715]">
-            Тестовый режим
+            {apiConfig.mocking ? 'Мок API' : null}
           </span>
           <Link
             to="/dispatcher/alerts"
             className="relative hidden rounded-lg p-2 sm:block"
-            aria-label={`Предупреждения: ${counts.attention}`}
+            aria-label={`Предупреждения: ${attention}`}
           >
             <Icon name="bell" />
-            {counts.attention > 0 && (
+            {attention > 0 && (
               <span className="absolute right-1 top-1 size-1.5 rounded-full bg-danger" />
             )}
           </Link>

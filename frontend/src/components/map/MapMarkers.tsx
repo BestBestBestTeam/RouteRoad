@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useRef } from 'react';
 import { divIcon, type Marker as LeafletMarker } from 'leaflet';
 import { Marker, Popup } from 'react-leaflet';
-import type { Office, Visit } from '@/types/workday';
+import type { Office, MapVisit } from '@/types/workday';
 
 interface VisitMapMarkerProps {
-  visit: Visit;
+  visit: MapVisit;
   number: number;
   selected: boolean;
   hasAlert: boolean;
@@ -18,7 +18,7 @@ export function VisitMapMarker({ visit, number, selected, hasAlert, onOpen }: Vi
     () =>
       divIcon({
         className: hasAlert ? 'route-map-marker route-map-marker-alert' : 'route-map-marker',
-        // Only our numeric index enters HTML; external strings stay in React text nodes.
+        // В HTML попадает только числовой индекс; внешние строки экранирует React.
         html: `<span class="flex size-8 items-center justify-center rounded-full border-2 border-white text-xs font-bold shadow-md ${hasAlert ? 'bg-danger text-white' : selected ? 'bg-accent text-ink' : 'bg-ink text-white'} ${selected ? 'ring-2 ring-ink' : ''}">${number}</span>`,
         iconSize: [32, 32],
         iconAnchor: [16, 16],
@@ -26,9 +26,11 @@ export function VisitMapMarker({ visit, number, selected, hasAlert, onOpen }: Vi
       }),
     [number, selected, hasAlert],
   );
+
   useEffect(() => {
     marker.current?.getElement()?.setAttribute('aria-label', label);
   }, [label, icon]);
+
   return (
     <Marker
       ref={marker}
@@ -49,9 +51,11 @@ export function VisitMapMarker({ visit, number, selected, hasAlert, onOpen }: Vi
           {hasAlert && (
             <p className="m-0! font-semibold text-danger">Требует внимания диспетчера</p>
           )}
-          <p className="m-0!">
-            {visit.time}–{visit.endTime} · {visit.duration} мин
-          </p>
+          {visit.time && (
+            <p className="m-0!">
+              {visit.time}–{visit.endTime} · {visit.duration} мин
+            </p>
+          )}
           {onOpen && (
             <button
               type="button"
@@ -81,9 +85,11 @@ export function OfficeMapMarker({ office }: { office: Office }) {
       }),
     [],
   );
+
   useEffect(() => {
     marker.current?.getElement()?.setAttribute('aria-label', label);
   }, [label]);
+
   return (
     <Marker
       ref={marker}

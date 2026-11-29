@@ -1,12 +1,13 @@
 export type VisitStatus =
   | 'new'
   | 'assigned'
+  | 'unassigned'
   | 'en-route'
   | 'arrived'
   | 'in-progress'
   | 'completed'
   | 'cancelled'
-  | 'attention';
+  | 'rescheduled';
 
 export interface Coordinate {
   lat: number;
@@ -15,6 +16,11 @@ export interface Coordinate {
 
 export interface Visit {
   id: string;
+  version: string;
+  availableActions: string[];
+  windowFrom: string;
+  windowTo: string;
+  serviceDate: string;
   number: string;
   client: string;
   address: string;
@@ -30,6 +36,7 @@ export interface Visit {
 }
 
 export interface AssignmentDetails {
+  representativeName: string | null;
   reasonCode: string;
   reasonText: string;
   assignedAt: string;
@@ -45,6 +52,8 @@ export interface Representative {
   total: number;
   tone: 'yellow' | 'purple' | 'mint' | 'red' | 'blue' | 'gray';
   needsHelp?: boolean;
+  isAvailable?: boolean;
+  availableActions?: string[];
 }
 
 export interface Office {
@@ -58,9 +67,18 @@ export interface RoutePlan {
   id: string;
   representativeId: string;
   visitIds: string[];
+  planVersion: string;
+  geometryKind: 'straight' | 'road';
+  stops: {
+    type: string;
+    orderId: string | null;
+    officeId: string | null;
+    arrivalEta: string;
+    departureEta: string;
+  }[];
   geometry: {
     type: 'LineString';
-    /** GeoJSON coordinates are [longitude, latitude], unlike Leaflet's LatLng. */
+    /** GeoJSON: [долгота, широта]; в Leaflet порядок координат обратный. */
     coordinates: [number, number][];
   };
 }
@@ -68,15 +86,9 @@ export interface RoutePlan {
 export type ActorRole = 'dispatcher' | 'representative' | 'system';
 
 export interface AuditActor {
-  id: string;
+  id: string | null;
   name: string;
   role: ActorRole;
-}
-
-export interface MutationContext {
-  actor: AuditActor;
-  /** Demo ownership context; Java will determine identity from its real session later. */
-  representativeId?: string | null;
 }
 
 export type HistoryEventType =
@@ -85,7 +97,8 @@ export type HistoryEventType =
   | 'status-changed'
   | 'assignment-changed'
   | 'alert-created'
-  | 'alert-resolved';
+  | 'alert-resolved'
+  | 'sync-conflict';
 
 export interface HistoryChange {
   field: string;
@@ -95,7 +108,7 @@ export interface HistoryChange {
 }
 
 export interface HistoryEntry {
-  id: number;
+  id: string;
   type: HistoryEventType;
   createdAt: string;
   actor: AuditActor;
@@ -105,7 +118,7 @@ export interface HistoryEntry {
   changes: HistoryChange[];
   title: string;
   description: string;
-  /** Kept for the compact compatibility view; detailed history uses createdAt. */
+  /** Короткая подпись времени; полное значение сохраняется в createdAt. */
   time: string;
 }
 
@@ -117,9 +130,11 @@ export interface AlertResolution {
 
 export interface WorkdayAlert {
   id: string;
-  visitId: string;
-  representativeId: string;
-  kind: 'delay' | 'refusal';
+  representativeId: string | null;
+  orderIds: string[];
+  orders: { orderId: string; status: 'pending' | 'resolved'; resolution: AlertResolution | null }[];
+  availableActions: string[];
+  kind: 'delay' | 'refusal' | 'conflict';
   severity: 'warning' | 'critical';
   status: 'open' | 'resolved';
   title: string;
@@ -131,14 +146,10 @@ export interface WorkdayAlert {
   resolution: AlertResolution | null;
 }
 
-export interface WorkdaySnapshot {
-  visits: Visit[];
-  representatives: Representative[];
-  routes: RoutePlan[];
-  office: Office | null;
-  history: HistoryEntry[];
-  alerts: WorkdayAlert[];
-  serviceDate: string;
-}
-
-export type OperationStatus = 'idle' | 'loading' | 'success' | 'error';
+export type MapVisit = Pick<Visit, 'id' | 'number' | 'client' | 'address' | 'location' | 'status'> &
+  Partial<Pick<Visit, 'time' | 'endTime' | 'duration'>>;
+export type MapRepresentative = Pick<
+  Representative,
+  'id' | 'name' | 'shortName' | 'initials' | 'tone'
+> &
+  Partial<Pick<Representative, 'total' | 'completed'>>;

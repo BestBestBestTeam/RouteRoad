@@ -4,15 +4,17 @@ function getTileUrl(value: unknown): string {
   if (typeof value !== 'string' || !['{z}', '{x}', '{y}'].every((token) => value.includes(token))) {
     return DEFAULT_TILE_URL;
   }
+
   try {
     const url = new URL(value.replaceAll('{z}', '0').replaceAll('{x}', '0').replaceAll('{y}', '0'));
+
     return url.protocol === 'https:' ? value : DEFAULT_TILE_URL;
   } catch {
     return DEFAULT_TILE_URL;
   }
 }
 
-// Public browser configuration. A different provider may require its own attribution.
+// Публичная настройка подложки. При смене поставщика нужно обновить атрибуцию.
 export const mapConfig = {
   center: [55.03, 82.92] as [number, number],
   zoom: 13,

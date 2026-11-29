@@ -6,6 +6,7 @@ export const historyLabels: Record<HistoryEventType, string> = {
   'assignment-changed': 'Назначение',
   'alert-created': 'Новое обращение',
   'alert-resolved': 'Обработка обращения',
+  'sync-conflict': 'Конфликт синхронизации',
 };
 export const actorLabels: Record<ActorRole, string> = {
   dispatcher: 'Диспетчер',

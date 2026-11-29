@@ -20,12 +20,8 @@ export function UpcomingVisits({
   onSelectVisit,
   title = 'Заявки на сегодня',
 }: UpcomingVisitsProps) {
-  const normalizedQuery = query.trim().toLocaleLowerCase('ru');
-  const filteredVisits = visits.filter((visit) =>
-    [visit.address, visit.client, visit.number].some((value) =>
-      value.toLocaleLowerCase('ru').includes(normalizedQuery),
-    ),
-  );
+  const filteredVisits = visits;
+
   return (
     <section
       className="flex h-[425px] min-h-0 flex-col rounded-2xl bg-white p-4"
@@ -53,6 +49,7 @@ export function UpcomingVisits({
       <ul className="min-h-0 flex-1 overflow-auto">
         {filteredVisits.slice(0, 7).map((visit) => {
           const representative = representatives.find((item) => item.id === visit.representativeId);
+
           return (
             <li key={visit.id} className="border-b border-line last:border-0">
               <button
@@ -71,7 +68,11 @@ export function UpcomingVisits({
                     <Icon name="clock" className="size-3" />
                     {visit.time}–{visit.endTime}
                   </span>
-                  <span>{representative?.shortName ?? 'Нет исполнителя'}</span>
+                  <span>
+                    {visit.assignment?.representativeName ??
+                      representative?.shortName ??
+                      'Нет исполнителя'}
+                  </span>
                 </div>
               </button>
             </li>

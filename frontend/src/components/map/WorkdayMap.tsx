@@ -3,16 +3,17 @@ import type { LatLngTuple, Map as LeafletMap } from 'leaflet';
 import { MapContainer, Polyline, ZoomControl } from 'react-leaflet';
 import { mapConfig } from '@/config/map';
 import { Icon } from '@/components/ui/Icon';
-import type { Office, RoutePlan, Visit } from '@/types/workday';
+import type { Office, RoutePlan, MapVisit } from '@/types/workday';
 import { MapViewport } from './MapViewport';
 import { fitMapViewport } from './viewport';
 import { MapTiles } from './MapTiles';
 import { OfficeMapMarker, VisitMapMarker } from './MapMarkers';
 
 interface WorkdayMapProps {
-  visits: Visit[];
+  visits: MapVisit[];
   routes?: RoutePlan[];
   office?: Office | null;
+  offices?: Office[];
   selectedRepresentativeId?: string;
   selectedVisitId?: string;
   alertVisitIds?: string[];
@@ -23,11 +24,12 @@ interface WorkdayMapProps {
 
 const routeColors = ['#c6a900', '#9c83cb', '#3c9c83', '#d17a53', '#5793bd', '#858a96'];
 
-/** Geometry comes from props; a future API can replace the demo source without changing UI. */
+/** Геометрия приходит через props; карта не знает об источнике данных и не строит маршруты. */
 export function WorkdayMap({
   visits,
   routes = [],
   office = null,
+  offices,
   selectedRepresentativeId,
   selectedVisitId,
   alertVisitIds = [],
@@ -36,6 +38,7 @@ export function WorkdayMap({
   label = 'Карта заявок и маршрутов по Новосибирску',
 }: WorkdayMapProps) {
   const map = useRef<LeafletMap>(null);
+  const visibleOffices = useMemo(() => offices ?? (office ? [office] : []), [offices, office]);
   const alertIds = useMemo(() => new Set(alertVisitIds), [alertVisitIds]);
   const visibleRoutes = useMemo(
     () =>
@@ -45,14 +48,17 @@ export function WorkdayMap({
     [routes, selectedRepresentativeId],
   );
   const visibleVisits = useMemo(() => {
-    // Before planning, no representative owns the unassigned requests: show all of them.
+    // До построения плана назначения ещё нет, поэтому показываем все заявки.
     if (!routes.length || !selectedRepresentativeId || selectedRepresentativeId === 'all') {
       return visits;
     }
+
     const visitsById = new Map(visits.map((visit) => [visit.id, visit]));
+
     return visibleRoutes.flatMap((route) =>
       route.visitIds.flatMap((id) => {
         const visit = visitsById.get(id);
+
         return visit ? [visit] : [];
       }),
     );
@@ -62,12 +68,19 @@ export function WorkdayMap({
       visit.location.lat,
       visit.location.lon,
     ]);
-    if (office) positions.push([office.location.lat, office.location.lon]);
-    for (const route of visibleRoutes) {
-      for (const [lon, lat] of route.geometry.coordinates) positions.push([lat, lon]);
+
+    for (const item of visibleOffices) {
+      positions.push([item.location.lat, item.location.lon]);
     }
+
+    for (const route of visibleRoutes) {
+      for (const [lon, lat] of route.geometry.coordinates) {
+        positions.push([lat, lon]);
+      }
+    }
+
     return positions;
-  }, [visibleVisits, office, visibleRoutes]);
+  }, [visibleVisits, visibleOffices, visibleRoutes]);
   const selectedVisit = visibleVisits.find((visit) => visit.id === selectedVisitId);
   const selectedPoint: LatLngTuple | undefined = selectedVisit
     ? [selectedVisit.location.lat, selectedVisit.location.lon]
@@ -108,7 +121,9 @@ export function WorkdayMap({
             }}
           />
         ))}
-        {office && <OfficeMapMarker office={office} />}
+        {visibleOffices.map((item) => (
+          <OfficeMapMarker key={item.id} office={item} />
+        ))}
         {visibleVisits.map((visit, index) => (
           <VisitMapMarker
             key={visit.id}
@@ -125,15 +140,17 @@ export function WorkdayMap({
         aria-label="Показать все точки на карте"
         title="Показать все точки на карте"
         onClick={() => {
-          if (map.current) fitMapViewport(map.current, points);
+          if (map.current) {
+            fitMapViewport(map.current, points);
+          }
         }}
         className="absolute top-[84px] right-2.5 z-[1000] flex size-[34px] items-center justify-center rounded-sm border-2 border-black/20 bg-white text-ink shadow-sm hover:bg-canvas"
       >
         <Icon name="target" className="size-4" />
       </button>
       <p className="sr-only">
-        Стрелки перемещают карту, плюс и минус меняют масштаб. Маркеры доступны с клавиатуры.
-        Геометрия маршрутов демонстрационная, без расчёта по дорогам.
+        Стрелки перемещают карту, плюс и минус меняют масштаб. Маркеры доступны с клавиатуры. Линии
+        маршрутов получены из API.
       </p>
     </div>
   );

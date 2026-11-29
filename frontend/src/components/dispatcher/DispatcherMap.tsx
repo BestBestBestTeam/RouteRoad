@@ -3,13 +3,14 @@ import { Avatar } from '@/components/ui/Avatar';
 import { Icon } from '@/components/ui/Icon';
 import { WorkdayMap } from '@/components/map/WorkdayMap';
 import { MapPanelMenu } from '@/components/map/MapPanelMenu';
-import type { Office, Representative, RoutePlan, Visit } from '@/types/workday';
+import type { Office, MapRepresentative, RoutePlan, MapVisit } from '@/types/workday';
 
 interface DispatcherMapProps {
-  visits: Visit[];
-  representatives: Representative[];
+  visits: MapVisit[];
+  representatives: MapRepresentative[];
   routes?: RoutePlan[];
   office?: Office | null;
+  offices?: Office[];
   selectedRepresentativeId?: string;
   alertVisitIds?: string[];
   onOpenVisit?: (id: string) => void;
@@ -23,6 +24,7 @@ export function DispatcherMap({
   representatives,
   routes = [],
   office = null,
+  offices,
   selectedRepresentativeId = 'all',
   alertVisitIds = [],
   onOpenVisit,
@@ -35,6 +37,7 @@ export function DispatcherMap({
   const selectedRepresentative = representatives.find(
     (representative) => representative.id === selectedRepresentativeId,
   );
+
   return (
     <MapPanelMenu
       showSelector={showSelector}
@@ -46,6 +49,7 @@ export function DispatcherMap({
         visits={visits}
         routes={routes}
         office={office}
+        offices={offices}
         selectedRepresentativeId={selectedRepresentativeId}
         alertVisitIds={alertVisitIds}
         onOpenVisit={onOpenVisit}
@@ -84,13 +88,14 @@ export function DispatcherMap({
             />
             <div>
               <p className="text-xs font-semibold">{selectedRepresentative.name}</p>
-              <p className="mt-0.5 text-[10px] text-muted">
-                {selectedRepresentative.completed} из {selectedRepresentative.total} встреч
-                завершены
-              </p>
+              {selectedRepresentative.total !== undefined && (
+                <p className="mt-0.5 text-[10px] text-muted">
+                  {selectedRepresentative.completed} из {selectedRepresentative.total} встреч
+                  завершены
+                </p>
+              )}
             </div>
           </div>
-          <p className="mt-2 text-[10px] text-muted">Демонстрационные назначения</p>
         </section>
       )}
       {attentionCount > 0 && (

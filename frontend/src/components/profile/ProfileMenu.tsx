@@ -1,35 +1,45 @@
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
-import { useDemoSessionStore } from '@/stores/sessionStore';
-import { useWorkdayStore } from '@/stores/workdayStore';
+import { useSession, useLogout } from '@/hooks/useSession';
+import { errorMessage } from '@/api/http';
 import { Avatar } from '@/components/ui/Avatar';
 import { ProfileSettings } from './ProfileSettings';
 export function ProfileMenu() {
-  const user = useDemoSessionStore((s) => s.user);
-  const leave = useDemoSessionStore((s) => s.leave);
+  const { data: user } = useSession();
+  const logout = useLogout();
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
   const [settings, setSettings] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
+
   useEffect(() => {
-    if (!open) return;
-    function outside(e: PointerEvent) {
-      if (e.target instanceof Node && !root.current?.contains(e.target)) setOpen(false);
+    if (!open) {
+      return;
     }
+
+    function outside(e: PointerEvent) {
+      if (e.target instanceof Node && !root.current?.contains(e.target)) {
+        setOpen(false);
+      }
+    }
+
     function key(e: KeyboardEvent) {
       if (e.key === 'Escape') {
         setOpen(false);
         trigger.current?.focus();
       }
     }
+
     document.addEventListener('pointerdown', outside);
     document.addEventListener('keydown', key);
+
     return () => {
       document.removeEventListener('pointerdown', outside);
       document.removeEventListener('keydown', key);
     };
   }, [open]);
+
   return (
     <div ref={root} className="relative shrink-0">
       <button
@@ -64,15 +74,19 @@ export function ProfileMenu() {
           </button>
           <button
             type="button"
+            disabled={logout.isPending}
             onClick={() => {
-              useWorkdayStore.getState().setNotice(null);
-              leave();
-              navigate('/login');
+              logout.mutate(undefined, { onSuccess: () => navigate('/login') });
             }}
             className="min-h-11 w-full rounded-xl px-2 text-left text-sm hover:bg-canvas"
           >
-            Сменить роль
+            {logout.isPending ? 'Выходим…' : 'Выйти'}
           </button>
+          {logout.error && (
+            <p role="alert" className="px-2 text-xs text-danger">
+              {errorMessage(logout.error)}
+            </p>
+          )}
         </div>
       )}
       {settings && (

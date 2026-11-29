@@ -16,6 +16,7 @@ export default function RepresentativesPage() {
     select('all');
     setQuery((q) => ({ ...q, ...patch, page: 1 }));
   };
+
   return (
     <div className="space-y-6 p-4 md:p-6">
       <PageHeader
@@ -42,7 +43,7 @@ export default function RepresentativesPage() {
             className={inputClass}
           >
             <option value="all">Все состояния</option>
-            <option value="available">Без открытых обращений</option>
+            <option value="available">Доступны для назначений</option>
             <option value="needs-help">Нужна помощь</option>
           </select>
         </FilterField>

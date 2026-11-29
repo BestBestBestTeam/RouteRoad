@@ -1,16 +1,12 @@
-export type DemoRole = 'dispatcher' | 'representative';
-
-export interface DemoProfile {
+export interface SessionUser {
+  id: string;
   name: string;
+  role: 'dispatcher' | 'representative';
+  representativeId: string | null;
+  initials: string;
 }
 
-export interface DemoUser {
-  id: string;
-  role: DemoRole;
-  name: string;
-  initials: string;
-  representativeId: string | null;
-  city: string;
-  shiftStart: string;
-  shiftEnd: string;
+export interface LoginCredentials {
+  login: string;
+  password: string;
 }

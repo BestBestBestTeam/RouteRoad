@@ -1,6 +1,6 @@
-import type { getWorkdayCounts } from '@/utils/workday';
+import type { WorkdaySummary } from '@/types/workdayApi';
 
-export function DaySummary({ counts }: { counts: ReturnType<typeof getWorkdayCounts> }) {
+export function DaySummary({ counts }: { counts: WorkdaySummary['counts'] }) {
   const metrics = [
     { label: 'Заявок на сегодня', value: counts.total, description: 'весь рабочий день' },
     {
@@ -16,6 +16,7 @@ export function DaySummary({ counts }: { counts: ReturnType<typeof getWorkdayCou
       warning: true,
     },
   ];
+
   return (
     <dl className="grid grid-cols-2 gap-y-5 rounded-2xl bg-white px-5 py-3.5 lg:grid-cols-4 lg:gap-y-0">
       {metrics.map((metric, index) => (
