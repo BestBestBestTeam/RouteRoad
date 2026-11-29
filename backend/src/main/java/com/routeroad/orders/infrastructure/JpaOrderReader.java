@@ -1,7 +1,7 @@
 package com.routeroad.orders.infrastructure;
 
-import com.routeroad.orders.api.AssignmentView;
-import com.routeroad.orders.api.OrderView;
+import com.routeroad.orders.api.dto.AssignmentView;
+import com.routeroad.orders.api.dto.OrderView;
 import com.routeroad.orders.application.OrderReader;
 import com.routeroad.orders.domain.ServiceOrderStatus;
 import com.routeroad.planning.domain.AssignmentDecidedBy;

@@ -2,8 +2,8 @@ package com.routeroad.orders.infrastructure;
 
 public final class OrderReadSql {
     private OrderReadSql() {}
-    public static final String SNAPSHOT = com.routeroad.planning.infrastructure.ConfirmedOrderSnapshotSql.SNAPSHOT;
-    public static final String DETAIL_SNAPSHOT = com.routeroad.planning.infrastructure.ConfirmedOrderSnapshotSql.DETAIL_SNAPSHOT;
+    public static final String SNAPSHOT = com.routeroad.planning.infrastructure.sql.ConfirmedOrderSnapshotSql.SNAPSHOT;
+    public static final String DETAIL_SNAPSHOT = com.routeroad.planning.infrastructure.sql.ConfirmedOrderSnapshotSql.DETAIL_SNAPSHOT;
     public static final String FILTER = """
             FROM order_snapshot s
             WHERE (CAST(:search AS text) IS NULL OR lower(s.number) LIKE :search ESCAPE '!'
@@ -33,7 +33,7 @@ public final class OrderReadSql {
     public static final String ROWS = SNAPSHOT + COLUMNS + FILTER + " ORDER BY s.number, s.id LIMIT :limit OFFSET :offset";
     public static final String DAY = SNAPSHOT + COLUMNS + " FROM order_snapshot s ORDER BY s.number, s.id";
     public static final String DETAIL = DETAIL_SNAPSHOT + COLUMNS + " FROM order_snapshot s";
-    public static final String SCHEDULE = com.routeroad.planning.infrastructure.ConfirmedOrderSnapshotSql.COURIER_SNAPSHOT
+    public static final String SCHEDULE = com.routeroad.planning.infrastructure.sql.ConfirmedOrderSnapshotSql.COURIER_SNAPSHOT
             + COLUMNS + """
             , EXISTS (SELECT 1 FROM business_event e WHERE e.type = 'ORDER_REFUSED'
                 AND e.order_id = s.id AND e.courier_id = :courierId) AS "orderRefused",

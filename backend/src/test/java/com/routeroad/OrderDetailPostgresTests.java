@@ -1,7 +1,7 @@
 package com.routeroad;
 
 import com.routeroad.orders.application.OrderQueryService;
-import com.routeroad.orders.api.OrderView;
+import com.routeroad.orders.api.dto.OrderView;
 import com.routeroad.orders.domain.ServiceOrderStatus;
 import com.routeroad.shared.api.Actor;
 import com.routeroad.shared.api.Page;
@@ -90,7 +90,7 @@ class OrderDetailPostgresTests {
         if(date!=null) request.param("date",date);
         return json.readTree(mvc.perform(request).andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
     }
-    private com.routeroad.orders.api.OrderDetailView detail(int number,String login,LocalDate date) {
+    private com.routeroad.orders.api.dto.OrderDetailView detail(int number,String login,LocalDate date) {
         return service.detail(id(0x300,number),date,login);
     }
     private void reassign(int number,long plan,int courier) {

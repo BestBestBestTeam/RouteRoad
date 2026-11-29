@@ -1,7 +1,7 @@
 package com.routeroad;
 
 import com.routeroad.couriers.application.CourierQueryService;
-import com.routeroad.execution.api.AlertView;
+import com.routeroad.execution.api.dto.AlertView;
 import com.routeroad.execution.application.AlertQueryService;
 import com.routeroad.execution.domain.AlertSeverity;
 import com.routeroad.execution.domain.AlertStatus;

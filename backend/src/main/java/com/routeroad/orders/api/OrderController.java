@@ -1,6 +1,8 @@
 package com.routeroad.orders.api;
 
-import com.routeroad.auth.api.ApiError;
+import com.routeroad.auth.api.dto.ApiError;
+import com.routeroad.orders.api.dto.OrderDetailView;
+import com.routeroad.orders.api.dto.OrderView;
 import com.routeroad.orders.application.OrderQueryService;
 import com.routeroad.orders.application.OrderNotFoundException;
 import org.springframework.security.core.Authentication;

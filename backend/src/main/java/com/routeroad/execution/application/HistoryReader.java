@@ -1,6 +1,6 @@
 package com.routeroad.execution.application;
 
-import com.routeroad.execution.api.HistoryEntry;
+import com.routeroad.execution.api.dto.HistoryEntry;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.UUID;

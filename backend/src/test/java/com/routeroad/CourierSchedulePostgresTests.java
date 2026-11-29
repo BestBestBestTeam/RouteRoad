@@ -1,9 +1,9 @@
 package com.routeroad;
 
-import com.routeroad.couriers.api.ScheduleView;
+import com.routeroad.couriers.api.dto.ScheduleView;
 import com.routeroad.couriers.application.CourierScheduleService;
 import com.routeroad.couriers.application.CourierQueryService;
-import com.routeroad.orders.api.OrderView;
+import com.routeroad.orders.api.dto.OrderView;
 import com.routeroad.orders.application.OrderQueryService;
 import com.routeroad.planning.api.RouteStop;
 import com.routeroad.planning.domain.RouteStopType;

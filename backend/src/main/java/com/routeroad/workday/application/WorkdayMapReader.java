@@ -1,7 +1,7 @@
 package com.routeroad.workday.application;
 
 import com.routeroad.offices.api.OfficeView;
-import com.routeroad.workday.api.MapView.*;
+import com.routeroad.workday.api.dto.MapView.*;
 import java.time.LocalDate;
 import java.util.List;
 

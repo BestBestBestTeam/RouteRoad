@@ -1,8 +1,8 @@
 package com.routeroad.couriers.application;
 
 import com.routeroad.auth.application.AccountService;
-import com.routeroad.couriers.api.CourierView;
-import com.routeroad.couriers.api.ScheduleView;
+import com.routeroad.couriers.api.dto.CourierView;
+import com.routeroad.couriers.api.dto.ScheduleView;
 import com.routeroad.orders.application.OrderReader;
 import com.routeroad.orders.domain.RepresentativeOrderActions;
 import com.routeroad.orders.domain.ServiceOrderStatus;

@@ -1,7 +1,7 @@
 package com.routeroad.orders.application;
 
-import com.routeroad.orders.api.OrderView;
-import com.routeroad.orders.api.OrderDetailView;
+import com.routeroad.orders.api.dto.OrderView;
+import com.routeroad.orders.api.dto.OrderDetailView;
 import com.routeroad.auth.application.AccountService;
 import com.routeroad.execution.application.OrderAlerts;
 import com.routeroad.orders.domain.RepresentativeOrderActions;

@@ -82,8 +82,8 @@ class CouriersHttpTests {
         when(courierReader.find(any(),anyInt(),anyLong()))
                 .thenReturn(new com.routeroad.couriers.application.CourierReader.Result(List.of(sample(true)),1));
     }
-    private com.routeroad.couriers.api.CourierView sample(boolean positioned) {
-        return new com.routeroad.couriers.api.CourierView(UUID.randomUUID(),"Courier",UUID.randomUUID(),
+    private com.routeroad.couriers.api.dto.CourierView sample(boolean positioned) {
+        return new com.routeroad.couriers.api.dto.CourierView(UUID.randomUUID(),"Courier",UUID.randomUUID(),
                 Instant.parse("2026-11-15T07:00:00Z"),Instant.parse("2026-11-15T16:00:00Z"),
                 positioned ? new com.routeroad.shared.api.Position(55,82,Instant.parse("2026-11-15T07:00:00Z")) : null,
                 true,4,1,2,List.of());

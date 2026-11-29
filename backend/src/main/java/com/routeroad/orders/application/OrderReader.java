@@ -1,7 +1,7 @@
 package com.routeroad.orders.application;
 
 import com.routeroad.orders.domain.ServiceOrderStatus;
-import com.routeroad.orders.api.OrderView;
+import com.routeroad.orders.api.dto.OrderView;
 import java.time.LocalDate;
 import java.time.Instant;
 import java.util.List;

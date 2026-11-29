@@ -1,6 +1,8 @@
 package com.routeroad.couriers.api;
 
-import com.routeroad.auth.api.ApiError;
+import com.routeroad.auth.api.dto.ApiError;
+import com.routeroad.couriers.api.dto.CourierView;
+import com.routeroad.couriers.api.dto.ScheduleView;
 import com.routeroad.couriers.application.CourierQueryService;
 import com.routeroad.couriers.application.CourierScheduleService;
 import com.routeroad.couriers.application.CourierNotFoundException;

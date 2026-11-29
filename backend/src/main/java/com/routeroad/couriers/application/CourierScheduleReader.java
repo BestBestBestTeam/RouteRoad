@@ -1,7 +1,7 @@
 package com.routeroad.couriers.application;
 
 import com.routeroad.offices.api.OfficeView;
-import com.routeroad.orders.api.OrderView;
+import com.routeroad.orders.api.dto.OrderView;
 import com.routeroad.planning.api.RouteView;
 import com.routeroad.shared.api.Position;
 import java.time.Instant;

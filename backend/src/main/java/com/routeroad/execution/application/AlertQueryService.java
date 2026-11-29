@@ -1,6 +1,6 @@
 package com.routeroad.execution.application;
 
-import com.routeroad.execution.api.AlertView;
+import com.routeroad.execution.api.dto.AlertView;
 import com.routeroad.execution.domain.AlertSeverity;
 import com.routeroad.execution.domain.AlertStatus;
 import com.routeroad.shared.api.Page;

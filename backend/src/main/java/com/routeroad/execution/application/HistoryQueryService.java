@@ -1,6 +1,6 @@
 package com.routeroad.execution.application;
 
-import com.routeroad.execution.api.HistoryEntry;
+import com.routeroad.execution.api.dto.HistoryEntry;
 import com.routeroad.shared.api.Page;
 import com.routeroad.shared.application.TextSearch;
 import com.routeroad.simulation.application.ScenarioClockQuery;

@@ -1,5 +1,6 @@
 package com.routeroad.auth.api;
 
+import com.routeroad.auth.api.dto.ApiError;
 import com.routeroad.auth.application.AccountException;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;

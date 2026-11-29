@@ -2,7 +2,7 @@ package com.routeroad;
 
 import com.routeroad.shared.infrastructure.AppUserRepository;
 import com.routeroad.simulation.infrastructure.ScenarioStateRepository;
-import com.routeroad.planning.infrastructure.RouteRepository;
+import com.routeroad.planning.infrastructure.repository.RouteRepository;
 import com.routeroad.workday.application.WorkdayService;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;

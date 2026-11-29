@@ -1,6 +1,7 @@
 package com.routeroad.execution.api;
 
-import com.routeroad.auth.api.ApiError;
+import com.routeroad.auth.api.dto.ApiError;
+import com.routeroad.execution.api.dto.AlertView;
 import com.routeroad.execution.application.AlertQueryService;
 import com.routeroad.execution.domain.AlertSeverity;
 import com.routeroad.execution.domain.AlertStatus;

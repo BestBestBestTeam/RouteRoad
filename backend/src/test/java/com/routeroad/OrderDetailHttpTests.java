@@ -79,12 +79,12 @@ class OrderDetailHttpTests {
         when(orderReader.find(any(), anyInt(), anyLong(), anyBoolean(), any()))
                 .thenReturn(new com.routeroad.orders.application.OrderReader.Result(List.of(), 0));
     }
-    private com.routeroad.orders.api.OrderView view(UUID courier, List<String> actions) {
+    private com.routeroad.orders.api.dto.OrderView view(UUID courier, List<String> actions) {
         var actor=new com.routeroad.shared.api.Actor(null,"Система",com.routeroad.shared.api.Actor.Role.SYSTEM);
-        var assignment=new com.routeroad.orders.api.AssignmentView(ORDER,courier,UUID.randomUUID(),9007199254740993L,
+        var assignment=new com.routeroad.orders.api.dto.AssignmentView(ORDER,courier,UUID.randomUUID(),9007199254740993L,
                 9007199254740993L,com.routeroad.planning.domain.AssignmentReasonCode.NEAREST,"Reason",
                 com.routeroad.planning.domain.AssignmentDecidedBy.SYSTEM,Instant.EPOCH,"Courier",actor);
-        return new com.routeroad.orders.api.OrderView(ORDER,"PRIVATE-ORDER","Private client","Address",null,"Card",55,82,
+        return new com.routeroad.orders.api.dto.OrderView(ORDER,"PRIVATE-ORDER","Private client","Address",null,"Card",55,82,
                 Instant.EPOCH,Instant.EPOCH.plusSeconds(3600),600,com.routeroad.orders.domain.ServiceOrderStatus.ASSIGNED,
                 DATE,9007199254740993L,com.routeroad.orders.domain.ServiceOrderStatus.ASSIGNED,assignment,actions);
     }

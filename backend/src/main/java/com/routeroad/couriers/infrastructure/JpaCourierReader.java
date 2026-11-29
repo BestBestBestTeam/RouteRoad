@@ -1,6 +1,6 @@
 package com.routeroad.couriers.infrastructure;
 
-import com.routeroad.couriers.api.CourierView;
+import com.routeroad.couriers.api.dto.CourierView;
 import com.routeroad.couriers.application.CourierReader;
 import com.routeroad.shared.api.Position;
 import org.springframework.stereotype.Component;

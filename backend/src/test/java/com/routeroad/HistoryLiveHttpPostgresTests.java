@@ -40,7 +40,7 @@ class HistoryLiveHttpPostgresTests {
     @Autowired JsonMapper json;
     @MockitoBean java.time.Clock realClock;
     @org.springframework.test.context.bean.override.mockito.MockitoSpyBean
-    com.routeroad.execution.infrastructure.JpaHistoryReader historyReader;
+    com.routeroad.execution.infrastructure.reader.JpaHistoryReader historyReader;
     private String origin() { return "http://localhost:" + port; }
     private HttpResponse<String> get(HttpClient client, String path, int expected) throws Exception {
         var response = client.send(HttpRequest.newBuilder(URI.create(origin()+path)).GET().build(), HttpResponse.BodyHandlers.ofString());

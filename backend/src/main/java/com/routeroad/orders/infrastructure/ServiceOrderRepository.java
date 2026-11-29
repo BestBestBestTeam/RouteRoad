@@ -59,7 +59,7 @@ public interface ServiceOrderRepository extends JpaRepository<ServiceOrderEntity
                     AND e.order_id = :orderId AND e.courier_id = :courierId) AS "orderRefused",
                 EXISTS (SELECT 1 FROM business_event e WHERE e.type = 'COURIER_REFUSED'
                     AND e.courier_id = :courierId AND e.service_date = :date) AS "dayRefused",
-            """ + com.routeroad.execution.infrastructure.ReassignmentReadSql.AWAITING_DECISION + """
+            """ + com.routeroad.execution.infrastructure.sql.ReassignmentReadSql.AWAITING_DECISION + """
             AS "awaitingDecision"
             """, nativeQuery = true)
     ActionState findActionContext(@Param("orderId") UUID orderId, @Param("courierId") UUID courierId,

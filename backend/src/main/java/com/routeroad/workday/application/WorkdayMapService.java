@@ -2,7 +2,7 @@ package com.routeroad.workday.application;
 
 import com.routeroad.simulation.application.ScenarioClockQuery;
 import com.routeroad.simulation.application.ScenarioNotInitializedException;
-import com.routeroad.workday.api.MapView;
+import com.routeroad.workday.api.dto.MapView;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;

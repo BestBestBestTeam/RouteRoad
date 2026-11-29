@@ -96,14 +96,14 @@ class WorkdayMapHttpTests {
         var stop2 = new com.routeroad.planning.api.RouteStop(ROUTE,2,com.routeroad.planning.domain.RouteStopType.ORDER,
                 ORDER,null,NOW.plusSeconds(600),NOW.plusSeconds(1200),500,0);
         when(mapReader.read(any())).thenReturn(new com.routeroad.workday.application.WorkdayMapReader.Result(
-                List.of(new com.routeroad.workday.api.MapView.MapOrder(ORDER,"A-1","Address","Client",55.1,82.2,
+                List.of(new com.routeroad.workday.api.dto.MapView.MapOrder(ORDER,"A-1","Address","Client",55.1,82.2,
                         com.routeroad.orders.domain.ServiceOrderStatus.ASSIGNED)),
-                List.of(new com.routeroad.workday.api.MapView.MapCourier(COURIER,"Courier",null)),
+                List.of(new com.routeroad.workday.api.dto.MapView.MapCourier(COURIER,"Courier",null)),
                 List.of(new com.routeroad.offices.api.OfficeView(OFFICE,"Office","Office address",55,82)),
-                List.of(new com.routeroad.workday.api.MapView.MapRoute(ROUTE,COURIER,9_007_199_254_740_993L,
+                List.of(new com.routeroad.workday.api.dto.MapView.MapRoute(ROUTE,COURIER,9_007_199_254_740_993L,
                         List.of(stop1,stop2),new com.routeroad.planning.api.RouteView.Geometry("LineString",
                                 List.of(List.of(82.0,55.0),List.of(82.2,55.1))),"straight")),
-                List.of(new com.routeroad.workday.api.MapView.MapAlert(UUID.randomUUID(),List.of(ORDER),null))));
+                List.of(new com.routeroad.workday.api.dto.MapView.MapAlert(UUID.randomUUID(),List.of(ORDER),null))));
     }
     @Test void dispatcherGetsExactMapContractWithoutCsrf() throws Exception {
         var response = mvc.perform(get("/api/workday/map").session(login("dispatcher"))).andExpect(status().isOk())

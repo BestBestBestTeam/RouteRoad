@@ -92,11 +92,11 @@ class AlertsHttpTests {
         var now=Instant.parse("2026-11-15T07:00:00Z");
         var resolution=new com.routeroad.shared.api.Resolution(now,
                 new com.routeroad.shared.api.Actor(null,"Система",com.routeroad.shared.api.Actor.Role.SYSTEM),"");
-        var alert=new com.routeroad.execution.api.AlertView(ALERT,UUID.randomUUID(),DATE,null,
+        var alert=new com.routeroad.execution.api.dto.AlertView(ALERT,UUID.randomUUID(),DATE,null,
                 "refusal","courier_day","critical","open","COURIER_REFUSED","Причина",now,now.plusSeconds(600),
                 null,null,null,List.of(ORDER1,ORDER2),List.of(
-                    new com.routeroad.execution.api.AlertView.OrderEntry(ORDER1,"pending",null),
-                    new com.routeroad.execution.api.AlertView.OrderEntry(ORDER2,"resolved",resolution)),
+                    new com.routeroad.execution.api.dto.AlertView.OrderEntry(ORDER1,"pending",null),
+                    new com.routeroad.execution.api.dto.AlertView.OrderEntry(ORDER2,"resolved",resolution)),
                 "Отказ от заявок на день",List.of("Затронуто заявок: 2","Ожидают решения: 1"),null,
                 List.of("REASSIGN","AUTO_REASSIGN"));
         when(alertReader.find(any(), anyInt(), anyLong(), anyBoolean(), any()))

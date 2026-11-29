@@ -1,9 +1,9 @@
 package com.routeroad;
 
-import com.routeroad.execution.api.HistoryEntry;
+import com.routeroad.execution.api.dto.HistoryEntry;
 import com.routeroad.execution.application.*;
 import com.routeroad.execution.domain.BusinessEventType;
-import com.routeroad.execution.infrastructure.HistoryReadSql;
+import com.routeroad.execution.infrastructure.sql.HistoryReadSql;
 import com.routeroad.shared.api.Page;
 import com.routeroad.simulation.infrastructure.ScenarioStateRepository;
 import jakarta.persistence.EntityManagerFactory;
@@ -35,7 +35,7 @@ import static org.mockito.Mockito.*;
 class HistoryPostgresTests {
     static final LocalDate DATE=LocalDate.of(2099,11,9);
     @Autowired HistoryQueryService service;
-    @Autowired com.routeroad.execution.infrastructure.BusinessEventRepository events;
+    @Autowired com.routeroad.execution.infrastructure.repository.BusinessEventRepository events;
     @Autowired jakarta.persistence.EntityManager entityManager;
     @Autowired JdbcTemplate jdbc;
     @MockitoSpyBean NamedParameterJdbcTemplate namedJdbc;
@@ -78,7 +78,7 @@ class HistoryPostgresTests {
                 "actor", Map.of("id",id(0x600,2).toString(),"name","Имя на момент конфликта","role","representative"),
                 "changes", List.of(Map.of("field","attempted_status","before","ARRIVED","after","IN_PROGRESS")),
                 "secret", "must not be exposed");
-        var event = new com.routeroad.execution.infrastructure.BusinessEventEntity(id(0xc00,13),
+        var event = new com.routeroad.execution.infrastructure.entity.BusinessEventEntity(id(0xc00,13),
                 BusinessEventType.OFFLINE_ACTION_CONFLICT, DATE, null, id(0x200,1), id(0x600,2),
                 Instant.parse("2099-11-09T01:07:00Z"), Instant.parse("2099-11-09T10:13:00Z"),
                 "Заявка отменена до применения офлайн-действия", payload);

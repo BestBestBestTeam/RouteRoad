@@ -1,6 +1,6 @@
 package com.routeroad.couriers.application;
 
-import com.routeroad.couriers.api.CourierView;
+import com.routeroad.couriers.api.dto.CourierView;
 import java.time.LocalDate;
 import java.util.List;
 

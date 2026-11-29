@@ -296,6 +296,7 @@ com.routeroad
 ```text
 orders/
 ├── api/
+│   └── dto/
 ├── application/
 ├── domain/
 └── infrastructure/
@@ -303,10 +304,12 @@ orders/
 
 | Слой | Назначение |
 |---|---|
-| `api` | REST-контроллеры и DTO |
+| `api` | REST-контроллеры; в пакетах с несколькими DTO модели HTTP находятся в `api.dto` |
 | `application` | Сценарии использования и управление транзакциями |
 | `domain` | Бизнес-модели и правила |
 | `infrastructure` | JPA, репозитории, внешние интеграции |
+
+В `execution.infrastructure` сущности и ключи, репозитории, реализации Reader, SQL, проекции и преобразователи распределены по подпакетам `entity`, `repository`, `reader`, `sql`, `projection` и `mapper`. В `planning.infrastructure` используются `entity`, `repository` и `sql`. Связанные настройки и фильтры Spring Security находятся в `auth.infrastructure.security`.
 
 Правила зависимостей:
 
@@ -321,7 +324,7 @@ Java отвечает за проверку и активацию результ
 
 ### JPA-модель хранения
 
-Реализованы 13 сущностей в `com.routeroad.<модуль>.infrastructure`:
+Реализованы 13 сущностей в пакетах `infrastructure` соответствующих модулей. В `execution` и `planning` они сгруппированы в подпакетах `infrastructure.entity`:
 
 | Модуль | Сущности |
 |---|---|
@@ -343,7 +346,7 @@ Hibernate работает с `ddl-auto=validate`: проверяет mapping, �
 
 ### Репозитории
 
-Реализованы 13 Spring Data JPA репозиториев в `infrastructure` соответствующих модулей. Для основных данных Java используются `JpaRepository`; `BusinessEventRepository` предоставляет создание и чтение событий без удаления. `PlanningRunRepository`, `RouteStopRepository` и `AssignmentRepository` имеют только методы чтения через Spring Data `Repository`, без общего базового интерфейса.
+Реализованы 13 Spring Data JPA репозиториев в `infrastructure` соответствующих модулей. В `execution` и `planning` они сгруппированы в подпакетах `infrastructure.repository`. Для основных данных Java используются `JpaRepository`; `BusinessEventRepository` предоставляет создание и чтение событий без удаления. `PlanningRunRepository`, `RouteStopRepository` и `AssignmentRepository` имеют только методы чтения через Spring Data `Repository`, без общего базового интерфейса.
 
 `RouteRepository` предоставляет чтение и единственный изменяющий запрос `setActive(id, active)`. Он обновляет только `is_active`, требует транзакции вызывающего кода, выполняет flush и очищает persistence context. Атомарное переключение маршрутов, проверки сценария, версий и отказов относятся к будущему application-сервису. Ограничение методов репозитория не заменяет правила владения данными и права PostgreSQL.
 
@@ -425,7 +428,7 @@ Login требует `Origin` с точным origin сервера (схема,
 
 В `orders` реализованы OrderController → OrderQueryService → OrderReader → JpaOrderReader и DTO OrderView/AssignmentView. Page<T> и Actor находятся в shared.api, Clock переиспользуется. JPA-сущности не сериализуются; version, plan_version, source_order_version и revision передаются строками. Actor берётся из выбранного PLAN_ACTIVATED и app_user, для actor_id=NULL возвращается `{id:null,name:"Система",role:"system"}`. courier_name берётся из courier; reason_text передаётся без пересборки.
 
-`planning.infrastructure.ConfirmedOrderSnapshotSql` — единое правило переноса и назначения для списка/карточки заявок, счётчиков workday и представителей; `OrderReadSql` использует этот общий фрагмент. Перенесённая заявка остаётся в исходном дне с day_status=RESCHEDULED; её текущие status и service_date не подменяются. Повторные события переноса не создают дубликаты. Новая заявка имеет assignment=null; подтверждённое неназначенное решение возвращается отдельным объектом с причиной и NULL-ссылками.
+`planning.infrastructure.sql.ConfirmedOrderSnapshotSql` — единое правило переноса и назначения для списка/карточки заявок, счётчиков workday и представителей; `OrderReadSql` использует этот общий фрагмент. Перенесённая заявка остаётся в исходном дне с day_status=RESCHEDULED; её текущие status и service_date не подменяются. Повторные события переноса не создают дубликаты. Новая заявка имеет assignment=null; подтверждённое неназначенное решение возвращается отдельным объектом с причиной и NULL-ссылками.
 
 Поиск без учёта регистра работает по number, client_name, address, district, product. `%`, `_` и `!` трактуются как литералы. status фильтрует day_status. assigned=true выбирает подтверждённое назначение представителю на выбранный день; assigned=false включает новые, неназначенные и перенесённые с этого дня заявки. courier_id использует того же текущего представителя. Все фильтры применяются в PostgreSQL до LIMIT/OFFSET; total считается по всей фильтрованной выборке. Сортировка number/id стабильна на одном наборе данных. Список и total читаются в общей readOnly/REPEATABLE_READ-транзакции.
 

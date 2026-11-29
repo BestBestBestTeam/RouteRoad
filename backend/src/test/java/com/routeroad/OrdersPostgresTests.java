@@ -1,7 +1,7 @@
 package com.routeroad;
 
 import com.routeroad.orders.application.OrderQueryService;
-import com.routeroad.orders.api.OrderView;
+import com.routeroad.orders.api.dto.OrderView;
 import com.routeroad.orders.domain.ServiceOrderStatus;
 import com.routeroad.shared.api.Actor;
 import com.routeroad.shared.api.Page;

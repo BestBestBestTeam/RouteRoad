@@ -1,7 +1,7 @@
 package com.routeroad.execution.application;
 
 import java.time.Instant;
-import com.routeroad.execution.api.AlertView;
+import com.routeroad.execution.api.dto.AlertView;
 import com.routeroad.execution.domain.AlertSeverity;
 import com.routeroad.execution.domain.AlertStatus;
 import java.time.LocalDate;

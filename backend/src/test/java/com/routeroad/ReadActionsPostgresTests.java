@@ -1,9 +1,9 @@
 package com.routeroad;
 
 import com.routeroad.couriers.application.CourierScheduleService;
-import com.routeroad.execution.api.AlertView;
+import com.routeroad.execution.api.dto.AlertView;
 import com.routeroad.execution.application.AlertQueryService;
-import com.routeroad.orders.api.OrderView;
+import com.routeroad.orders.api.dto.OrderView;
 import com.routeroad.orders.application.OrderQueryService;
 import com.routeroad.simulation.infrastructure.ScenarioStateRepository;
 import jakarta.persistence.EntityManager;

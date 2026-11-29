@@ -1,6 +1,6 @@
 package com.routeroad.couriers.application;
 
-import com.routeroad.couriers.api.CourierView;
+import com.routeroad.couriers.api.dto.CourierView;
 import com.routeroad.shared.api.Page;
 import com.routeroad.shared.application.TextSearch;
 import com.routeroad.simulation.application.ScenarioClockQuery;

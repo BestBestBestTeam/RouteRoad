@@ -86,7 +86,7 @@ class HistoryHttpTests {
         return session;
     }
     @BeforeEach void historySetup() {
-        var entry=new com.routeroad.execution.api.HistoryEntry(UUID.randomUUID(),"sync_conflict",Instant.parse("2026-11-15T07:00:00Z"),
+        var entry=new com.routeroad.execution.api.dto.HistoryEntry(UUID.randomUUID(),"sync_conflict",Instant.parse("2026-11-15T07:00:00Z"),
             new com.routeroad.shared.api.Actor(null,"Система",com.routeroad.shared.api.Actor.Role.SYSTEM),null,null,
             "Офлайн-действие отклонено","Код причины: ORDER_CANCELLED","Отмена",List.of());
         when(historyReader.find(any(),anyInt(),anyLong())).thenReturn(new com.routeroad.execution.application.HistoryReader.Result(List.of(entry),1));

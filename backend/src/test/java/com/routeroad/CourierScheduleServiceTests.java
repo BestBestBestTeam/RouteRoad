@@ -3,7 +3,7 @@ package com.routeroad;
 import com.routeroad.auth.application.Account;
 import com.routeroad.auth.application.AccountService;
 import com.routeroad.couriers.application.*;
-import com.routeroad.orders.api.OrderView;
+import com.routeroad.orders.api.dto.OrderView;
 import com.routeroad.orders.application.OrderReader;
 import com.routeroad.orders.domain.ServiceOrderStatus;
 import com.routeroad.shared.domain.AppUserRole;

@@ -1,6 +1,6 @@
 package com.routeroad.couriers.infrastructure;
 
-import com.routeroad.planning.infrastructure.ConfirmedOrderSnapshotSql;
+import com.routeroad.planning.infrastructure.sql.ConfirmedOrderSnapshotSql;
 
 public final class CourierReadSql {
     private CourierReadSql() {}

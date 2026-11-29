@@ -1,10 +1,10 @@
 package com.routeroad;
 
 import com.routeroad.orders.application.OrderReader;
-import com.routeroad.orders.api.OrderView;
-import com.routeroad.planning.infrastructure.RouteRepository;
-import com.routeroad.planning.infrastructure.RouteStopId;
-import com.routeroad.planning.infrastructure.RouteStopRepository;
+import com.routeroad.orders.api.dto.OrderView;
+import com.routeroad.planning.infrastructure.repository.RouteRepository;
+import com.routeroad.planning.infrastructure.entity.RouteStopId;
+import com.routeroad.planning.infrastructure.repository.RouteStopRepository;
 import com.routeroad.simulation.infrastructure.ScenarioStateRepository;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;

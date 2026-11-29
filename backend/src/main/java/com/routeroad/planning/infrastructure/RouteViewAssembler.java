@@ -2,11 +2,13 @@ package com.routeroad.planning.infrastructure;
 
 import com.routeroad.couriers.application.InvalidScheduleException;
 import com.routeroad.offices.api.OfficeView;
-import com.routeroad.orders.api.OrderView;
+import com.routeroad.orders.api.dto.OrderView;
 import com.routeroad.orders.domain.ServiceOrderStatus;
 import com.routeroad.planning.api.RouteStop;
 import com.routeroad.planning.api.RouteView;
 import com.routeroad.planning.domain.RouteStopType;
+import com.routeroad.planning.infrastructure.entity.RouteEntity;
+import com.routeroad.planning.infrastructure.entity.RouteStopEntity;
 import org.springframework.stereotype.Component;
 import java.util.*;
 import java.util.function.Function;

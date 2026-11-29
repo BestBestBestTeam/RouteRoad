@@ -2,7 +2,7 @@ package com.routeroad;
 
 import com.routeroad.execution.application.HistoryPresentation;
 import com.routeroad.execution.domain.BusinessEventType;
-import com.routeroad.execution.infrastructure.HistoryChanges;
+import com.routeroad.execution.infrastructure.mapper.HistoryChanges;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
