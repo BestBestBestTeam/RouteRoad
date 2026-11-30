@@ -11,4 +11,5 @@ PLAN_DATE = date(2026, 11, 9)
 def random_problem(
     seed: int, n_orders: int, n_couriers: int, window_width: str = "medium"
 ):
-    return generate_problem(seed, n_orders, n_couriers, PLAN_DATE, window_width)
+    return generate_problem(seed, n_orders, n_couriers, PLAN_DATE, window_width,
+                            speed_kmh=40.0)

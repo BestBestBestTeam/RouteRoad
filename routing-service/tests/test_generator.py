@@ -44,9 +44,11 @@ def test_sizes_widths_and_radius(width: str) -> None:
         assert order.window_to - order.window_from == timedelta(
             minutes=WIDTH_MIN[width]
         )
-        # Встречи 15-60 минут кратно 5; window_to не позже 20:00.
+        # Встречи 15-60 минут кратно 5; начало окна не позже 17:00;
+        # window_to не позже 20:00.
         assert order.service_duration_s % 300 == 0
         assert 900 <= order.service_duration_s <= 3600
+        assert order.window_from.hour <= 17
         assert order.window_to.hour <= 20
         assert distance_km(CENTER_LAT, CENTER_LON, order.lat, order.lon) <= RADIUS_KM
     for office in problem.offices:
@@ -62,6 +64,16 @@ def test_ids_unique() -> None:
            + [o.id for o in problem.orders])
     assert len(set(ids)) == len(ids)
     assert all(isinstance(i, UUID) for i in ids)
+
+
+def test_courier_names_unique() -> None:
+    few = gen(seed=4, n_couriers=5)
+    assert len({c.name for c in few.couriers}) == 5
+    # Больше представителей, чем имён: повторам добавляется номер.
+    many = gen(seed=4, n_orders=5, n_couriers=25)
+    names = [c.name for c in many.couriers]
+    assert len(set(names)) == 25
+    assert any(name.endswith(" 2") for name in names)
 
 
 def test_address_not_empty() -> None:

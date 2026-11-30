@@ -66,6 +66,18 @@ def _address(rng: random.Random) -> str:
     return f"{rng.choice(STREETS)}, {rng.randint(1, 120)}"
 
 
+def _names(rng: random.Random, n: int) -> list[str]:
+    """Имена представителей без повторов: сначала все имена, дальше с номером
+    («Алексей Иванов 2»), если представителей больше, чем имён."""
+    names: list[str] = []
+    round_no = 1
+    while len(names) < n:
+        for name in rng.sample(PERSON_NAMES, len(PERSON_NAMES)):
+            names.append(name if round_no == 1 else f"{name} {round_no}")
+        round_no += 1
+    return names[:n]
+
+
 def generate_problem(
     seed: int,
     n_orders: int,
@@ -94,21 +106,24 @@ def generate_problem(
         offices.append(Office(
             id=_uuid(rng), name=f"Офис {i + 1}", lat=lat, lon=lon,
         ))
+    courier_names = _names(rng, n_couriers)
     couriers = []
     for i in range(n_couriers):
         # ~20% представителей работают укороченную смену.
         end = (ts(SHIFT_END_HOUR) if rng.random() >= 0.2
                else ts(rng.randrange(12, SHIFT_END_HOUR)))
         couriers.append(Courier(
-            id=_uuid(rng), name=rng.choice(PERSON_NAMES),
+            id=_uuid(rng), name=courier_names[i],
             office_id=offices[i % n_offices].id,
             shift_start=ts(SHIFT_START_HOUR), shift_end=end,
         ))
     orders = []
     for _ in range(n_orders):
         lat, lon = _point(rng, RADIUS_KM / 2.0)
-        # Начало окна — от начала смен до момента, когда конец окна ровно 20:00.
-        start_min = rng.randrange(SHIFT_START_HOUR * 60, DAY_END_HOUR * 60 - width + 1)
+        # Начало окна — не позже 17:00 (заявки не начинаются после конца
+        # смен) и не позже 20:00 минус ширина (window_to ≤ 20:00).
+        last_start = min(17 * 60, DAY_END_HOUR * 60 - width)
+        start_min = rng.randrange(SHIFT_START_HOUR * 60, last_start + 1)
         window_from = ts(0) + timedelta(minutes=start_min)
         orders.append(Order(
             id=_uuid(rng), client_name=rng.choice(PERSON_NAMES),
