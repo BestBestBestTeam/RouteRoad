@@ -1,0 +1,13 @@
+.venv/
+.git/
+__pycache__/
+*.py[cod]
+.mypy_cache/
+.pytest_cache/
+routing_service.egg-info/
+tests/
+docs/
+benchmarks/
+scripts/
+Dockerfile
+.dockerignore

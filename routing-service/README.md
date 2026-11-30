@@ -18,7 +18,8 @@
 ```bash
 cd routing-service
 python -m venv .venv && .venv/Scripts/activate   # Windows
-pip install -e .[dev]                            # пакет + pytest + mypy
+pip install -e ".[dev]"   # пакет + pytest + mypy + fastapi/httpx (для тестов)
+pip install -e ".[api]"   # + uvicorn для запуска сервера
 ```
 
 ## Запуск
@@ -59,8 +60,38 @@ python scripts/demo.py
 python scripts/scenario_stats.py
 ```
 
-HTTP-эндпоинтов и базы данных пока нет: сейчас только ядро (`app.core`),
-сервисный слой — следующий этап.
+## Запуск сервера и Docker
+
+Сервер (`POST /generate-scenario`, `GET /health`), локально — из
+`routing-service` с активированным venv:
+
+```bash
+uvicorn app.api.main:app --host 0.0.0.0 --port 8000
+```
+
+Образ: `python:3.12-slim`, пакет ставится с extras `api`, сервер работает
+от непривилегированного пользователя:
+
+```bash
+docker build -t routing-service .
+docker run --rm -p 8000:8000 routing-service
+```
+
+Проверка запущенного сервера:
+
+```bash
+curl http://localhost:8000/health
+
+curl -X POST http://localhost:8000/generate-scenario \
+  -H "Content-Type: application/json" \
+  -d '{"date": "2026-11-09", "seed": 1,
+       "config": {"n_orders": 20, "n_couriers": 5,
+                  "window_width": "medium", "n_offices": 1,
+                  "speed_kmh": 30.0}}'
+```
+
+Ответы на неверные данные — `{"error": {"code", "message", "details"}}`
+(400 `VALIDATION_ERROR`, 404 `NOT_FOUND`, 500 `INTERNAL_ERROR`).
 
 ## Структура
 
@@ -73,6 +104,11 @@ app/core/
     greedy.py          — солвер дешёвой вставки
     ortools_solver.py  — солвер VRPTW (OR-Tools)
     solver.py          — протокол солвера
+app/generator/
+    scenario.py        — генератор задачи (Problem): Новосибирск, один seed — один результат
+    dto.py             — DTO генератора по контракту и генерация сценария
+app/api/
+    main.py            — FastAPI: /generate-scenario, /health, формат ошибок
 docs/
     contract-python.md — контракт ядра (модель, правила, reason codes)
     contract-api.md    — контракт API (не редактировать)
@@ -81,9 +117,12 @@ scripts/
     scenario_stats.py  — статистика сложности случайных сценариев
 tests/
     factories.py        — фабрики модели
-    random_problems.py  — детерминированный генератор случайных сценариев
+    random_problems.py  — тонкая обёртка над app.generator.scenario
     test_model.py, test_time_matrix.py, test_validator.py,
     test_metrics.py     — модель, матрица, валидатор, метрики
     test_greedy.py, test_ortools.py, test_random.py,
     test_edge_cases.py  — солверы: сценарии, инварианты, границы
+    test_generator.py, test_dto.py,
+    test_api.py         — генератор, DTO и HTTP API
+Dockerfile              — образ API-сервиса (python:3.12-slim, не от root)
 ```
