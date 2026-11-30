@@ -19,11 +19,7 @@ export function useLogin() {
   const client = useQueryClient();
 
   return useMutation({
-    mutationFn: async (credentials: LoginCredentials) => {
-      clearApiContext();
-
-      return sessionApi.login(credentials);
-    },
+    mutationFn: (credentials: LoginCredentials) => sessionApi.login(credentials),
     onSuccess: async (user) => {
       cancelWorkdayCommands();
       await client.cancelQueries();

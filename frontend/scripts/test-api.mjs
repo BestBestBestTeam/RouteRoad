@@ -42,6 +42,12 @@ try {
     assert.rejects(action, (error) => error instanceof ApiError && error.code === code);
 
   assert.equal(await auth.me(), null);
+  const loginWithoutCsrf = await fetch('/api/auth/login', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ login: 'dispatcher', password: 'demo' }),
+  });
+  assert.equal(loginWithoutCsrf.status, 403);
   await expectCode(
     () => auth.login({ login: 'dispatcher', password: 'wrong' }),
     'INVALID_CREDENTIALS',

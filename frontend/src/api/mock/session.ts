@@ -4,6 +4,8 @@ import { mockState, accounts } from './state';
 import { fail } from './errors';
 import { getMockUser } from './model';
 
+const LOGIN_CSRF_TOKEN = 'mock-csrf-anonymous';
+
 /** Мок входа и CSRF нужен для сценариев UI; это не настоящая серверная защита. */
 export function handleSessionRequest(
   request: Request,
@@ -12,7 +14,21 @@ export function handleSessionRequest(
 ): MockReply | undefined {
   const method = request.method;
 
+  if (path === '/me' && method === 'GET' && !mockState.activeAccount) {
+    return {
+      status: 401,
+      headers: { 'X-CSRF-Token': LOGIN_CSRF_TOKEN },
+      body: { error: { code: 'UNAUTHENTICATED', message: 'Требуется вход в систему' } },
+    };
+  }
+
   if (path === '/auth/login' && method === 'POST') {
+    const expectedToken = mockState.activeAccount ? getMockUser().csrf_token : LOGIN_CSRF_TOKEN;
+
+    if (request.headers.get('X-CSRF-Token') !== expectedToken) {
+      fail(403, 'INVALID_CSRF', 'Обновите сессию и повторите вход.');
+    }
+
     const credentials = z.object({ login: z.string(), password: z.string() }).parse(raw);
 
     mockState.activeAccount = accounts.find(

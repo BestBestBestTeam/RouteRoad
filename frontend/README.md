@@ -1,9 +1,9 @@
 # RouteRoad · frontend
 
 React / TypeScript, Tailwind, TanStack Query, Zustand, React Router, Leaflet и Lucide.
-UI диспетчера и представителя использует HTTP-клиент по [контракту Java](docs/frontend-api.md).
-Для работы без Java есть отдельный режим MSW. Интеграция с настоящим сервером
-ещё не проверена; PWA, IndexedDB и офлайн-синхронизация остаются следующим этапом.
+UI диспетчера и представителя использует HTTP-клиент по [контракту Java](../docs/frontend-api.md).
+Для полного сценария на синтетических данных есть режим MSW. PWA, IndexedDB
+и офлайн-синхронизация остаются следующим этапом.
 
 ## Запуск
 
@@ -52,21 +52,16 @@ npm run build
 
 ## Docker
 
-Общий [compose.yaml](../compose.yaml) находится в корне RouteRoad. Из корня:
+Стек Nginx, Java и PostgreSQL запускается из корня. Настройка `.env` и команды
+описаны в [корневом README](../README.md#запуск-в-docker).
 
-```sh
-docker compose up --build -d
-docker compose down
-```
-
-Nginx раздаёт сборку на **http://localhost:8080**. После изменения исходников
-нужна пересборка. Пока Java не включена в Compose и конфигурацию Nginx,
-`/api` в контейнере отвечает JSON 503. Моки в production-сборку не входят.
+Nginx раздаёт сборку на **http://localhost:8080** и передаёт `/api` в Java на том же
+origin. Для HMR с контейнерным backend запустите `npm run dev:api`. При изменении
+`BACKEND_PORT` установите соответствующий `API_PROXY_TARGET` в `.env.local`.
 
 ## Документация
 
 - [API и TanStack Query: объяснение, разработка, тестирование](docs/api-development.md)
 - [Архитектура](docs/frontend-architecture.md)
-- [Сущности и HTTP-контракт для Java](docs/frontend-api.md)
-- [MVP](docs/mvp-requirements.md), [синхронизация](docs/status-sync.md)
-- [Внутренний контракт Java/Python](docs/entity.md), [решения](docs/decisions.md)
+- [Общие требования и контракты](../README.md#документация)
+- [Инструкции и навыки для Codex](AGENTS.md#навыки-проекта). Для автоматического обнаружения навыков `frontend/.agents/skills` открывайте сессию с рабочим каталогом `frontend`.
