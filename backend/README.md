@@ -1,6 +1,6 @@
 # RouteRoad Backend
 
-Java Backend системы диспетчеризации встреч по доставке банковских карт. Отвечает за REST API, бизнес-данные, управление заявками, представителями и офисами, а также проверку и активацию маршрутов, рассчитанных Python.
+Java Backend системы диспетчеризации встреч по доставке банковских карт. Отвечает за REST API, бизнес-данные, управление заявками, представителями и офисами, а также проверку и активацию маршрутов, рассчитанных Python. Общий контракт браузерного API находится в [docs/frontend-api.md](../docs/frontend-api.md).
 
 ## Технологии
 
@@ -17,6 +17,9 @@ Java Backend системы диспетчеризации встреч по д�
 Версии зависимостей управляются Spring Boot BOM.
 
 ## Запуск проекта
+
+Для запуска Java вместе с Nginx и PostgreSQL используйте [корневой Compose](../README.md#запуск-в-docker).
+Команды ниже нужны при запуске Spring Boot напрямую из IDE или Maven.
 
 ### Требования
 
@@ -39,6 +42,7 @@ DB_PORT=5434
 DB_URL=jdbc:postgresql://localhost:5434/routeroad
 DB_USERNAME=routeroad
 DB_PASSWORD=password
+SERVER_PORT=8081
 ```
 
 Замените пароль на собственный. Локальный `.env` не хранится в Git.
@@ -48,16 +52,17 @@ Spring Boot не загружает `.env` автоматически: пере�
 ### 2. Запуск PostgreSQL
 
 ```bash
-docker compose up -d
-docker compose ps
+docker compose -f ../compose.yaml --env-file .env up -d postgres
+docker compose -f ../compose.yaml --env-file .env ps postgres
 ```
 
-Docker Compose использует `compose.yaml` и запускает контейнер `routeroad-postgres` с PostgreSQL 18.6.
+Compose запускает сервис `postgres` из корневого файла. Укажите одинаковый `DB_PORT`
+в `.env` и в строке `DB_URL`. Для запуска напрямую остановите контейнер `backend`,
+если он занимает выбранный `SERVER_PORT`.
 
 - База данных: `routeroad`
 - Внутренний порт: `5432`
 - Локальный порт: задаётся `DB_PORT`, по умолчанию `5432`
-- Текущая локальная конфигурация: `5434`
 - Docker Volume: `routeroad_postgres_data`
 - Точка монтирования: `/var/lib/postgresql`
 
@@ -66,7 +71,7 @@ Docker Compose использует `compose.yaml` и запускает кон�
 Проверка через `psql`:
 
 ```bash
-docker compose exec postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"'
+docker compose -f ../compose.yaml --env-file .env exec postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"'
 ```
 
 ```sql
@@ -76,7 +81,7 @@ SELECT current_database(), current_user, version();
 Остановить контейнер без удаления данных:
 
 ```bash
-docker compose stop
+docker compose -f ../compose.yaml --env-file .env stop postgres
 ```
 
 Не используйте `docker compose down -v`, если требуется сохранить данные.
@@ -100,7 +105,8 @@ docker compose stop
 )
 ```
 
-В IntelliJ IDEA можно указать переменные `DB_URL`, `DB_USERNAME`, `DB_PASSWORD` в **Run → Edit Configurations → Environment variables**, а в аргументах программы:
+В IntelliJ IDEA можно указать переменные `DB_URL`, `DB_USERNAME`, `DB_PASSWORD` и
+`SERVER_PORT=8081` в **Run → Edit Configurations → Environment variables**, а в аргументах программы:
 
 ```text
 --spring.profiles.active=local
@@ -117,7 +123,7 @@ java -jar target/routeroad-backend-0.0.1-SNAPSHOT.jar --spring.profiles.active=l
 ### 4. Проверка API
 
 ```bash
-curl -i http://localhost:8080/api/health
+curl -i http://127.0.0.1:8081/api/health
 ```
 
 Ожидаемый ответ:
@@ -140,7 +146,7 @@ Content-Type: application/json
 | `application-test.yml` | Заготовка для будущих тестов с PostgreSQL |
 | `application-context-smoke.yml` | Тестовая конфигурация для проверки Spring-контекста без БД |
 | `.env.example` | Шаблон переменных окружения |
-| `compose.yaml` | Конфигурация PostgreSQL в Docker |
+| [Корневой Compose](../compose.yaml) | Конфигурация Nginx, Java и PostgreSQL |
 
 В профилях `local` и `test` настроены:
 

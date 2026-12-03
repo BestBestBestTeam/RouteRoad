@@ -65,6 +65,7 @@ export interface Operation {
 export interface MockReply {
   status: number;
   body?: unknown;
+  headers?: Record<string, string>;
 }
 interface MockState {
   activeAccount: Account | undefined;

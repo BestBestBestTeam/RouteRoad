@@ -1,10 +1,10 @@
 # Архитектура фронтенда RouteRoad
 
-Обновлено 23 ноября 2026 года. UI двух ролей использует HTTP-клиент и TanStack Query v5.
-MSW позволяет работать без Java. Настоящий backend ещё не проверен; оптимизация,
+Обновлено 29 ноября 2026 года. UI двух ролей использует HTTP-клиент и TanStack Query v5.
+Режим MSW даёт полный локальный демосценарий. Java предоставляет сессию и ручки чтения.
 PWA, IndexedDB, outbox и разрешение офлайн-конфликтов остаются планом.
-Серверный контракт — [frontend-api.md](frontend-api.md), продуктовые решения —
-[decisions.md](decisions.md), требования — [vision.md](vision.md).
+Серверный контракт — [frontend-api.md](../../docs/frontend-api.md), продуктовые решения —
+[decisions.md](../../docs/decisions.md), требования — [vision.md](../../docs/vision.md).
 
 ## Структура и зависимости
 
@@ -117,8 +117,9 @@ TypeScript, ESLint, Prettier, `test:api` и production build. API-проверк
 Java подключается через proxy; при расхождении DTO уточняется контракт и маппер,
 а не добавляются условные демоветви в страницы.
 
-Compose в корне RouteRoad содержит Nginx frontend; `/api` пока отвечает 503.
-Подключение Java к Nginx/Compose — отдельный этап, dev-контейнера нет.
+Корневой Compose запускает Nginx, Java и PostgreSQL. Nginx передаёт `/api`
+в контейнер `backend`, сохраняя публичный `Host` для проверки Origin при входе.
+Dev-режим работает через локальный Vite.
 TanStack-кеш существует в памяти и не обеспечивает офлайн-PWA. IndexedDB,
 outbox, `/sync` и геолокация сейчас не реализованы.
 Подробная теория и порядок добавления запросов — [api-development.md](api-development.md).

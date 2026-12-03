@@ -19,31 +19,41 @@ function assertCurrent(generation: number) {
   }
 }
 
-export const sessionApi = {
-  async me(signal?: AbortSignal) {
-    const generation = sessionGeneration;
+async function readSession(signal?: AbortSignal) {
+  const generation = sessionGeneration;
 
-    try {
-      const dto = await request('/me', userSchema, { signal, anonymous: true });
+  try {
+    const dto = await request('/me', userSchema, { signal, anonymous: true });
 
-      assertCurrent(generation);
+    assertCurrent(generation);
 
-      return session(dto);
-    } catch (error) {
-      assertCurrent(generation);
-      if (error instanceof ApiError && error.status === 401) {
-        clearApiContext();
+    return session(dto);
+  } catch (error) {
+    assertCurrent(generation);
+    if (error instanceof ApiError && error.status === 401) {
+      clearApiContext();
 
-        return null;
-      }
+      // Java выдаёт токен для первого POST /auth/login в анонимной cookie-сессии.
+      setCsrfToken(error.responseHeaders?.get('X-CSRF-Token') ?? undefined);
 
-      throw error;
+      return null;
     }
-  },
+
+    throw error;
+  }
+}
+
+export const sessionApi = {
+  me: readSession,
+
   async login(credentials: LoginCredentials) {
     const generation = ++sessionGeneration;
 
     clearApiContext();
+    // При повторном входе после выхода получаем токен новой сессии.
+    await readSession();
+    assertCurrent(generation);
+
     const dto = await request('/auth/login', userSchema, {
       method: 'POST',
       body: credentials,

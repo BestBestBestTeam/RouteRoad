@@ -40,7 +40,10 @@ export const handlers = [
 
     return new HttpResponse(result.status === 204 ? null : JSON.stringify(result.body), {
       status: result.status,
-      headers: result.status === 204 ? undefined : { 'Content-Type': 'application/json' },
+      headers:
+        result.status === 204
+          ? result.headers
+          : { 'Content-Type': 'application/json', ...result.headers },
     });
   }),
 ];

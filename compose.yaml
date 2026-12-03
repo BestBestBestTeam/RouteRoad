@@ -5,6 +5,55 @@ services:
     build:
       context: ./frontend
       target: production
+    depends_on:
+      backend:
+        condition: service_healthy
     ports:
-      - "8080:8080"
+      - "${FRONTEND_PORT:-8080}:8080"
     restart: unless-stopped
+
+  backend:
+    build:
+      context: ./backend
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${BACKEND_PORT:-8081}:8080"
+    environment:
+      SPRING_PROFILES_ACTIVE: local
+      DB_URL: jdbc:postgresql://postgres:5432/routeroad
+      DB_USERNAME: ${DB_USERNAME:?Set DB_USERNAME in the root .env}
+      DB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in the root .env}
+      ROUTEROAD_BOOTSTRAP_DISPATCHER_ENABLED: ${ROUTEROAD_BOOTSTRAP_DISPATCHER_ENABLED:-false}
+      ROUTEROAD_BOOTSTRAP_DISPATCHER_LOGIN: ${ROUTEROAD_BOOTSTRAP_DISPATCHER_LOGIN:-}
+      ROUTEROAD_BOOTSTRAP_DISPATCHER_PASSWORD: ${ROUTEROAD_BOOTSTRAP_DISPATCHER_PASSWORD:-}
+      ROUTEROAD_BOOTSTRAP_DISPATCHER_NAME: ${ROUTEROAD_BOOTSTRAP_DISPATCHER_NAME:-}
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/api/health"]
+      interval: 10s
+      timeout: 3s
+      start_period: 30s
+      retries: 6
+
+  postgres:
+    image: postgres:18.6
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: routeroad
+      POSTGRES_USER: ${DB_USERNAME:?Set DB_USERNAME in the root .env}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in the root .env}
+    ports:
+      - "127.0.0.1:${DB_PORT:-5432}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+volumes:
+  postgres_data:
