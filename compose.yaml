@@ -37,6 +37,18 @@ services:
       start_period: 30s
       retries: 6
 
+  routing:
+    build:
+      context: ./routing-service
+    ports:
+      - "127.0.0.1:${ROUTING_PORT:-8000}:8000"
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
   postgres:
     image: postgres:18.6
     restart: unless-stopped
