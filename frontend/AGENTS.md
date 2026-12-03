@@ -4,18 +4,28 @@
 
 - Общаться по-русски; различать реализованное, демо и предложения.
 - React/TypeScript UI использует HTTP-клиент, TanStack Query и отдельный режим MSW.
-  Реальная Java, её cookie/CSRF и оптимизация ещё не проверены; PWA, IndexedDB
-  и синхронизация не реализованы. Планирование контракта не означает реализацию.
-- Перед предметными изменениями читать [vision](docs/vision.md),
-  [решения](docs/decisions.md) и [архитектуру](docs/frontend-architecture.md).
+  В Java есть сессия и чтения рабочего дня. Доступность бизнес-команд сверять
+  по контроллерам. PWA, IndexedDB и офлайн-синхронизация остаются планом.
+- Перед предметными изменениями читать [vision](../docs/vision.md),
+  [решения](../docs/decisions.md) и [архитектуру](docs/frontend-architecture.md).
   `vision.md` не изменять без прямого указания пользователя.
-- [frontend-api.md](docs/frontend-api.md) — единый результат задачи для Java:
+- [frontend-api.md](../docs/frontend-api.md) — единый контракт для Java:
   сначала все обновлённые сущности и DTO, затем ручки. Определения полей и расширения
-  схемы не разносить по другим файлам. [entity.md](docs/entity.md) — исходная
+  схемы не разносить по другим файлам. [entity.md](../docs/entity.md) — исходная
   справочная основа Java/Python; UI-модели не обязаны копировать таблицы.
 - Источник данных PWA — общая БД через Java. Python-симулятор вызывает те же
   Java-ручки и проходит те же проверки, что PWA; Python-расчётчик остаётся внутренним.
   Поддерживаются отказ от одной заявки и отказ от всех оставшихся на день.
+
+## Навыки проекта
+
+Открывай `SKILL.md` по виду задачи. Для задачи на несколько слоёв пригодятся соответствующие навыки.
+
+| Задача                                     | Навык                                                                    |
+| ------------------------------------------ | ------------------------------------------------------------------------ |
+| Экраны, карта, Tailwind, адаптивность      | [routeroad-frontend-ui](.agents/skills/routeroad-frontend-ui/SKILL.md)   |
+| Ручки, DTO, TanStack Query, команды и моки | [routeroad-frontend-api](.agents/skills/routeroad-frontend-api/SKILL.md) |
+| Vite, сеть, Compose, сборка и запуск       | [routeroad-frontend-run](.agents/skills/routeroad-frontend-run/SKILL.md) |
 
 ## Структура и границы
 
@@ -105,23 +115,24 @@
 - Code Inspector включён перед React только для Vite serve без preview:
   Ctrl+Alt+клик, личный `CODE_EDITOR` в `.env.local`. В production нет runtime,
   endpoint и `data-insp`; при smoke перехватывать запрос открытия, не запускать IDE.
-- Vite обслуживает dev/HMR; Nginx раздаёт `dist`. До интеграции `/api` возвращает
-  JSON 503. Immutable-кеш допустим только для ресурсов с хешем.
+- Vite обслуживает dev/HMR. Nginx раздаёт `dist` и проксирует `/api` в Java.
+  При недоступности Java шлюз возвращает JSON 503. Immutable-кеш допустим
+  только для ресурсов с хешем.
 
 ## Команды и проверки
 
 Node 24.x, npm, один `package-lock.json`. При блокировке `npm.ps1` использовать
 `npm.cmd`, не менять ExecutionPolicy. Запуск — в [README](README.md).
 
-| Команда                                   | Назначение                                                           |
-| ----------------------------------------- | -------------------------------------------------------------------- |
-| `npm ci` / `npm run dev`                  | Зависимости / Vite на 5173                                           |
-| `npm run dev:mock` / `npm run dev:api`    | HTTP с MSW / HTTP с настоящей Java                                   |
-| `npm run test:api`                        | HTTP-клиент и MSW в Node без Java/браузера                           |
-| `npm run typecheck` / `npm run lint`      | Типы / ESLint и границы импортов                                     |
-| `npm run format:check` / `npm run format` | Проверка / применение Prettier                                       |
-| `npm run build` / `npm run preview`       | Проверка типов и сборка / просмотр `dist`                            |
-| `docker compose up --build -d`            | Из корня RouteRoad: Nginx на 8080; `docker compose down` — остановка |
+| Команда                                   | Назначение                                                         |
+| ----------------------------------------- | ------------------------------------------------------------------ |
+| `npm ci` / `npm run dev`                  | Зависимости / Vite на 5173                                         |
+| `npm run dev:mock` / `npm run dev:api`    | HTTP с MSW / HTTP с настоящей Java                                 |
+| `npm run test:api`                        | HTTP-клиент и MSW в Node без Java/браузера                         |
+| `npm run typecheck` / `npm run lint`      | Типы / ESLint и границы импортов                                   |
+| `npm run format:check` / `npm run format` | Проверка / применение Prettier                                     |
+| `npm run build` / `npm run preview`       | Проверка типов и сборка / просмотр `dist`                          |
+| `docker compose up --build -d`            | Из корня RouteRoad после настройки `.env`: Nginx, Java, PostgreSQL |
 
 Выбирать проверки по изменению: для кода typecheck/lint/format/build и значимые
 браузерные сценарии; для документации достаточно форматирования и сверки ссылок.

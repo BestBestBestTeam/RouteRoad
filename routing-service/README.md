@@ -10,6 +10,9 @@
 общий код (`app/core/common.py`), поэтому остановки, ETA, расстояния и
 нарушения окон сходятся с валидатором. Контракт модели и правил —
 [docs/contract-python.md](docs/contract-python.md).
+Общие документы проекта находятся в корне. Границы Java и Python описаны в
+[docs/entity.md](../docs/entity.md), актуальный HTTP-контракт браузера и Java —
+в [docs/frontend-api.md](../docs/frontend-api.md).
 
 ## Установка
 
@@ -111,7 +114,7 @@ app/api/
     main.py            — FastAPI: /generate-scenario, /health, формат ошибок
 docs/
     contract-python.md — контракт ядра (модель, правила, reason codes)
-    contract-api.md    — контракт API (не редактировать)
+    contract-api.md    — снимок контракта API для разработки ядра
 scripts/
     demo.py            — демо обоих алгоритмов в консоли
     scenario_stats.py  — статистика сложности случайных сценариев

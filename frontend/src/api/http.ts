@@ -30,7 +30,7 @@ export async function request<T>(
     headers.set('Content-Type', 'application/json');
   }
 
-  if (method !== 'GET' && context.csrfToken && !options.anonymous) {
+  if (method !== 'GET' && context.csrfToken) {
     headers.set('X-CSRF-Token', context.csrfToken);
   }
 
@@ -65,7 +65,8 @@ export async function request<T>(
   }
 
   // Ответ старой сессии проверяется до обновления данных и CSRF-токена.
-  const raw: unknown = response.status === 204 ? undefined : await response.json().catch(() => undefined);
+  const raw: unknown =
+    response.status === 204 ? undefined : await response.json().catch(() => undefined);
 
   if (options.signal?.aborted) {
     throw new DOMException('Aborted', 'AbortError');
@@ -100,6 +101,7 @@ export async function request<T>(
       code,
       message,
       'details' in failure ? failure.details : undefined,
+      response.headers,
     );
   }
 

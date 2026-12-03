@@ -5,6 +5,6 @@ export interface HttpRequestOptions {
   body?: unknown;
   signal?: AbortSignal;
   command?: Pick<ApiCommand, 'id' | 'scenarioId'>;
-  /** Вход не требует CSRF; отсутствие сессии в /me не запускает общий выход. */
+  /** Ожидаемый 401 при входе и проверке сессии обрабатывает sessionApi. */
   anonymous?: boolean;
 }

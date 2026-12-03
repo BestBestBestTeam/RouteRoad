@@ -8,7 +8,7 @@ fetch → Zod проверяет JSON → маппер преобразует DT
 У компонентов и query-хуков нет отдельного варианта работы с моками.
 Реализации ручек находятся в `api/resources/` и `sessionApi.ts`;
 `workdayApi.ts` объединяет методы для экранов;
-контракт полей — только в [frontend-api.md](frontend-api.md).
+контракт полей — только в [frontend-api.md](../../docs/frontend-api.md).
 
 ## Зачем Query, если уже есть Zustand
 
@@ -149,8 +149,10 @@ DevTools Offline теперь воздействует на fetch; Query мож�
 
 `npm run dev:api`: запросы идут через `/api` к `API_PROXY_TARGET` из `.env.local`.
 Если Java выключена, интерфейс показывает 503; MSW не включается автоматически.
-Production и preview всегда работают без MSW. Nginx пока требует отдельной
-настройки upstream Java; сейчас его `/api` возвращает 503.
+Production и preview работают без MSW. В [корневом Compose](../../compose.yaml)
+Nginx проксирует `/api` в Java. При входе клиент получает анонимную cookie и CSRF
+из `GET /api/me`, отправляет токен с `POST /api/auth/login` и затем использует
+новый `csrf_token` из ответа входа.
 
 ## Добавление ручки и удаление моков
 

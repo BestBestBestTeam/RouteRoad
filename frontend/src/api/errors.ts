@@ -5,6 +5,7 @@ export class ApiError extends Error {
     public code: string,
     message: string,
     public details?: unknown,
+    public responseHeaders?: Headers,
   ) {
     super(message);
     this.name = 'ApiError';
