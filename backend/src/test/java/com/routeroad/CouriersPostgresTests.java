@@ -167,7 +167,7 @@ class CouriersPostgresTests {
     @Test void laterActivationWithSameSourceVersionAndOccurredAtCanRemoveAssignment() {
         jdbc.update("update service_order set status='COMPLETED' where id=?",id(0x300,10));
         activateSecondDecision(false);
-        jdbc.update("update business_event set occurred_at='2099-11-09T09:00:00Z' where type='PLAN_ACTIVATED'");
+        jdbc.update("update business_event set occurred_at='2099-11-09T09:00:00Z',created_at='2099-11-09T09:00:00Z' where type='PLAN_ACTIVATED'");
         assertThat(courier(1).totalOrders()).isEqualTo(2); assertThat(courier(1).completedOrders()).isEqualTo(1);
         assertThat(list(DATE,null,null,null,true,1,100).items()).isEmpty();
         assertThat(workday.get(DATE).counts().ordersAssigned()).isEqualTo(5);

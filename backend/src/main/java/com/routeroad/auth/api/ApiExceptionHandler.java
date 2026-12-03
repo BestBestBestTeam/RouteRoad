@@ -19,6 +19,11 @@ import org.springframework.web.method.annotation.MethodArgumentTypeMismatchExcep
 @RestControllerAdvice
 public class ApiExceptionHandler {
 
+    @ExceptionHandler(com.routeroad.shared.application.exception.CommandException.class)
+    ResponseEntity<ApiError> command(com.routeroad.shared.application.exception.CommandException exception) {
+        return ResponseEntity.status(exception.status()).body(ApiError.of(exception.code(),exception.getMessage()));
+    }
+
     @ExceptionHandler(AccountException.class)
     ResponseEntity<ApiError> account(AccountException exception) {
         var status = switch (exception.kind()) {

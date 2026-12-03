@@ -69,6 +69,11 @@ public class ScenarioStateEntity {
         this.revision = revision;
     }
 
+    public void load(Integer seed,Map<String,Object> config,LocalDate date,Instant modelAt,Instant realAt,double speed) {
+        this.seed=seed;this.config=config;this.serviceDate=date;this.modelAnchorAt=modelAt;
+        this.realAnchorAt=realAt;this.speed=speed;this.revision=Math.addExact(this.revision,1);
+    }
+
     public UUID getScenarioId() {
         return scenarioId;
     }

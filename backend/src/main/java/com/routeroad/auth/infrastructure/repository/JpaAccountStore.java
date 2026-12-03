@@ -18,9 +18,10 @@ public class JpaAccountStore implements AccountStore {
     private final AppUserRepository users;
     private final CourierRepository couriers;
     private final ScenarioStateRepository scenarios;
+    private final com.routeroad.simulation.application.interfaces.ScenarioMutationGuard guard;
 
-    public JpaAccountStore(AppUserRepository users, CourierRepository couriers, ScenarioStateRepository scenarios) {
-        this.users = users; this.couriers = couriers; this.scenarios = scenarios;
+    public JpaAccountStore(AppUserRepository users, CourierRepository couriers, ScenarioStateRepository scenarios, com.routeroad.simulation.application.interfaces.ScenarioMutationGuard guard) {
+        this.users = users; this.couriers = couriers; this.scenarios = scenarios; this.guard=guard;
     }
 
     @Override public Optional<Account> findByLogin(String login) { return users.findByLogin(login).map(this::view); }
@@ -31,11 +32,16 @@ public class JpaAccountStore implements AccountStore {
 
     @Override public boolean courierExists(UUID id) { return couriers.existsById(id); }
 
-    @Override public boolean lockCurrentScenario(UUID id) { return scenarios.findByScenarioId(id).isPresent(); }
+    @Override public boolean lockCurrentScenario(UUID id) {
+        guard.lock();
+        return scenarios.findByScenarioId(id).isPresent();
+    }
 
     @Override public Account rename(String login, String name) {
+        guard.lock();
         var user = users.findByLogin(login).orElseThrow(() -> new AccountException(
                 AccountException.Kind.UNAUTHENTICATED, "Требуется вход в систему"));
+        if (!user.isEnabled()) throw new AccountException(AccountException.Kind.UNAUTHENTICATED, "Требуется вход в систему");
         user.rename(name);
         return view(user);
     }
@@ -60,6 +66,6 @@ public class JpaAccountStore implements AccountStore {
     }
 
     private Account view(AppUserEntity user) {
-        return new Account(user.getId(), user.getLogin(), user.getName(), user.getRole(), user.getCourierId());
+        return new Account(user.getId(), user.getLogin(), user.getName(), user.getRole(), user.getCourierId(), user.isEnabled());
     }
 }

@@ -187,9 +187,9 @@ class OrdersPostgresTests {
         assertThat(order(1).assignment().actor().id()).isEqualTo(id(0x600, 1));
     }
 
-    @Test void laterCreatedAtWinsWithIdenticalSourceVersionAndOccurredAt() {
+    @Test void laterActivationWinsWithIdenticalSourceVersionAndOccurredAt() {
         confirmSecondPlanForFirstOrder(1);
-        jdbc.update("update business_event set occurred_at='2099-11-09T09:00:00Z' where type='PLAN_ACTIVATED'");
+        jdbc.update("update business_event set occurred_at='2099-11-09T09:00:00Z',created_at='2099-11-09T09:00:00Z' where type='PLAN_ACTIVATED'");
         var chosen = order(1).assignment();
         assertThat(chosen.planVersion()).isEqualTo(PLAN+1);
         assertThat(chosen.courierId()).isNull(); assertThat(chosen.reasonText()).isEqualTo("Нет вместимости");
@@ -198,16 +198,16 @@ class OrdersPostgresTests {
         assertThat(list(DATE,null,null,null,true,1,100).total()).isEqualTo(1);
     }
 
-    @Test void laterCreatedAtCanSelectSmallerPlanVersionAndLowerSourceVersion() {
+    @Test void laterActivationCanSelectSmallerPlanVersionAndLowerSourceVersion() {
         confirmSecondPlanForFirstOrder(100);
-        jdbc.update("update business_event set created_at='2099-11-09T09:03:00Z',occurred_at='2099-11-09T08:00:00Z' where id=?", id(0x700, 1));
+        jdbc.update("update business_event set activation_seq=nextval('business_event_activation_seq'),created_at='2099-11-09T09:03:00Z',occurred_at='2099-11-09T08:00:00Z' where id=?", id(0x700, 1));
         assertThat(order(1).assignment().planVersion()).isEqualTo(PLAN);
         assertThat(order(1).assignment().sourceOrderVersion()).isEqualTo(1);
         assertThat(order(1).assignment().courierId()).isEqualTo(id(0x200, 1));
         assertThat(workday.get(DATE).counts().ordersAssigned()).isEqualTo(3);
     }
 
-    @Test void equalCreatedAtIsOnlyRepeatableNotAChronologicalGuarantee() {
+    @Test void confirmationOrdinalResolvesEqualCreatedAt() {
         confirmSecondPlanForFirstOrder(1);
         jdbc.update("update business_event set created_at='2099-11-09T09:00:00Z' where type='PLAN_ACTIVATED'");
         var selected = order(1).assignment();

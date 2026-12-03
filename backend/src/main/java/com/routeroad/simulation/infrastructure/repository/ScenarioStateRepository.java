@@ -10,6 +10,10 @@ import java.util.UUID;
 
 public interface ScenarioStateRepository extends JpaRepository<ScenarioStateEntity, UUID> {
 
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @org.springframework.data.jpa.repository.Query("select s from ScenarioStateEntity s")
+    java.util.List<ScenarioStateEntity> findCurrentForUpdate();
+
     @Lock(LockModeType.PESSIMISTIC_READ)
     Optional<ScenarioStateEntity> findByScenarioId(UUID scenarioId);
 }

@@ -40,6 +40,18 @@ public class AppUserEntity {
     @Column(name = "courier_id", nullable = true, unique = true)
     private UUID courierId;
 
+    @Column(name = "enabled", nullable = false)
+    private boolean enabled = true;
+
+    public boolean isEnabled() { return enabled; }
+
+    /** Сохраняет идентичность автора команд, освобождая ссылки на данные прежнего дня. */
+    public void deactivateRepresentative() {
+        if (role != AppUserRole.REPRESENTATIVE) throw new IllegalStateException("Not a representative");
+        enabled = false;
+        courierId = null;
+    }
+
     protected AppUserEntity() {
     }
 

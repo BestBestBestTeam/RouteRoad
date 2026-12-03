@@ -186,7 +186,7 @@ class WorkdayMapPostgresTests {
         jdbc.update("insert into route_stop select ?,sequence,type,order_id,office_id,arrival_eta,departure_eta,distance_from_prev_m,window_violation_s from route_stop where route_id=? and sequence>1",id(0x500,3),id(0x500,1));
         jdbc.update("update route set is_active=false where id=?",id(0x500,1));
         jdbc.update("update route set is_active=true where id=?",id(0x500,3));
-        jdbc.update("insert into business_event(id,type,service_date,occurred_at,created_at,reason,payload) values(?,'PLAN_ACTIVATED',?,'2099-11-09T09:04:00Z','2099-11-09T09:04:00Z','Partial',cast(? as jsonb))",id(0x700,30),DATE,
+        jdbc.update("insert into business_event(id,type,service_date,occurred_at,created_at,reason,payload,activation_seq) values(?,'PLAN_ACTIVATED',?,'2099-11-09T09:04:00Z','2099-11-09T09:04:00Z','Partial',cast(? as jsonb),nextval('business_event_activation_seq'))",id(0x700,30),DATE,
                 "{\"plan_version\":\""+(PLAN+2)+"\",\"order_ids\":[\""+id(0x300,1)+"\"]}");
         entityManager.clear();
         assertThat(map().routes()).extracting(MapRoute::planVersion).containsExactly(PLAN+2,PLAN+1);
@@ -281,6 +281,7 @@ class WorkdayMapPostgresTests {
 
     @Test void latestActivationTimeWinsOverTheNumericallyLargerPlanVersion() {
         jdbc.update("insert into assignment(order_id,plan_version,source_order_version,reason_code,reason_text,decided_by,created_at) values(?,?,1,'NO_CAPACITY','Нет времени','SYSTEM','2099-11-09T12:00:00Z')",id(0x300,5),PLAN+1);
+        jdbc.update("update business_event set activation_seq=nextval('business_event_activation_seq') where id=?",id(0x700,1));
         jdbc.update("update business_event set created_at='2099-11-09T08:59:00Z',payload=jsonb_set(payload,'{order_ids}',(payload->'order_ids') || to_jsonb(cast(? as text))) where id=?",id(0x300,5).toString(),id(0x700,2));
         assertThat(map().routes().getFirst().stops()).extracting(RouteStop::orderId).contains(id(0x300,5));
         assertThat(orders.get(DATE,null,null,id(0x200,1),true,1,100).items()).anySatisfy(o->assertThat(o.id()).isEqualTo(id(0x300,5)));

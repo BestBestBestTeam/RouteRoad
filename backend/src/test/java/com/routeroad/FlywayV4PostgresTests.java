@@ -60,12 +60,12 @@ class FlywayV4PostgresTests {
     @Autowired JdbcTemplate jdbc;
 
     @Test
-    void freshSchemaHasAllFourMigrationsAndFlywayIsIdempotent() {
+    void freshSchemaHasAllMigrationsAndFlywayIsIdempotent() {
         flyway.validate();
-        assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("4");
+        assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("5");
         assertThat(flyway.info().pending()).isEmpty();
         var history = jdbc.queryForList("select * from flyway_schema_history order by installed_rank");
-        assertThat(history).extracting(row -> row.get("version")).containsExactly("1", "2", "3", "4");
+        assertThat(history).extracting(row -> row.get("version")).containsExactly("1", "2", "3", "4", "5");
         assertThat(flyway.migrate().migrationsExecuted).isZero();
         assertThat(jdbc.queryForList("select * from flyway_schema_history order by installed_rank")).isEqualTo(history);
     }
@@ -86,7 +86,7 @@ class FlywayV4PostgresTests {
                     var oldHistory = isolated.queryForList(
                             "select * from flyway_schema_history where version is not null order by installed_rank");
 
-                    var v4 = Flyway.configure().dataSource(dataSource).schemas(schema).load();
+                    var v4 = Flyway.configure().dataSource(dataSource).schemas(schema).target("4").load();
                     assertThat(v4.migrate().migrationsExecuted).isEqualTo(1);
                     v4.validate();
 

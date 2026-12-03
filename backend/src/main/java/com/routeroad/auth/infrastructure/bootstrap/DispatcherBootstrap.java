@@ -8,6 +8,7 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 
 @Component
+@org.springframework.core.annotation.Order(0)
 @ConditionalOnProperty(prefix = "routeroad.bootstrap.dispatcher", name = "enabled", havingValue = "true")
 public class DispatcherBootstrap implements ApplicationRunner {
     private final AccountService accounts;

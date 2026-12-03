@@ -20,6 +20,7 @@ import java.util.stream.Collectors;
 public class SecurityConfiguration {
     @Bean SecurityFilterChain securityFilterChain(HttpSecurity http, SecurityContextRepository contexts,
             HttpSessionCsrfTokenRepository tokens, JsonSecurityErrors errors,
+            com.routeroad.shared.infrastructure.repository.AppUserRepository users,
             @Value("${routeroad.security.allowed-origins:}") String allowedOrigins) throws Exception {
         Set<String> origins = Arrays.stream(allowedOrigins.split(",")).map(String::strip)
                 .filter(value -> !value.isEmpty()).collect(Collectors.toUnmodifiableSet());
@@ -30,7 +31,7 @@ public class SecurityConfiguration {
                 .authorizeHttpRequests(config -> config
                         .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
                         .requestMatchers("/api/health", "/api/auth/login").permitAll()
-                        .requestMatchers("/api/auth/register", "/api/workday", "/api/workday/map", "/api/alerts", "/api/history", "/api/orders", "/api/couriers").hasRole("DISPATCHER")
+                        .requestMatchers("/api/auth/register", "/api/demo/scenarios", "/api/demo/reset", "/api/workday", "/api/workday/map", "/api/alerts", "/api/history", "/api/orders", "/api/couriers").hasRole("DISPATCHER")
                         .requestMatchers(org.springframework.http.HttpMethod.GET, "/api/orders/*", "/api/couriers/*/schedule")
                             .hasAnyRole("DISPATCHER", "REPRESENTATIVE")
                         .anyRequest().authenticated())
@@ -56,7 +57,9 @@ public class SecurityConfiguration {
                                 errors.write(response, 401, "UNAUTHENTICATED", "Требуется вход в систему");
                             }
                         }))
-                .addFilterBefore(new LoginOriginFilter(origins, errors), CsrfFilter.class);
+                .addFilterBefore(new LoginOriginFilter(origins, errors), CsrfFilter.class)
+                .addFilterAfter(new CurrentAccountFilter(users,contexts,errors),
+                        org.springframework.security.web.context.SecurityContextHolderFilter.class);
         return http.build();
     }
 }

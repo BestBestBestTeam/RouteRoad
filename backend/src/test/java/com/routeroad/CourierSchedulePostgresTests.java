@@ -182,7 +182,7 @@ class CourierSchedulePostgresTests {
                 id(0x500,3), id(0x500,1));
         jdbc.update("update route set is_active=false where id=?", id(0x500,1));
         jdbc.update("update route set is_active=true where id=?", id(0x500,3));
-        jdbc.update("insert into business_event(id,type,service_date,occurred_at,created_at,reason,payload) values(?,'PLAN_ACTIVATED',?,'2099-11-09T09:04:00Z','2099-11-09T09:04:00Z','Partial rebuild',cast(? as jsonb))",
+        jdbc.update("insert into business_event(id,type,service_date,occurred_at,created_at,reason,payload,activation_seq) values(?,'PLAN_ACTIVATED',?,'2099-11-09T09:04:00Z','2099-11-09T09:04:00Z','Partial rebuild',cast(? as jsonb),nextval('business_event_activation_seq'))",
                 id(0x700,30), DATE, "{\"plan_version\":\""+(PLAN+2)+"\",\"order_ids\":[\""+id(0x300,1)+"\"]}");
         var result = schedule(1);
         assertThat(result.route().id()).isEqualTo(id(0x500,3));

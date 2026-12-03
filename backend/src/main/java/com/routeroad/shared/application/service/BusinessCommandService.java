@@ -1,0 +1,179 @@
+package com.routeroad.shared.application.service;
+
+import com.routeroad.shared.application.*;
+import com.routeroad.shared.application.exception.*;
+import com.routeroad.shared.application.interfaces.*;
+import com.routeroad.shared.api.dto.*;
+import com.routeroad.shared.domain.*;
+import com.routeroad.shared.infrastructure.repository.AppUserRepository;
+import com.routeroad.simulation.application.interfaces.ScenarioMutationGuard;
+import com.routeroad.simulation.application.service.ScenarioClockQuery;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.annotation.Profile;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.*;
+import org.springframework.transaction.support.TransactionTemplate;
+import java.time.Instant;
+import java.util.*;
+import java.util.function.Supplier;
+import java.util.stream.Collectors;
+
+/** Долговечное принятие и отдельное атомарное применение. Сетевой/генераторный compute не держит транзакцию. */
+@Service
+@Profile("!context-smoke")
+public class BusinessCommandService {
+    public record Lease(CommandRecord command,UUID token) {}
+    private final CommandStore store;
+    private final CommandRequestHasher hasher;
+    private final CommandDocuments documents;
+    private final ScenarioMutationGuard guard;
+    private final ScenarioClockQuery scenario;
+    private final AppUserRepository users;
+    private final java.time.Clock realClock;
+    private final TransactionTemplate tx;
+    private final Map<String,CommandHandler> handlers;
+    private final long leaseSeconds;
+    public BusinessCommandService(CommandStore store,CommandRequestHasher hasher,CommandDocuments documents,
+            ScenarioMutationGuard guard,ScenarioClockQuery scenario,AppUserRepository users,java.time.Clock realClock,
+            PlatformTransactionManager transactions,List<CommandHandler> handlers,
+            @Value("${routeroad.commands.lease-seconds:30}") long leaseSeconds) {
+        this.store=store;this.hasher=hasher;this.documents=documents;this.guard=guard;this.scenario=scenario;
+        this.users=users;this.realClock=realClock;this.leaseSeconds=leaseSeconds;
+        if(leaseSeconds<1)throw new IllegalArgumentException("Positive lease required");
+        this.tx=new TransactionTemplate(transactions);tx.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
+        tx.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        this.handlers=handlers.stream().collect(Collectors.toUnmodifiableMap(CommandHandler::type,h->h));
+    }
+    public Set<String> types() { return handlers.keySet(); }
+    public OperationAccepted accept(UUID actorId,UUID key,LogicalCommand input) {
+        Objects.requireNonNull(key);Objects.requireNonNull(input.scenarioId());
+        return transaction(()->{
+            guard.lock();var actor=actor(actorId);
+            var logical=hasher.logical(input);var hash=hasher.hash(logical);
+            var existing=store.find(actorId,key);
+            if(existing.isPresent()) {
+                var c=existing.get();
+                if(!c.requestHash().equals(hash) || !documents.tree(documents.section(c.request(),"logical")).equals(documents.tree(logical)))
+                    throw new CommandException(409,"IDEMPOTENCY_KEY_REUSED","Ключ уже использован для другой команды");
+                handler(c.type()).authorize(actor);
+                return new OperationAccepted(c.id(),savedClock(c));
+            }
+            var context=scenario.get(null).orElseThrow(()->reset());
+            if(!context.clock().scenarioId().equals(input.scenarioId()))throw reset();
+            var handler=handler(input.type());handler.authorize(actor);
+            var resolved=handler.resolve(input,context.clock());
+            var execution=new LinkedHashMap<String,Object>();execution.put("accepted_clock",documents.object(context.clock()));
+            var request=new LinkedHashMap<String,Object>();request.put("logical",logical);request.put("resolved",resolved);request.put("execution",execution);
+            var c=new CommandRecord(UUID.randomUUID(),input.scenarioId(),actorId,key,input.type(),hash,request,
+                    ApiCommandStatus.PENDING,null,null,context.clock().now(),context.clock().now());
+            store.save(c);return new OperationAccepted(c.id(),context.clock());
+        });
+    }
+    public Optional<Lease> claim(Collection<String> types) {
+        return transaction(()->{
+            guard.lock();var current=scenario.get(null);var next=store.next(types,realClock.instant());
+            if(next.isEmpty())return Optional.empty();var c=next.get();
+            if(current.isEmpty() || !c.scenarioId().equals(current.get().clock().scenarioId())) {
+                finishFailure(c,"SCENARIO_RESET","Сценарий изменился",savedClock(c));return Optional.empty();
+            }
+            try { handler(c.type()).authorize(actor(c.actorId())); }
+            catch(CommandException inactive) {finishFailure(c,inactive.code(),inactive.getMessage(),current.get().clock());return Optional.empty();}
+            var execution=documents.section(c.request(),"execution");
+            if(c.status()==ApiCommandStatus.RUNNING) {
+                execution.remove("token");execution.remove("lease_until");
+                c=store.save(c.change(documents.execution(c.request(),execution),ApiCommandStatus.PENDING,null,null,current.get().clock().now()));
+            }
+            UUID token=UUID.randomUUID();execution.put("token",token.toString());
+            execution.put("lease_until",realClock.instant().plusSeconds(leaseSeconds).toString());
+            execution.remove("next_attempt_at");execution.put("attempt",((Number)execution.getOrDefault("attempt",0)).intValue()+1);
+            var claimed=store.save(c.change(documents.execution(c.request(),execution),ApiCommandStatus.RUNNING,null,null,current.get().clock().now()));
+            return Optional.of(new Lease(claimed,token));
+        });
+    }
+    public void execute(Lease lease) {
+        boolean current=transaction(()->{
+            guard.lock();var found=store.find(lease.command().id());
+            return found.isPresent() && owns(found.get(),lease);
+        });
+        if(!current)return;
+        try { var computed=handler(lease.command().type()).compute(lease.command());apply(lease,computed); }
+        catch(RetryableCommandException temporary) { retry(lease); }
+        catch(Exception failure) { fail(lease,failure instanceof CommandException safe?safe:new CommandException(500,"INTERNAL_ERROR","Не удалось выполнить операцию")); }
+    }
+    public boolean apply(Lease lease,Object computed) {
+        return transaction(()->{
+            guard.lock();var context=scenario.get(null);var found=store.find(lease.command().id());
+            if(found.isEmpty() || !owns(found.get(),lease))return false;
+            var c=found.get();
+            if(context.isEmpty() || !c.scenarioId().equals(context.get().clock().scenarioId())) {
+                finishFailure(c,"SCENARIO_RESET","Сценарий изменился",savedClock(c));return false;
+            }
+            var actor=actor(c.actorId());handler(c.type()).authorize(actor);
+            var completion=handler(c.type()).apply(c,computed,actor,context.get().clock());
+            var execution=documents.section(c.request(),"execution");execution.remove("token");execution.remove("lease_until");
+            execution.put("response_clock",documents.object(completion.clock()));
+            store.save(c.change(documents.execution(c.request(),execution),ApiCommandStatus.SUCCEEDED,completion.result(),null,completion.clock().now()));
+            return true;
+        });
+    }
+    public boolean heartbeat(Lease lease) {
+        return transaction(()->{
+            guard.lock();var context=scenario.get(null);var found=store.find(lease.command().id());
+            if(context.isEmpty() || found.isEmpty() || !owns(found.get(),lease)
+                    || !found.get().scenarioId().equals(context.get().clock().scenarioId()))return false;
+            var c=found.get();var execution=documents.section(c.request(),"execution");
+            execution.put("lease_until",realClock.instant().plusSeconds(leaseSeconds).toString());
+            store.save(c.change(documents.execution(c.request(),execution),ApiCommandStatus.RUNNING,null,null,context.get().clock().now()));return true;
+        });
+    }
+    public void fail(Lease lease,CommandException error) {
+        transaction(()->{
+            guard.lock();var current=scenario.get(null);var found=store.find(lease.command().id());
+            if(found.isPresent() && owns(found.get(),lease)) {
+                var c=found.get();var clock=current.filter(s->s.clock().scenarioId().equals(c.scenarioId())).map(ScenarioClockQuery.Context::clock).orElseGet(()->savedClock(c));
+                finishFailure(c,error.code(),error.getMessage(),clock);
+            }
+            return null;
+        });
+    }
+    private void retry(Lease lease) {
+        transaction(()->{
+            guard.lock();var current=scenario.get(null);var found=store.find(lease.command().id());
+            if(found.isPresent() && owns(found.get(),lease)) {
+                var c=found.get();var execution=documents.section(c.request(),"execution");
+                var clock=current.filter(s->s.clock().scenarioId().equals(c.scenarioId())).map(ScenarioClockQuery.Context::clock).orElseGet(()->savedClock(c));
+                if(((Number)execution.get("attempt")).intValue()>=3)finishFailure(c,"TEMPORARY_UNAVAILABLE","Операция временно недоступна",clock);
+                else {
+                    execution.remove("token");execution.remove("lease_until");execution.put("next_attempt_at",realClock.instant().plusSeconds(1).toString());
+                    store.save(c.change(documents.execution(c.request(),execution),ApiCommandStatus.PENDING,null,null,clock.now()));
+                }
+            }
+            return null;
+        });
+    }
+    private void finishFailure(CommandRecord c,String code,String message,Clock clock) {
+        var execution=documents.section(c.request(),"execution");execution.remove("token");execution.remove("lease_until");
+        execution.put("response_clock",documents.object(clock));
+        store.save(c.change(documents.execution(c.request(),execution),ApiCommandStatus.FAILED,null,documents.error(code,message),clock.now()));
+    }
+    private boolean owns(CommandRecord c,Lease lease) {
+        if(c.status()!=ApiCommandStatus.RUNNING)return false;
+        var execution=documents.section(c.request(),"execution");
+        return lease.token().toString().equals(execution.get("token")) && execution.get("lease_until") instanceof String until
+                && realClock.instant().isBefore(Instant.parse(until));
+    }
+    public Clock savedClock(CommandRecord c) {
+        var execution=documents.section(c.request(),"execution");
+        return documents.clock(execution.getOrDefault("response_clock",execution.get("accepted_clock")));
+    }
+    private Actor actor(UUID id) {
+        if(id==null)return new Actor(null,"Система",Actor.Role.SYSTEM);
+        var u=users.findById(id).filter(v->v.isEnabled()).orElseThrow(()->new CommandException(401,"UNAUTHENTICATED","Требуется вход в систему"));
+        return new Actor(u.getId(),u.getName(),u.getRole()==AppUserRole.DISPATCHER?Actor.Role.DISPATCHER:Actor.Role.REPRESENTATIVE);
+    }
+    private CommandHandler handler(String type) {
+        var handler=handlers.get(type);if(handler==null)throw new CommandException(400,"INVALID_REQUEST","Неизвестный тип команды");return handler;
+    }
+    private static CommandException reset() { return new CommandException(409,"SCENARIO_RESET","Сценарий отсутствует или изменился"); }
+    private <T> T transaction(Supplier<T> operation) { return tx.execute(s->operation.get()); }
+}

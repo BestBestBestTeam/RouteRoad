@@ -36,6 +36,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @AutoConfigureMockMvc
 class AuthenticationHttpTests {
     @org.springframework.test.context.bean.override.mockito.MockitoBean
+    com.routeroad.simulation.application.interfaces.ScenarioMutationGuard mutationGuard;
+
+    @org.springframework.test.context.bean.override.mockito.MockitoBean
     com.routeroad.execution.application.reader.HistoryReader historyReader;
 
     @org.springframework.test.context.bean.override.mockito.MockitoBean
@@ -134,7 +137,7 @@ class AuthenticationHttpTests {
                 .contentType("application/json").content("{\"name\":\"Новое имя\"}")).andExpect(status().isForbidden());
         var authentication = ((org.springframework.security.core.context.SecurityContext) before.session().getAttribute("SPRING_SECURITY_CONTEXT")).getAuthentication();
         assertThat(authentication.getCredentials()).isNull();
-        assertThat(((org.springframework.security.core.userdetails.User) authentication.getPrincipal()).getPassword()).isNull();
+        assertThat(((com.routeroad.auth.infrastructure.security.AccountPrincipal) authentication.getPrincipal()).getPassword()).isNull();
     }
 
     @Test void wrongPasswordAndUnknownLoginHaveIdenticalErrors() throws Exception {
@@ -356,4 +359,18 @@ class AuthenticationHttpTests {
         mvc.perform(get("/api/me").session(client.session()).accept("application/xml")).andExpect(status().isNotAcceptable());
     }
 
+    @Test void disabledAccountCannotLoginAndExistingSessionIsRevoked() throws Exception {
+        var client=login("representative");
+        accounts.get("representative").deactivateRepresentative();
+        mvc.perform(get("/api/me").session(client.session())).andExpect(status().isUnauthorized());
+        assertThat(client.session().isInvalid()).isTrue();
+        var anonymous=anonymous();
+        loginRequest(anonymous,"representative",PASSWORD).andExpect(status().isUnauthorized());
+    }
+
+    @Test void sessionUuidCannotBecomeAnotherAccountWithTheSameLogin() throws Exception {
+        var client=login("dispatcher");
+        accounts.put("dispatcher",new AppUserEntity(UUID.randomUUID(),"dispatcher",hash,"Другой диспетчер",AppUserRole.DISPATCHER,null));
+        mvc.perform(get("/api/me").session(client.session())).andExpect(status().isUnauthorized());
+    }
 }

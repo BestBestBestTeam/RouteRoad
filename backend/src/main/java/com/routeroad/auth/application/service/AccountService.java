@@ -23,11 +23,11 @@ public class AccountService {
 
     @Transactional(readOnly = true)
     public Account current(String login) {
-        return accounts.findByLogin(login).orElseThrow(() ->
+        return accounts.findByLogin(login).filter(Account::enabled).orElseThrow(() ->
                 new AccountException(UNAUTHENTICATED, "Требуется вход в систему"));
     }
 
-    @Transactional
+    @Transactional(isolation = org.springframework.transaction.annotation.Isolation.READ_COMMITTED)
     public Account rename(String login, String name) {
         return accounts.rename(login, validName(name));
     }
@@ -36,7 +36,7 @@ public class AccountService {
      * Блокирует указанный сценарий на время привязки аккаунта к существующему представителю. Роль
      * назначает сервер, и регистрация не позволяет создать диспетчера.
      */
-    @Transactional
+    @Transactional(isolation = org.springframework.transaction.annotation.Isolation.READ_COMMITTED)
     public Account register(UUID scenarioId, String login, String password, String name, UUID courierId) {
         if (!accounts.lockCurrentScenario(scenarioId)) {
             throw new AccountException(SCENARIO_RESET, "Сценарий отсутствует или изменился");
