@@ -96,9 +96,10 @@ class CourierScheduleRepositoryPostgresTests {
         assertThat(orders.findSchedule(id(0x200, 2), DATE, false, java.time.Instant.parse("2099-11-09T09:00:10Z"))).anySatisfy(o -> assertThat(o.order().id()).isEqualTo(id(0x300, 1)));
     }
 
-    @Test void activationCreatedAtWinsOverPlanVersionAndModelTime() {
+    @Test void activationSequenceWinsOverPlanVersionAndModelTime() {
         jdbc.update("insert into assignment(order_id,plan_version,courier_id,route_id,source_order_version,reason_code,reason_text,decided_by,created_at) values(?,?,?,?,2,'OPTIMIZED','Transferred','SYSTEM','2099-11-09T12:00:00Z')",
                 id(0x300, 1), PLAN + 1, id(0x200, 2), id(0x500, 2));
+        jdbc.update("update business_event set activation_seq=nextval('business_event_activation_seq') where id=?",id(0x700,1));
         jdbc.update("update business_event set created_at='2099-11-09T08:59:00Z',payload=jsonb_set(payload,'{order_ids}',(payload->'order_ids') || to_jsonb(cast(? as text))) where id=?",
                 id(0x300, 1).toString(), id(0x700, 2));
         assertThat(orders.findSchedule(id(0x200, 1), DATE, false, java.time.Instant.parse("2099-11-09T09:00:10Z"))).anySatisfy(o -> {

@@ -287,8 +287,8 @@ class OrderDetailPostgresTests {
                 + "values(?,?,?,?,true,'GREEDY',0,0,'2099-11-10T09:00:00Z')",id(0x500,4),id(0x200,1),DATE.plusDays(1),PLAN+3);
         jdbc.update("insert into assignment(order_id,plan_version,courier_id,route_id,source_order_version,reason_code,reason_text,decided_by,created_at) "
                 + "values(?,?,?,?,1,'NEAREST','New day','SYSTEM','2099-11-10T09:00:00Z')",id(0x300,9),PLAN+3,id(0x200,1),id(0x500,4));
-        jdbc.update("insert into business_event(id,type,service_date,occurred_at,created_at,reason,payload) "
-                + "values(?,'PLAN_ACTIVATED',?,'2099-11-10T09:00:00Z','2099-11-10T09:00:00Z','New day',cast(? as jsonb))",id(0x700,31),DATE.plusDays(1),json.writeValueAsString(Map.of("plan_version",Long.toString(PLAN+3),"order_ids",List.of(id(0x300,9)))));
+        jdbc.update("insert into business_event(id,type,service_date,occurred_at,created_at,reason,payload,activation_seq) "
+                + "values(?,'PLAN_ACTIVATED',?,'2099-11-10T09:00:00Z','2099-11-10T09:00:00Z','New day',cast(? as jsonb),nextval('business_event_activation_seq'))",id(0x700,31),DATE.plusDays(1),json.writeValueAsString(Map.of("plan_version",Long.toString(PLAN+3),"order_ids",List.of(id(0x300,9)))));
         var session=login("repo-representative");
         mvc.perform(get("/api/orders/"+id(0x300,9)).param("date",DATE.toString()).session(session)).andExpect(status().isForbidden());
         mvc.perform(get("/api/orders/"+id(0x300,9)).param("date",DATE.plusDays(1).toString()).session(session)).andExpect(status().isOk())

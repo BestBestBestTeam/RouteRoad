@@ -42,8 +42,8 @@ public final class ConfirmedOrderSnapshotSql {
                         AND e.payload ->> 'plan_version' = CAST(a.plan_version AS text)
                         AND e.payload -> 'order_ids' @> jsonb_build_array(CAST(a.order_id AS text))
                     WHERE a.order_id = o.id AND p.plan_date = :date
-                    -- UUID only makes equal-time results repeatable; it does not establish chronology.
-                    ORDER BY e.created_at DESC, e.id DESC
+                    -- Allocated under the scenario barrier; independent of paused model time and Python run order.
+                    ORDER BY e.activation_seq DESC
                     LIMIT 1
                 ) d ON true
                 LEFT JOIN LATERAL (""" + ReassignmentReadSql.PENDING_DEADLINE + """

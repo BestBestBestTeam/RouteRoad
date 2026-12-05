@@ -97,6 +97,15 @@ public class ApiCommandEntity {
         this.updatedAt = updatedAt;
     }
 
+    /** Вызывается хранилищем только под транзакционным барьером и блокировкой строки. */
+    public void transition(Map<String,Object> request, ApiCommandStatus next, JsonNode result, JsonNode error, Instant at) {
+        if (status==ApiCommandStatus.SUCCEEDED || status==ApiCommandStatus.FAILED)
+            throw new IllegalStateException("Terminal command is immutable");
+        if (next==ApiCommandStatus.SUCCEEDED && status!=ApiCommandStatus.RUNNING)
+            throw new IllegalStateException("Command was not claimed");
+        this.request=request;this.status=next;this.result=result;this.error=error;this.updatedAt=at;
+    }
+
     public UUID getId() {
         return id;
     }

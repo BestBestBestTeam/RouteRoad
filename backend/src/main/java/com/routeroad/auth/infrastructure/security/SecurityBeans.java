@@ -25,8 +25,7 @@ public class SecurityBeans {
 
     @Bean AuthenticationManager authenticationManager(AppUserRepository users, PasswordEncoder passwords) {
         var provider = new DaoAuthenticationProvider(login -> users.findByLogin(login)
-                .map(user -> User.withUsername(user.getLogin()).password(user.getPasswordHash())
-                        .roles(user.getRole().name()).build())
+                .map(AccountPrincipal::new)
                 .orElseThrow(() -> new UsernameNotFoundException("Invalid credentials")));
         provider.setPasswordEncoder(passwords);
         return new ProviderManager(provider);

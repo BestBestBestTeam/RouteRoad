@@ -33,6 +33,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @ActiveProfiles("context-smoke")
 class CourierScheduleHttpTests {
     @org.springframework.test.context.bean.override.mockito.MockitoBean
+    com.routeroad.simulation.application.interfaces.ScenarioMutationGuard mutationGuard;
+
+    @org.springframework.test.context.bean.override.mockito.MockitoBean
     com.routeroad.execution.application.reader.HistoryReader historyReader;
 
     @org.springframework.test.context.bean.override.mockito.MockitoBean

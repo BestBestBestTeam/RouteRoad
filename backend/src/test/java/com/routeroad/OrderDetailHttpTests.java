@@ -33,6 +33,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @ActiveProfiles("context-smoke")
 class OrderDetailHttpTests {
     @org.springframework.test.context.bean.override.mockito.MockitoBean
+    com.routeroad.simulation.application.interfaces.ScenarioMutationGuard mutationGuard;
+
+    @org.springframework.test.context.bean.override.mockito.MockitoBean
     com.routeroad.execution.application.reader.HistoryReader historyReader;
 
     @org.springframework.test.context.bean.override.mockito.MockitoBean
@@ -155,7 +158,8 @@ class OrderDetailHttpTests {
 
     @Test void accountCourierIsReadAgainOnEveryRequest() throws Exception {
         UUID courier=ownCourier();setupOrder(courier);var session=login("representative");
-        when(users.findByLogin("representative")).thenReturn(Optional.of(new AppUserEntity(UUID.randomUUID(),"representative",hash,
+        UUID accountId=users.findByLogin("representative").orElseThrow().getId();
+        when(users.findByLogin("representative")).thenReturn(Optional.of(new AppUserEntity(accountId,"representative",hash,
                 "New binding",AppUserRole.REPRESENTATIVE,UUID.randomUUID())));
         mvc.perform(get("/api/orders/"+ORDER).session(session)).andExpect(status().isForbidden());
         verifyNoInteractions(orderAlerts);

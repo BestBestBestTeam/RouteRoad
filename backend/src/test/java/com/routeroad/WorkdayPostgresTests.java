@@ -195,8 +195,8 @@ class WorkdayPostgresTests {
         assertThat(service.get(DATE).counts().ordersAssigned()).isEqualTo(2);
     }
 
-    @Test void laterCreatedAtWinsEvenWithAnOlderSourceVersion() {
-        // created_at хранит время события активации. Версия источника не определяет порядок решений.
+    @Test void laterActivationWinsEvenWithAnOlderSourceVersion() {
+        // Порядок задаётся activation_seq; версия источника и модельное время не определяют победившее решение.
         jdbc.update("insert into assignment(order_id,plan_version,source_order_version,reason_code,reason_text,decided_by,created_at) "
                 + "values(?,?,0,'NO_CAPACITY','Older snapshot','SYSTEM','2099-11-09T09:02:00Z')", id(0x300, 1), PLAN + 1);
         jdbc.update("update business_event set payload=jsonb_set(payload,'{order_ids}',(payload->'order_ids') || to_jsonb(cast(? as text))) where id = ?",
@@ -204,12 +204,12 @@ class WorkdayPostgresTests {
         assertThat(service.get(DATE).counts().ordersAssigned()).isEqualTo(1);
     }
 
-    @Test void laterCreatedAtWinsWithIdenticalSourceVersionAndOccurredAt() {
+    @Test void laterActivationWinsWithIdenticalSourceVersionAndOccurredAt() {
         jdbc.update("insert into assignment(order_id,plan_version,source_order_version,reason_code,reason_text,decided_by,created_at) "
                 + "values(?,?,1,'NO_CAPACITY','No capacity','SYSTEM','2099-11-09T09:02:00Z')", id(0x300, 1), PLAN + 1);
         jdbc.update("update business_event set payload=jsonb_set(payload,'{order_ids}',(payload->'order_ids') || to_jsonb(cast(? as text))) where id=?",
                 id(0x300, 1).toString(), id(0x700, 2));
-        jdbc.update("update business_event set occurred_at='2099-11-09T09:00:00Z' where type='PLAN_ACTIVATED'");
+        jdbc.update("update business_event set occurred_at='2099-11-09T09:00:00Z',created_at='2099-11-09T09:00:00Z' where type='PLAN_ACTIVATED'");
         assertThat(service.get(DATE).counts().ordersAssigned()).isEqualTo(1);
     }
 

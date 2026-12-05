@@ -61,6 +61,11 @@ public class BusinessEventEntity {
     @Column(name = "payload", nullable = false, columnDefinition = "jsonb", updatable = false)
     private Map<String, Object> payload;
 
+    @Column(name = "activation_seq", updatable = false)
+    private Long activationSeq;
+
+    public Long getActivationSeq() { return activationSeq; }
+
     protected BusinessEventEntity() {
     }
 
@@ -85,6 +90,13 @@ public class BusinessEventEntity {
         this.createdAt = createdAt;
         this.reason = reason;
         this.payload = payload;
+    }
+
+    public BusinessEventEntity(UUID id, BusinessEventType type, LocalDate serviceDate,
+            UUID orderId, UUID courierId, UUID actorId, Instant occurredAt, Instant createdAt,
+            String reason, Map<String, Object> payload, Long activationSeq) {
+        this(id, type, serviceDate, orderId, courierId, actorId, occurredAt, createdAt, reason, payload);
+        this.activationSeq = activationSeq;
     }
 
     public UUID getId() {
