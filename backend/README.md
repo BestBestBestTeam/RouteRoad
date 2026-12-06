@@ -721,9 +721,66 @@ java -jar target/routeroad-backend-0.0.1-SNAPSHOT.jar \
 
 ### Загрузка
 
-POST /api/demo/scenarios принимает {date,seed?}; нужны dispatcher, CSRF, X-Scenario-ID, Idempotency-Key и включённый учебный режим. При подключённом ScenarioGeneratorClient возвращается 202 {operation_id,clock}; compute выполняется вне транзакции. Реального HTTP-адаптера Python на этом этапе нет. В обычной конфигурации новая загрузка честно возвращает 503 GENERATOR_UNAVAILABLE и не создаёт PENDING-команду. Известный ключ проверяется раньше доступности генератора и может вернуть ранее принятую операцию. Тестовый генератор находится только в src/test.
+POST /api/demo/scenarios принимает {date,seed?}; нужны dispatcher, CSRF, X-Scenario-ID, Idempotency-Key и включённый учебный режим. При подключённом ScenarioGeneratorClient возвращается 202 {operation_id,clock}; compute выполняется вне транзакции. Production-адаптер HttpScenarioGeneratorClient включается явно. При выключенной интеграции новая загрузка возвращает 503 GENERATOR_UNAVAILABLE и не создаёт PENDING-команду. Известный ключ проверяется раньше доступности генератора и может вернуть ранее принятую операцию. Тестовый генератор находится только в src/test.
 
-Настройки загрузки: routeroad.demo.workday-start задаётся явно; routeroad.demo.speed по умолчанию 0; routeroad.demo.generator-config — JSON-объект параметров, по умолчанию с algorithm=greedy; max-orders=10000, max-couriers=1000 ограничивают размер. Seed выбирается один раз. GeneratedScenario проверяется целиком, затем офис, представители, заявки с version=1, часы, DATA_LOADED и SUCCEEDED сохраняются одной транзакцией. Номера RR-YYYYMMDD-NNNNNN определяются сортировкой UUID и после сохранения не меняются. Нет проверки вмещаемости заявок в маршруты: она относится к будущему планировщику.
+Настройки загрузки: routeroad.demo.workday-start задаётся явно; routeroad.demo.speed по умолчанию 0; routeroad.demo.generator-config — JSON-объект параметров, разрешаемый в полную типизированную конфигурацию; max-orders=10000, max-couriers=1000 ограничивают размер. Seed выбирается один раз. GeneratedScenario проверяется целиком, затем офис, представители, заявки с version=1, часы, DATA_LOADED и SUCCEEDED сохраняются одной транзакцией. Номера RR-YYYYMMDD-NNNNNN определяются сортировкой UUID и после сохранения не меняются. Нет проверки вмещаемости заявок в маршруты: она относится к будущему планировщику.
+
+### HTTP-интеграция генератора
+
+`ScenarioGeneratorClient` реализует `simulation.infrastructure.client.HttpScenarioGeneratorClient` на Spring `RestClient` и JDK HTTP client. Адаптер выполняет только `POST /generate-scenario` с `{date,seed,config}` (пять параметров генерации без algorithm) и возвращает настоящий десериализованный `GeneratedScenario`. Он не пишет в БД, не заменяет config ответа config запроса и не вызывает планировщик.
+
+| Настройка | Переменная окружения | По умолчанию |
+|---|---|---|
+| `routeroad.generator.enabled` | `ROUTEROAD_GENERATOR_ENABLED` | `false` |
+| `routeroad.generator.base-url` | `ROUTEROAD_GENERATOR_BASE_URL` | `http://127.0.0.1:8000` |
+| `routeroad.generator.connect-timeout` | `ROUTEROAD_GENERATOR_CONNECT_TIMEOUT` | `PT3S` |
+| `routeroad.generator.read-timeout` | `ROUTEROAD_GENERATOR_READ_TIMEOUT` | `PT15S` |
+
+Таймауты задаются положительными ISO 8601 Duration. В общем Compose backend получает URL `http://routing:8000`; интеграция также выключена по умолчанию. Java не проверяет Python при старте и не зависит от его health для обслуживания существующих GET. Отсутствие `depends_on: routing` намеренно: временная недоступность генератора не блокирует Java.
+
+Пример запуска Java вне контейнера (DB_* и настройки первого диспетчера передаются прежним способом):
+
+```bash
+ROUTEROAD_GENERATOR_ENABLED=true \
+ROUTEROAD_GENERATOR_BASE_URL=http://127.0.0.1:8000 \
+ROUTEROAD_GENERATOR_CONNECT_TIMEOUT=PT3S \
+ROUTEROAD_GENERATOR_READ_TIMEOUT=PT15S \
+./mvnw spring-boot:run -Dspring-boot.run.profiles=local \
+  -Dspring-boot.run.arguments="--routeroad.demo.enabled=true --routeroad.demo.workday-start=08:00"
+```
+
+Существующий сценарий либо явно включённый bootstrap по-прежнему необходим. Конфигурация генератора задаётся на сервере через `routeroad.demo.generator-config`; публичное тело загрузки остаётся `{date,seed?}`.
+
+| Параметр | Default | Ограничение генератора |
+|---|---|---|
+| `n_orders` | `20` | 1–200 |
+| `n_couriers` | `5` | 1–50 |
+| `window_width` | `medium` | `tight`, `medium`, `loose` |
+| `n_offices` | `1` | ровно 1 для Java MVP |
+| `speed_kmh` | `30.0` | >0 и ≤120 |
+
+Например: `--routeroad.demo.generator-config='{"n_orders":40}'`. Java разрешает все пять параметров генерации до сохранения PENDING-команды. Неизвестные/некорректные настройки дают 400 VALIDATION_ERROR до HTTP-вызова. Числа нормализуются по типам полей, поэтому 30 и 30.0 эквивалентны. Пропущенные или дополнительные поля ответа при сравнении не скрываются; algorithm не входит ни в запрос генератору, ни в ожидаемую config ответа. Проверяются точные количества офисов, представителей и заявок. Общие лимиты и возможность пустого импорта через другие клиенты не сужаются до ограничений Python.
+
+Дата, выбранный seed, эффективная config генерации и отдельный initial_algorithm сохраняются в `request.resolved` один раз. Worker вызывает HTTP вне транзакции и барьера, затем повторно проверяет поколение/token и атомарно сохраняет объекты, нормализованную проверенную config, часы, DATA_LOADED и SUCCEEDED. Номера формирует Java, начальная версия заявки — `"1"`.
+
+| Сбой | Результат |
+|---|---|
+| Интеграция выключена | 503 GENERATOR_UNAVAILABLE, без новой команды |
+| Python недоступен, timeout, HTTP 429/5xx | Существующий bounded retry; после трёх попыток FAILED/TEMPORARY_UNAVAILABLE |
+| Python HTTP 400 | FAILED/VALIDATION_ERROR, без внешнего текста ошибки |
+| Другой ошибочный HTTP-статус | FAILED/GENERATOR_UNAVAILABLE |
+| Пустой, повреждённый или несоответствующий JSON/сценарий | FAILED/INVALID_GENERATED_SCENARIO |
+| Reset во время вызова | FAILED/SCENARIO_RESET; поздний ответ не сохраняется |
+
+При принятой команде ошибки читаются через обычный HTTP 200 `GET /api/operations/{id}` в поле error. Таймаут не означает, что Python не вычислил ответ; повтор безопасен для генератора без записи в БД. Retry сохраняет параметры, а терминальные команды не запускаются повторно. Старый execution token не может применить повторно доставленный результат.
+
+**Генерация и планирование разделены.** `ScenarioGeneratorConfig` содержит только n_orders, n_couriers, window_width, n_offices и speed_kmh. Java сохраняет их в request.resolved.config и сравнивает с ответом генератора. Никакого временного дописывания algorithm в ответ Python больше нет. Ответ с пятью полями уже соответствует этой границе; изменение Python DTO не требуется.
+
+Начальный выбор algorithm — метаданные Java, отдельно сохранённые в request.resolved.initial_algorithm (по умолчанию greedy). Для совместимости с ранее введённой серверной настройкой ключ algorithm внутри routeroad.demo.generator-config ещё принимается, но извлекается до построения запроса Python. При импорте ScenarioWriter получает этот выбор отдельным аргументом и сохраняет в scenario_state.config рядом с проверенными параметрами генерации. Конфигурация сценария в БД — совокупность настроек, а не тело единственного Python endpoint. Уже принятые команды со старым расположением algorithm в resolved.config также исполняются без передачи этого поля генератору.
+
+Будущий POST /assign имеет другой контракт: algorithm находится на верхнем уровне запроса, config содержит speed_kmh и window_mode; количество заявок/офисов и ширина генерируемых окон туда не копируются. Данные заявок расчётчик читает из БД. Java сможет использовать сохранённую проверенную скорость и настройки расчёта, а algorithm возьмёт из отдельной команды POST /api/planning-jobs. /assign и активация в этой задаче не реализуются. Python-код не изменён. Сквозная проверка с настоящим Python выполнена 06.12.2026 через существующий корневой Compose в отдельном проекте с новым томом PostgreSQL и случайными портами. Реальный обмен записан тестовой ASGI-обёрткой вне репозитория без изменения запросов, ответов и production-приложения.
+
+Сквозной прогон: дата 2026-11-09, seed=424242, 20 заявок, 5 представителей, один офис. Проверены три генерации (начальные алгоритмы Java: greedy, ortools, ortools), два reset, одинаковые Python-ответы и сохранённые исходные данные, отсутствие algorithm в обоих направлениях вызова генератора, независимое хранение algorithm в Java, идемпотентность и архивные операции. Все существующие GET проверены на настоящих данных; route/planning_run/route_stop/assignment остались пустыми. Flyway V1–V5 и Hibernate validate прошли; рабочий том PostgreSQL не подключался к тестовым контейнерам. Тестовые контейнеры, сеть и том удалены после проверки.
 
 ### Команды и операции
 
@@ -751,7 +808,7 @@ POST /api/demo/reset не принимает тело и использует т
 
 Обычный ./mvnw clean verify не требует PostgreSQL. ROUTEROAD_REPOSITORY_TESTS=true ./mvnw clean verify выполняется с DB_* изолированной PostgreSQL. Legacy GET-тестам нужны пустые предметные таблицы; application.properties в тестовых ресурсах отключает фоновый worker для фикстур; реальный HTTP-тест worker включает его явно. Новые lifecycle/reset-тесты создают уникальные приватные схемы, явно проверяют их имена перед очисткой и удаляют только эти схемы. Не направляйте разрушающие ручные проверки на постоянный набор данных. H2, Testcontainers и новые зависимости не добавлены.
 
-Проверяются V4→V5 с данными, уникальность и backfill ordinal, конкурентный барьер, идемпотентность, восстановление lease, bootstrap, загрузка, optimistic locking, rollback reset, повторяемые UUID, архивные операции и реальный HTTP с настоящим scheduler/worker. Генератор во всех успешных тестах — тестовый; обычное приложение без него запускается и отвечает 503 на новую загрузку.
+Проверяются V4→V5 с данными, уникальность и backfill ordinal, конкурентный барьер, идемпотентность, восстановление lease, bootstrap, загрузка, optimistic locking, rollback reset, повторяемые UUID, архивные операции и реальный HTTP с настоящим scheduler/worker. Автоматические Maven-проверки используют тестовый генератор: как application-порт, так и TCP-сервер для production HTTP-адаптера. Отдельный сквозной Compose-прогон с настоящим routing-service также прошёл успешно. Выключенная интеграция сохраняет 503; включённая использует bounded retry при недоступности Python.
 
 Ни planning-jobs, ни plans/ready, ни активация Python-плана на данном этапе не реализованы. Отдельной следующей миграции потребуют функции/триггеры разрешения Python-записей и права отдельного писателя. Один Java-барьер пока не защищает общую БД от внешнего Python, который его не соблюдает; межсервисная изоляция не объявляется завершённой.
 

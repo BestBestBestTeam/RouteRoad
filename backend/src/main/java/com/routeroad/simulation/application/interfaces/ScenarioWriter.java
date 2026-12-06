@@ -9,6 +9,6 @@ public interface ScenarioWriter {
     boolean hasSubjectData();
     boolean hasAnySubjectData();
     boolean loaded(UUID generation);
-    void load(UUID generation,GeneratedScenario scenario,Instant modelAt,Instant realAt,double speed);
+    void load(UUID generation,GeneratedScenario scenario,Instant modelAt,Instant realAt,double speed,String initialAlgorithm);
     void createEmpty(UUID id,LocalDate date,Instant modelAt,Instant realAt,long revision);
 }

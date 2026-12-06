@@ -16,7 +16,7 @@ class GeneratedScenarioValidatorTests {
     private final CommandDocuments documents=new CommandDocuments(json);
     private final DemoSettings settings=new DemoSettings(true,"08:00","Asia/Novosibirsk",0,"{}",100,10,json,documents);
     private final GeneratedScenarioValidator validator=new GeneratedScenarioValidator(settings,documents);
-    private final ScenarioGenerationRequest request=new ScenarioGenerationRequest(LocalDate.of(2099,11,9),42,Map.of("algorithm","greedy"));
+    private final ScenarioGenerationRequest request=new ScenarioGenerationRequest(LocalDate.of(2099,11,9),42,Map.of("speed_kmh",30.0));
     private final ZoneId zone=ZoneId.of("Asia/Novosibirsk");
     private void reject(GeneratedScenario scenario){assertThatThrownBy(()->validator.validate(scenario,request,zone)).isInstanceOf(CommandException.class);}
     @Test void validAndZeroOrderAndUnserviceableOrdersAreAccepted(){

@@ -32,8 +32,9 @@ public class JpaScenarioWriter implements ScenarioWriter {
                     union all select 1 from business_event where type<>'SCENARIO_RESET')
                 """).getSingleResult();
     }
-    @Override public void load(UUID generation,GeneratedScenario scenario,Instant modelAt,Instant realAt,double speed) {
+    @Override public void load(UUID generation,GeneratedScenario scenario,Instant modelAt,Instant realAt,double speed,String initialAlgorithm) {
         guard.requireHeld();
+        if(!Set.of("greedy","ortools").contains(initialAlgorithm))throw new IllegalArgumentException("Invalid initial algorithm");
         for(var o:scenario.offices())entities.persist(new com.routeroad.offices.infrastructure.entity.OfficeEntity(o.id(),o.name(),o.address(),o.lat(),o.lon()));
         for(var c:scenario.couriers())entities.persist(new com.routeroad.couriers.infrastructure.entity.CourierEntity(c.id(),c.name(),c.officeId(),
                 c.shiftStart(),c.shiftEnd(),c.position()==null?null:c.position().lat(),c.position()==null?null:c.position().lon(),
@@ -54,7 +55,10 @@ public class JpaScenarioWriter implements ScenarioWriter {
         }
         var state=entities.find(ScenarioStateEntity.class,generation);
         if(state==null)throw new IllegalStateException("Generation disappeared");
-        state.load(scenario.seed(),scenario.config(),scenario.date(),modelAt,realAt,speed);entities.flush();
+        var config=ScenarioGeneratorConfig.normalizeNumbers(scenario.config());
+        // Scenario settings aggregate validated generation parameters and separate Java-owned planning metadata.
+        config.put("algorithm",initialAlgorithm);
+        state.load(scenario.seed(),config,scenario.date(),modelAt,realAt,speed);entities.flush();
     }
 
     @Override public void clearSubjectData() {
