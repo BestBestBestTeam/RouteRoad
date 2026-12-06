@@ -53,17 +53,22 @@ public class ScenarioLoadOperation implements CommandHandler {
         Object seed=input.parameters().get("seed");int selected=seed==null?seeds.nextInt():((Number)seed).intValue();
         var resolved=new LinkedHashMap<String,Object>();resolved.put("date",date.toString());resolved.put("seed",selected);
         resolved.put("config",settings.generatorConfig());resolved.put("model_start_at",settings.dayStart(date).toString());
+        resolved.put("initial_algorithm",settings.initialAlgorithm());
         resolved.put("speed",settings.speed());resolved.put("zone",settings.zone().getId());return resolved;
     }
     private ScenarioGenerationRequest request(CommandRecord command) {
         var value=documents.section(command.request(),"resolved");
-        return new ScenarioGenerationRequest(LocalDate.parse(value.get("date").toString()),((Number)value.get("seed")).intValue(),documents.object(value.get("config")));
+        var config=documents.object(value.get("config"));
+        // Previously accepted commands may still store planning metadata inside resolved.config.
+        config.remove("algorithm");
+        return new ScenarioGenerationRequest(LocalDate.parse(value.get("date").toString()),((Number)value.get("seed")).intValue(),config);
     }
     @Override public Object compute(CommandRecord command) {
         var client=generator.getIfAvailable();if(client==null)throw unavailable();
-        var generated=client.generate(request(command));
+        var request=request(command);
+        var generated=client.generate(request);
         var resolved=documents.section(command.request(),"resolved");
-        validator.validate(generated,request(command),ZoneId.of(resolved.get("zone").toString()));
+        validator.validate(generated,request,ZoneId.of(resolved.get("zone").toString()));
         // Copy the validated response: a client must not mutate collections while the apply transaction is waiting.
         return documents.tree(generated);
     }
@@ -72,7 +77,10 @@ public class ScenarioLoadOperation implements CommandHandler {
         var resolved=documents.section(command.request(),"resolved");
         var generated=documentsValue(computed);
         validator.validate(generated,request(command),ZoneId.of(resolved.get("zone").toString()));
-        writer.load(command.scenarioId(),generated,Instant.parse(resolved.get("model_start_at").toString()),realClock.instant(),((Number)resolved.get("speed")).doubleValue());
+        String initialAlgorithm=resolved.getOrDefault("initial_algorithm",
+                documents.object(resolved.get("config")).getOrDefault("algorithm","greedy")).toString();
+        writer.load(command.scenarioId(),generated,Instant.parse(resolved.get("model_start_at").toString()),realClock.instant(),
+                ((Number)resolved.get("speed")).doubleValue(),initialAlgorithm);
         var loaded=clock.get(null).orElseThrow().clock();
         events.append(BusinessEventType.DATA_LOADED,generated.date(),null,null,actor,loaded.now(),loaded,"Сценарий загружен",
                 Map.of("command_id",command.id(),"seed",generated.seed(),"orders_count",generated.orders().size(),"couriers_count",generated.couriers().size()));

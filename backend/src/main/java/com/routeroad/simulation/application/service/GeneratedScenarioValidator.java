@@ -19,10 +19,13 @@ public class GeneratedScenarioValidator {
     public GeneratedScenarioValidator(DemoSettings settings,CommandDocuments documents) {this.settings=settings;this.documents=documents;}
     public void validate(GeneratedScenario result,ScenarioGenerationRequest request,ZoneId zone) {
         require(result!=null && request.date().equals(result.date()) && Objects.equals(result.seed(),request.seed()));
-        require(result.config()!=null && documents.tree(result.config()).equals(documents.tree(request.config())));
+        require(sameConfig(result.config(),request.config()));
         require(result.offices()!=null && result.offices().size()==1);
         require(result.couriers()!=null && result.couriers().size()<=settings.maxCouriers);
         require(result.orders()!=null && result.orders().size()<=settings.maxOrders);
+        count(request.config(),"n_offices",result.offices().size());
+        count(request.config(),"n_couriers",result.couriers().size());
+        count(request.config(),"n_orders",result.orders().size());
         unique(result.offices(),GeneratedScenario.Office::id);unique(result.couriers(),GeneratedScenario.Courier::id);unique(result.orders(),GeneratedScenario.Order::id);
         var office=result.offices().getFirst();text(office.name());text(office.address());coordinates(office.lat(),office.lon());
         for(var c:result.couriers()) {
@@ -39,6 +42,16 @@ public class GeneratedScenarioValidator {
             require(request.date().equals(o.serviceDate()) && Long.valueOf(1).equals(o.version()));
         }
         // Вмещаемость в смены и достижимость окна намеренно не проверяются: это задача расчётчика.
+    }
+    private static boolean sameConfig(Map<String,Object> actual,Map<String,Object> expected) {
+        if(actual==null)return false;
+        try {
+            return ScenarioGeneratorConfig.normalizeNumbers(actual).equals(ScenarioGeneratorConfig.normalizeNumbers(expected));
+        } catch(RuntimeException invalid) { return false; }
+    }
+    private static void count(Map<String,Object> config,String field,int actual) {
+        // Other import clients may omit generation parameters; the production request always has all five fields.
+        if(config.containsKey(field))require(((Number)ScenarioGeneratorConfig.normalizeNumbers(config).get(field)).intValue()==actual);
     }
     private static <T> void unique(List<T> values,Function<T,UUID> id) {
         var seen=new HashSet<UUID>();for(var value:values)require(value!=null && id.apply(value)!=null && seen.add(id.apply(value)));

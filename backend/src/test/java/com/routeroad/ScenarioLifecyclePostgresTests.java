@@ -34,7 +34,8 @@ import static org.mockito.Mockito.doAnswer;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
-@SpringBootTest(properties={"routeroad.demo.enabled=true","routeroad.demo.workday-start=08:00","routeroad.demo.speed=0","routeroad.commands.worker.enabled=false"})
+@SpringBootTest(properties={"routeroad.demo.enabled=true","routeroad.demo.workday-start=08:00","routeroad.demo.speed=0","routeroad.commands.worker.enabled=false",
+        "routeroad.demo.generator-config={\"n_orders\":2,\"n_couriers\":1}"})
 @AutoConfigureMockMvc
 @ActiveProfiles("local")
 @EnabledIfEnvironmentVariable(named="ROUTEROAD_REPOSITORY_TESTS",matches="true")
@@ -74,6 +75,7 @@ class ScenarioLifecyclePostgresTests {
     @Autowired EntityManager entities;
     @Autowired PlatformTransactionManager transactions;
     @MockitoSpyBean JpaScenarioWriter writer;
+    @MockitoSpyBean com.routeroad.simulation.config.DemoSettings settings;
     final String password=UUID.randomUUID().toString();
     UUID generation;
     @BeforeEach void setup(){
@@ -136,6 +138,10 @@ class ScenarioLifecyclePostgresTests {
         assertThat(generator.calls).hasSize(1);
     }
     @Test void zeroOrderScenarioIsLoadedAndCannotBeOverwritten() throws Exception {
+        // The general import remains able to accept an empty scenario from another client.
+        // This bypasses only Python's 1..200 generation limit, not validation of returned counts.
+        var config=new LinkedHashMap<>(settings.generatorConfig());config.put("n_orders",0);
+        org.mockito.Mockito.doReturn(config).when(settings).generatorConfig();
         generator.behavior=r->GeneratedScenarioFixture.withOrders(GeneratedScenarioFixture.generate(r),List.of());
         var client=login("lifecycle-dispatcher");var op=load(client,UUID.randomUUID(),0);executeLoad();
         assertThat(store.find(op).orElseThrow().result().get("orders_count").asInt()).isZero();
@@ -165,7 +171,7 @@ class ScenarioLifecyclePostgresTests {
     }
     @Test void sqlFailureAfterAllInsertsRollsBackScenarioAndClock() throws Exception {
         doAnswer(call->{call.callRealMethod();throw new IllegalStateException("forced after insert");}).when((JpaScenarioWriter)org.springframework.test.util.AopTestUtils.getUltimateTargetObject(writer))
-                .load(org.mockito.ArgumentMatchers.any(),org.mockito.ArgumentMatchers.any(),org.mockito.ArgumentMatchers.any(),org.mockito.ArgumentMatchers.any(),org.mockito.ArgumentMatchers.anyDouble());
+                .load(org.mockito.ArgumentMatchers.any(),org.mockito.ArgumentMatchers.any(),org.mockito.ArgumentMatchers.any(),org.mockito.ArgumentMatchers.any(),org.mockito.ArgumentMatchers.anyDouble(),org.mockito.ArgumentMatchers.anyString());
         var client=login("lifecycle-dispatcher");var op=load(client,UUID.randomUUID(),42);executeLoad();assertFailedAndEmpty(op,"INTERNAL_ERROR");
         assertThat(jdbc.queryForObject("select revision from scenario_state",Long.class)).isEqualTo(1);
     }

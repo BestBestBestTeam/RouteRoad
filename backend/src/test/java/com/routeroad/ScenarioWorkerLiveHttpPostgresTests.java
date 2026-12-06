@@ -26,6 +26,7 @@ import static org.assertj.core.api.Assertions.*;
 /** TCP, cookie-сессии и настоящий worker; генератор — единственная тестовая граница интеграции. */
 @SpringBootTest(webEnvironment=SpringBootTest.WebEnvironment.RANDOM_PORT,properties={
         "routeroad.demo.enabled=true","routeroad.demo.workday-start=08:00","routeroad.commands.worker.enabled=true",
+        "routeroad.demo.generator-config={\"n_orders\":2,\"n_couriers\":1}",
         "routeroad.commands.poll-delay-ms=100","routeroad.commands.lease-seconds=2",
         "routeroad.bootstrap.dispatcher.enabled=true","routeroad.bootstrap.dispatcher.login=live-dispatcher",
         "routeroad.bootstrap.dispatcher.name=Live dispatcher","routeroad.bootstrap.scenario.enabled=true",

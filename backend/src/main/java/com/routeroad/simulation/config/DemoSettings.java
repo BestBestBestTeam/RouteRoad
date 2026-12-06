@@ -2,6 +2,7 @@ package com.routeroad.simulation.config;
 
 import com.routeroad.shared.application.CommandDocuments;
 import com.routeroad.shared.application.exception.CommandException;
+import com.routeroad.simulation.application.interfaces.ScenarioGeneratorConfig;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Component;
@@ -44,10 +45,26 @@ public class DemoSettings {
         return date.atTime(LocalTime.parse(start)).atZone(zone).toInstant();
     }
     public Map<String,Object> generatorConfig() {
+        try {
+            var values=configuredValues();
+            initialAlgorithm(values);
+            values.remove("algorithm");
+            return ScenarioGeneratorConfig.effective(values).asMap();
+        } catch(RuntimeException invalid) {
+            throw new CommandException(400,"VALIDATION_ERROR","Некорректная конфигурация генератора");
+        }
+    }
+    /** Java-owned initial selection; retained for compatibility with the earlier server setting. */
+    public String initialAlgorithm() { return initialAlgorithm(configuredValues()); }
+    private String initialAlgorithm(Map<String,Object> values) {
+        Object value=values.getOrDefault("algorithm","greedy");
+        if(!(value instanceof String algorithm) || !Set.of("greedy","ortools").contains(algorithm))
+            throw new CommandException(400,"VALIDATION_ERROR","Некорректная настройка алгоритма");
+        return algorithm;
+    }
+    private Map<String,Object> configuredValues() {
         var tree=json.readTree(config);
-        if(!tree.isObject())throw new IllegalStateException("Generator config must be an object");
-        var result=documents.object(tree);result.putIfAbsent("algorithm","greedy");
-        if(!Set.of("greedy","ortools").contains(result.get("algorithm")))throw new IllegalStateException("Invalid default algorithm");
-        return result;
+        if(tree==null || !tree.isObject())throw new IllegalArgumentException("Generator config must be an object");
+        return documents.object(tree);
     }
 }
