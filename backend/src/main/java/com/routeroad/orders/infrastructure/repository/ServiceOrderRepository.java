@@ -3,21 +3,21 @@ package com.routeroad.orders.infrastructure.repository;
 import com.routeroad.orders.infrastructure.entity.ServiceOrderEntity;
 import com.routeroad.orders.infrastructure.projection.OrderListRow;
 import com.routeroad.orders.infrastructure.sql.OrderReadSql;
+import java.time.LocalDate;
+import java.util.Optional;
+import java.util.UUID;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
-import java.time.LocalDate;
-import java.util.Optional;
-import java.util.UUID;
-
 public interface ServiceOrderRepository extends JpaRepository<ServiceOrderEntity, UUID> {
 
     Optional<ServiceOrderEntity> findByNumber(String number);
 
     Page<ServiceOrderEntity> findByServiceDate(LocalDate serviceDate, Pageable pageable);
+
     interface WorkdayOrderCounts {
         long getOrdersTotal();
 
@@ -30,13 +30,22 @@ public interface ServiceOrderRepository extends JpaRepository<ServiceOrderEntity
     WorkdayOrderCounts findWorkdayOrderCounts(@Param("date") LocalDate date);
 
     @Query(value = OrderReadSql.ROWS, nativeQuery = true)
-    java.util.List<OrderListRow> findOrderList(@Param("date") LocalDate date, @Param("search") String search,
-            @Param("status") String status, @Param("courierId") UUID courierId, @Param("assigned") Boolean assigned,
-            @Param("limit") int limit, @Param("offset") long offset);
+    java.util.List<OrderListRow> findOrderList(
+            @Param("date") LocalDate date,
+            @Param("search") String search,
+            @Param("status") String status,
+            @Param("courierId") UUID courierId,
+            @Param("assigned") Boolean assigned,
+            @Param("limit") int limit,
+            @Param("offset") long offset);
 
     @Query(value = OrderReadSql.TOTAL, nativeQuery = true)
-    long countOrderList(@Param("date") LocalDate date, @Param("search") String search,
-            @Param("status") String status, @Param("courierId") UUID courierId, @Param("assigned") Boolean assigned);
+    long countOrderList(
+            @Param("date") LocalDate date,
+            @Param("search") String search,
+            @Param("status") String status,
+            @Param("courierId") UUID courierId,
+            @Param("assigned") Boolean assigned);
 
     @Query(value = OrderReadSql.DAY, nativeQuery = true)
     java.util.List<OrderListRow> findDay(@Param("date") LocalDate date);
@@ -52,8 +61,10 @@ public interface ServiceOrderRepository extends JpaRepository<ServiceOrderEntity
 
         boolean getDayRefused();
     }
+
     @Query(value = OrderReadSql.SCHEDULE, nativeQuery = true)
-    java.util.List<ScheduleOrderRow> findSchedule(@Param("courierId") UUID courierId, @Param("date") LocalDate date);
+    java.util.List<ScheduleOrderRow> findSchedule(
+            @Param("courierId") UUID courierId, @Param("date") LocalDate date);
 
     interface ActionState {
         boolean getAwaitingDecision();
@@ -62,14 +73,23 @@ public interface ServiceOrderRepository extends JpaRepository<ServiceOrderEntity
 
         boolean getDayRefused();
     }
-    @Query(value = """
+
+    @Query(
+            value =
+                    """
             SELECT EXISTS (SELECT 1 FROM business_event e WHERE e.type = 'ORDER_REFUSED'
                     AND e.order_id = :orderId AND e.courier_id = :courierId) AS "orderRefused",
                 EXISTS (SELECT 1 FROM business_event e WHERE e.type = 'COURIER_REFUSED'
                     AND e.courier_id = :courierId AND e.service_date = :date) AS "dayRefused",
-            """ + com.routeroad.execution.infrastructure.sql.ReassignmentReadSql.AWAITING_DECISION + """
+            """
+                            + com.routeroad.execution.infrastructure.sql.ReassignmentReadSql
+                                    .AWAITING_DECISION
+                            + """
             AS "awaitingDecision"
-            """, nativeQuery = true)
-    ActionState findActionContext(@Param("orderId") UUID orderId, @Param("courierId") UUID courierId,
-                              @Param("date") LocalDate date);
+            """,
+            nativeQuery = true)
+    ActionState findActionContext(
+            @Param("orderId") UUID orderId,
+            @Param("courierId") UUID courierId,
+            @Param("date") LocalDate date);
 }

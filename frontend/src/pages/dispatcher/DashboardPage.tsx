@@ -15,6 +15,7 @@ import { useWorkdayStore } from '@/stores/workdayStore';
 import { useSchedule, useWorkdayMap, useWorkdaySummary } from '@/hooks/useWorkdayQueries';
 import { usePagedQuery } from '@/hooks/usePagedQuery';
 import { DEFAULT_REQUEST_QUERY, DEFAULT_REPRESENTATIVE_QUERY } from '@/utils/workdayQuery';
+import { apiConfig } from '@/config/api';
 
 export default function DashboardPage() {
   const navigate = useNavigate();
@@ -35,7 +36,11 @@ export default function DashboardPage() {
     <div className="space-y-6 p-4 md:p-6">
       <PageHeader
         title="Рабочий день"
-        description="Загрузите заявки и постройте маршруты на сегодня"
+        description={
+          apiConfig.mocking
+            ? 'Загрузите заявки и постройте маршруты на сегодня'
+            : 'Заявки и представители учебного дня'
+        }
       >
         <WorkdayToolbar />
       </PageHeader>
@@ -44,7 +49,11 @@ export default function DashboardPage() {
       {summary.data?.counts.total === 0 && (
         <EmptyState
           title="Рабочий день ещё не подготовлен"
-          description="Начните с загрузки заявок. Затем постройте маршруты."
+          description={
+            apiConfig.mocking
+              ? 'Начните с загрузки заявок. Затем постройте маршруты.'
+              : 'Загрузите заявки, чтобы увидеть встречи и представителей.'
+          }
         />
       )}
       <VisitAssignment>

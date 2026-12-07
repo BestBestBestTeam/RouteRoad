@@ -1,18 +1,19 @@
 package com.routeroad.execution.infrastructure.repository;
 
 import com.routeroad.execution.infrastructure.entity.BusinessEventEntity;
+import java.time.LocalDate;
+import java.util.Optional;
+import java.util.UUID;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.repository.Repository;
 
-import java.time.LocalDate;
-import java.util.Optional;
-import java.util.UUID;
-
 public interface BusinessEventRepository extends Repository<BusinessEventEntity, UUID> {
 
-    boolean existsByTypeAndCourierIdAndServiceDate(com.routeroad.execution.domain.BusinessEventType type,
-                                                  UUID courierId, LocalDate serviceDate);
+    boolean existsByTypeAndCourierIdAndServiceDate(
+            com.routeroad.execution.domain.BusinessEventType type,
+            UUID courierId,
+            LocalDate serviceDate);
 
     <S extends BusinessEventEntity> S save(S entity);
 

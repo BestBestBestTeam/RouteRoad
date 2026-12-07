@@ -6,13 +6,12 @@ import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
-import org.hibernate.annotations.JdbcTypeCode;
-import org.hibernate.type.SqlTypes;
-
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.Map;
 import java.util.UUID;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 
 @Entity
 @Table(name = "scenario_state")
@@ -47,8 +46,7 @@ public class ScenarioStateEntity {
     @Column(name = "revision", nullable = false)
     private Long revision;
 
-    protected ScenarioStateEntity() {
-    }
+    protected ScenarioStateEntity() {}
 
     public ScenarioStateEntity(
             UUID scenarioId,
@@ -69,9 +67,20 @@ public class ScenarioStateEntity {
         this.revision = revision;
     }
 
-    public void load(Integer seed,Map<String,Object> config,LocalDate date,Instant modelAt,Instant realAt,double speed) {
-        this.seed=seed;this.config=config;this.serviceDate=date;this.modelAnchorAt=modelAt;
-        this.realAnchorAt=realAt;this.speed=speed;this.revision=Math.addExact(this.revision,1);
+    public void load(
+            Integer seed,
+            Map<String, Object> config,
+            LocalDate date,
+            Instant modelAt,
+            Instant realAt,
+            double speed) {
+        this.seed = seed;
+        this.config = config;
+        this.serviceDate = date;
+        this.modelAnchorAt = modelAt;
+        this.realAnchorAt = realAt;
+        this.speed = speed;
+        this.revision = Math.addExact(this.revision, 1);
     }
 
     public UUID getScenarioId() {

@@ -6,11 +6,10 @@ import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
-import org.hibernate.annotations.JdbcTypeCode;
-import org.hibernate.type.SqlTypes;
-
 import java.time.Instant;
 import java.util.UUID;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 
 @Entity
 @Table(name = "courier")
@@ -49,12 +48,18 @@ public class CourierEntity {
     @Column(name = "is_available", nullable = false)
     private Boolean available;
 
-    protected CourierEntity() {
-    }
+    protected CourierEntity() {}
 
-    public CourierEntity(UUID id, String name, UUID officeId, Instant shiftStart,
-                         Instant shiftEnd, Double positionLat, Double positionLon,
-                         Instant positionAt, Boolean available) {
+    public CourierEntity(
+            UUID id,
+            String name,
+            UUID officeId,
+            Instant shiftStart,
+            Instant shiftEnd,
+            Double positionLat,
+            Double positionLon,
+            Instant positionAt,
+            Boolean available) {
         this.id = id;
         this.name = name;
         this.officeId = officeId;

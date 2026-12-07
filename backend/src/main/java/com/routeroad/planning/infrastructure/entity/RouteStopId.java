@@ -4,7 +4,6 @@ import jakarta.persistence.Access;
 import jakarta.persistence.AccessType;
 import jakarta.persistence.Column;
 import jakarta.persistence.Embeddable;
-
 import java.io.Serializable;
 import java.util.Objects;
 import java.util.UUID;
@@ -20,8 +19,7 @@ public class RouteStopId implements Serializable {
     @Column(name = "sequence", nullable = false, updatable = false)
     private Integer sequence;
 
-    protected RouteStopId() {
-    }
+    protected RouteStopId() {}
 
     public RouteStopId(UUID routeId, Integer sequence) {
         this.routeId = Objects.requireNonNull(routeId, "routeId");
@@ -44,8 +42,7 @@ public class RouteStopId implements Serializable {
         if (!(other instanceof RouteStopId that)) {
             return false;
         }
-        return Objects.equals(routeId, that.routeId)
-                && Objects.equals(sequence, that.sequence);
+        return Objects.equals(routeId, that.routeId) && Objects.equals(sequence, that.sequence);
     }
 
     @Override

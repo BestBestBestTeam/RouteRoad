@@ -9,14 +9,13 @@ import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
-import org.hibernate.annotations.Immutable;
-import org.hibernate.annotations.JdbcTypeCode;
-import org.hibernate.type.SqlTypes;
-
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.Map;
 import java.util.UUID;
+import org.hibernate.annotations.Immutable;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 
 /** Событие только для добавления. В JSONB хранятся сведения конкретного события, например идентификаторы затронутых заявок и снимки профилей авторов. */
 @Entity
@@ -64,10 +63,11 @@ public class BusinessEventEntity {
     @Column(name = "activation_seq", updatable = false)
     private Long activationSeq;
 
-    public Long getActivationSeq() { return activationSeq; }
-
-    protected BusinessEventEntity() {
+    public Long getActivationSeq() {
+        return activationSeq;
     }
+
+    protected BusinessEventEntity() {}
 
     public BusinessEventEntity(
             UUID id,
@@ -92,10 +92,29 @@ public class BusinessEventEntity {
         this.payload = payload;
     }
 
-    public BusinessEventEntity(UUID id, BusinessEventType type, LocalDate serviceDate,
-            UUID orderId, UUID courierId, UUID actorId, Instant occurredAt, Instant createdAt,
-            String reason, Map<String, Object> payload, Long activationSeq) {
-        this(id, type, serviceDate, orderId, courierId, actorId, occurredAt, createdAt, reason, payload);
+    public BusinessEventEntity(
+            UUID id,
+            BusinessEventType type,
+            LocalDate serviceDate,
+            UUID orderId,
+            UUID courierId,
+            UUID actorId,
+            Instant occurredAt,
+            Instant createdAt,
+            String reason,
+            Map<String, Object> payload,
+            Long activationSeq) {
+        this(
+                id,
+                type,
+                serviceDate,
+                orderId,
+                courierId,
+                actorId,
+                occurredAt,
+                createdAt,
+                reason,
+                payload);
         this.activationSeq = activationSeq;
     }
 

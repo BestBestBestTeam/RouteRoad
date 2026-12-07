@@ -7,6 +7,7 @@ import { AlertOrderPreview } from './AlertOrderPreview';
 import type { WorkdayAlert } from '@/types/workday';
 import type { PageResult } from '@/types/workdayQuery';
 import { formatEventDate } from '@/utils/history';
+import { apiConfig } from '@/config/api';
 
 /** Карточка группы сохраняет отдельный результат каждой заявки и общий срок решения. */
 export function AlertCard({
@@ -84,7 +85,7 @@ export function AlertCard({
             speed={data.clockSpeed}
           />
         )}
-        {alert.availableActions.includes('AUTO_REASSIGN') && (
+        {apiConfig.mocking && alert.availableActions.includes('AUTO_REASSIGN') && (
           <Button className="w-full" disabled={busy} onClick={() => auto.run(alert.id)}>
             {auto.isPending ? 'Перераспределяем…' : 'Распределить автоматически'}
           </Button>

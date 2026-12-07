@@ -18,5 +18,6 @@ public interface AccountStore {
 
     boolean lockCurrentScenario(UUID scenarioId);
 
-    Account create(String login, String passwordHash, String name, AppUserRole role, UUID courierId);
+    Account create(
+            String login, String passwordHash, String name, AppUserRole role, UUID courierId);
 }

@@ -7,6 +7,7 @@ export const positionSchema = z.object({ lat: z.number(), lon: z.number(), at: t
 export const courierSchema = z.object({
   id: uuid,
   name: z.string(),
+  login: z.string().optional(),
   office_id: uuid,
   shift_start: timestamp,
   shift_end: timestamp,

@@ -9,15 +9,15 @@ import com.routeroad.orders.application.reader.OrderReader;
 import com.routeroad.orders.domain.RepresentativeOrderActions;
 import com.routeroad.orders.domain.ServiceOrderStatus;
 import com.routeroad.shared.domain.AppUserRole;
-import com.routeroad.simulation.application.service.ScenarioClockQuery;
 import com.routeroad.simulation.application.exception.ScenarioNotInitializedException;
+import com.routeroad.simulation.application.service.ScenarioClockQuery;
+import java.time.LocalDate;
+import java.util.List;
+import java.util.UUID;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
-import java.time.LocalDate;
-import java.util.List;
-import java.util.UUID;
 
 @Service
 public class CourierScheduleService {
@@ -26,8 +26,11 @@ public class CourierScheduleService {
     private final ScenarioClockQuery scenario;
     private final AccountService accounts;
 
-    public CourierScheduleService(CourierScheduleReader reader, OrderReader orders,
-                                  ScenarioClockQuery scenario, AccountService accounts) {
+    public CourierScheduleService(
+            CourierScheduleReader reader,
+            OrderReader orders,
+            ScenarioClockQuery scenario,
+            AccountService accounts) {
         this.reader = reader;
         this.orders = orders;
         this.scenario = scenario;
@@ -44,17 +47,55 @@ public class CourierScheduleService {
         var courier = reader.findCourier(id).orElseThrow(CourierNotFoundException::new);
         var context = scenario.get(date).orElseThrow(ScenarioNotInitializedException::new);
         boolean currentDay = context.date().equals(context.scenarioDate());
-        var scheduled = orders.findSchedule(id, context.date(), !representative && currentDay, context.clock().now());
-        var views = scheduled.stream().map(item -> item.order().withActions(representative
-                ? RepresentativeOrderActions.forOrder(item.order().status(), currentDay,
-                        item.context().orderRefused(), item.context().dayRefused(), item.context().awaitingDecision())
-                : item.order().availableActions())).toList();
+        var scheduled =
+                orders.findSchedule(
+                        id, context.date(), !representative && currentDay, context.clock().now());
+        var views =
+                scheduled.stream()
+                        .map(
+                                item ->
+                                        item.order()
+                                                .withActions(
+                                                        representative
+                                                                ? RepresentativeOrderActions
+                                                                        .forOrder(
+                                                                                item.order()
+                                                                                        .status(),
+                                                                                currentDay,
+                                                                                item.context()
+                                                                                        .orderRefused(),
+                                                                                item.context()
+                                                                                        .dayRefused(),
+                                                                                item.context()
+                                                                                        .awaitingDecision())
+                                                                : item.order().availableActions()))
+                        .toList();
         var details = reader.details(courier, context.date(), views);
-        var courierView = new CourierView(courier.id(), courier.name(), courier.officeId(),
-                courier.shiftStart(), courier.shiftEnd(), courier.position(), courier.available(), views.size(),
-                (int) views.stream().filter(o -> o.dayStatus() == ServiceOrderStatus.COMPLETED).count(),
-                details.openAlertCount(), representative && currentDay && courier.available() && !details.dayRefused()
-                        ? List.of("REFUSE_WORKDAY") : List.of());
-        return new ScheduleView(context.date(), courierView, details.route(), views, details.offices(), context.clock());
+        var courierView =
+                new CourierView(
+                        courier.id(),
+                        courier.name(),
+                        courier.officeId(),
+                        courier.shiftStart(),
+                        courier.shiftEnd(),
+                        courier.position(),
+                        courier.available(),
+                        views.size(),
+                        (int)
+                                views.stream()
+                                        .filter(o -> o.dayStatus() == ServiceOrderStatus.COMPLETED)
+                                        .count(),
+                        details.openAlertCount(),
+                        representative && currentDay && courier.available() && !details.dayRefused()
+                                ? List.of("REFUSE_WORKDAY")
+                                : List.of(),
+                        null);
+        return new ScheduleView(
+                context.date(),
+                courierView,
+                details.route(),
+                views,
+                details.offices(),
+                context.clock());
     }
 }

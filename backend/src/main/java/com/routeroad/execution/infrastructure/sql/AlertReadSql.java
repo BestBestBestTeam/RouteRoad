@@ -3,7 +3,9 @@ package com.routeroad.execution.infrastructure.sql;
 /** Сначала отбирает уникальные заголовки. Совпадение по одному элементу не сокращает состав группы в ответе. */
 public final class AlertReadSql {
     private AlertReadSql() {}
-    private static final String FILTER = """
+
+    private static final String FILTER =
+            """
             FROM alert al LEFT JOIN courier c ON c.id = al.courier_id
             WHERE al.service_date = :date
                 AND (CAST(:status AS text) IS NULL OR al.status = :status)
@@ -19,6 +21,8 @@ public final class AlertReadSql {
                             OR lower(o.address) LIKE :search ESCAPE '!')))
             """;
     public static final String TOTAL = "SELECT count(*) " + FILTER;
-    public static final String IDS = "SELECT al.id " + FILTER
-            + " ORDER BY al.created_at DESC, al.id ASC LIMIT :limit OFFSET :offset";
+    public static final String IDS =
+            "SELECT al.id "
+                    + FILTER
+                    + " ORDER BY al.created_at DESC, al.id ASC LIMIT :limit OFFSET :offset";
 }

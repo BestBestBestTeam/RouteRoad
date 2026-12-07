@@ -17,14 +17,26 @@ public class SessionAuthentication {
     private final AuthenticationManager manager;
     private final SecurityContextRepository contexts;
     private final HttpSessionCsrfTokenRepository tokens;
-    public SessionAuthentication(AuthenticationManager manager, SecurityContextRepository contexts,
-                                 HttpSessionCsrfTokenRepository tokens) {
-        this.manager = manager; this.contexts = contexts; this.tokens = tokens;
+
+    public SessionAuthentication(
+            AuthenticationManager manager,
+            SecurityContextRepository contexts,
+            HttpSessionCsrfTokenRepository tokens) {
+        this.manager = manager;
+        this.contexts = contexts;
+        this.tokens = tokens;
     }
 
-    public String login(String login, String password, HttpServletRequest request, HttpServletResponse response) {
-        var authentication = manager.authenticate(UsernamePasswordAuthenticationToken.unauthenticated(login, password));
-        new ChangeSessionIdAuthenticationStrategy().onAuthentication(authentication, request, response);
+    public String login(
+            String login,
+            String password,
+            HttpServletRequest request,
+            HttpServletResponse response) {
+        var authentication =
+                manager.authenticate(
+                        UsernamePasswordAuthenticationToken.unauthenticated(login, password));
+        new ChangeSessionIdAuthenticationStrategy()
+                .onAuthentication(authentication, request, response);
         var context = SecurityContextHolder.createEmptyContext();
         context.setAuthentication(authentication);
         SecurityContextHolder.setContext(context);

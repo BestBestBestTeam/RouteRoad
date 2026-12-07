@@ -7,6 +7,7 @@ export function mapRepresentative(courier: CourierDto): Representative {
   return {
     id: courier.id,
     name: courier.name,
+    login: courier.login,
     shortName: courier.name
       .split(' ')
       .map((namePart, index) => (index ? namePart.charAt(0) + '.' : namePart))

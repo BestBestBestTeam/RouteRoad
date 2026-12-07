@@ -6,5 +6,6 @@ import java.util.Optional;
 /** Постоянный барьер защищает и смену поколения, и подготовку самого первого сценария. */
 public interface ScenarioMutationGuard {
     Optional<ScenarioReader.Scenario> lock();
+
     void requireHeld();
 }

@@ -9,6 +9,7 @@ import { Avatar } from '@/components/ui/Avatar';
 import { Icon } from '@/components/ui/Icon';
 import { WorkdayMap } from '@/components/map/WorkdayMap';
 import { VisitActionPanel } from '@/components/representative/VisitActionPanel';
+import { apiConfig } from '@/config/api';
 
 export default function MeetingPage() {
   const { orderId } = useParams<{ orderId: string }>();
@@ -144,7 +145,7 @@ export default function MeetingPage() {
           {result.error && (
             <QueryFeedback loading={false} error={result.error} retry={result.refetch} />
           )}
-          <VisitActionPanel visit={visit} />
+          {apiConfig.mocking && <VisitActionPanel visit={visit} />}
         </div>
       </div>
     </section>

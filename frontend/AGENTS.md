@@ -4,8 +4,8 @@
 
 - Общаться по-русски; различать реализованное, демо и предложения.
 - React/TypeScript UI использует HTTP-клиент, TanStack Query и отдельный режим MSW.
-  В Java есть сессия и чтения рабочего дня. Доступность бизнес-команд сверять
-  по контроллерам. PWA, IndexedDB и офлайн-синхронизация остаются планом.
+  Java поддерживает сессию, чтения, загрузку учебного дня через Python и сброс.
+  Остальные команды сверять по контроллерам. PWA, IndexedDB и офлайн-синхронизация остаются планом.
 - Перед предметными изменениями читать [vision](../docs/vision.md),
   [решения](../docs/decisions.md) и [архитектуру](docs/frontend-architecture.md).
   `vision.md` не изменять без прямого указания пользователя.
@@ -124,15 +124,15 @@
 Node 24.x, npm, один `package-lock.json`. При блокировке `npm.ps1` использовать
 `npm.cmd`, не менять ExecutionPolicy. Запуск — в [README](README.md).
 
-| Команда                                   | Назначение                                                         |
-| ----------------------------------------- | ------------------------------------------------------------------ |
-| `npm ci` / `npm run dev`                  | Зависимости / Vite на 5173                                         |
-| `npm run dev:mock` / `npm run dev:api`    | HTTP с MSW / HTTP с настоящей Java                                 |
-| `npm run test:api`                        | HTTP-клиент и MSW в Node без Java/браузера                         |
-| `npm run typecheck` / `npm run lint`      | Типы / ESLint и границы импортов                                   |
-| `npm run format:check` / `npm run format` | Проверка / применение Prettier                                     |
-| `npm run build` / `npm run preview`       | Проверка типов и сборка / просмотр `dist`                          |
-| `docker compose up --build -d`            | Из корня RouteRoad после настройки `.env`: Nginx, Java, PostgreSQL |
+| Команда                                   | Назначение                                                                            |
+| ----------------------------------------- | ------------------------------------------------------------------------------------- |
+| `npm ci` / `npm run dev`                  | Зависимости / Vite на 5173                                                            |
+| `npm run dev:mock` / `npm run dev:api`    | HTTP с MSW / HTTP с настоящей Java                                                    |
+| `npm run test:api`                        | HTTP-клиент и MSW в Node без Java/браузера                                            |
+| `npm run typecheck` / `npm run lint`      | Типы / ESLint и границы импортов                                                      |
+| `npm run format:check` / `npm run format` | Проверка / применение Prettier                                                        |
+| `npm run build` / `npm run preview`       | Проверка типов и сборка / просмотр `dist`                                             |
+| `docker compose up --build -d`            | Из корня RouteRoad после настройки `.env`: Nginx, Java, PostgreSQL и генератор Python |
 
 Выбирать проверки по изменению: для кода typecheck/lint/format/build и значимые
 браузерные сценарии; для документации достаточно форматирования и сверки ссылок.

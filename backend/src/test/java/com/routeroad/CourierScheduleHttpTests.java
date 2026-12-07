@@ -90,7 +90,7 @@ class CourierScheduleHttpTests {
         return new com.routeroad.couriers.api.dto.CourierView(UUID.randomUUID(),"Courier",UUID.randomUUID(),
                 Instant.parse("2026-11-15T07:00:00Z"),Instant.parse("2026-11-15T16:00:00Z"),
                 positioned ? new com.routeroad.shared.api.dto.Position(55,82,Instant.parse("2026-11-15T07:00:00Z")) : null,
-                true,4,1,2,List.of());
+                true,4,1,2,List.of(),null);
     }
 
     private MockHttpSession login(String login) throws Exception {

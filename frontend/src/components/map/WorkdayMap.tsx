@@ -74,7 +74,7 @@ export function WorkdayMap({
     }
 
     for (const route of visibleRoutes) {
-      for (const [lon, lat] of route.geometry.coordinates) {
+      for (const [lon, lat] of route.geometry?.coordinates ?? []) {
         positions.push([lat, lon]);
       }
     }
@@ -110,17 +110,20 @@ export function WorkdayMap({
           zoomOutTitle="Уменьшить карту"
         />
         <MapViewport points={points} selectedPoint={selectedPoint} />
-        {visibleRoutes.map((route) => (
-          <Polyline
-            key={route.id}
-            positions={route.geometry.coordinates.map(([lon, lat]) => [lat, lon])}
-            pathOptions={{
-              color: routeColors[routes.indexOf(route) % routeColors.length],
-              weight: 4,
-              opacity: 0.85,
-            }}
-          />
-        ))}
+        {visibleRoutes.map(
+          (route) =>
+            route.geometry && (
+              <Polyline
+                key={route.id}
+                positions={route.geometry.coordinates.map(([lon, lat]) => [lat, lon])}
+                pathOptions={{
+                  color: routeColors[routes.indexOf(route) % routeColors.length],
+                  weight: 4,
+                  opacity: 0.85,
+                }}
+              />
+            ),
+        )}
         {visibleOffices.map((item) => (
           <OfficeMapMarker key={item.id} office={item} />
         ))}

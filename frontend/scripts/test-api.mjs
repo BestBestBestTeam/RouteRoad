@@ -63,12 +63,26 @@ try {
     18,
     'idempotent load must not duplicate orders',
   );
+  const newRequests = await api.listRequests({ status: 'new' });
+  assert.equal(newRequests.total, 18);
+  assert(newRequests.items.every((order) => order.status === 'new'));
+
+  const completedRequests = await api.listRequests({ status: 'completed' });
+  assert.equal(completedRequests.total, 0);
+  assert.deepEqual(completedRequests.items, []);
+  assert.equal((await api.listRequests({ status: 'all' })).total, 18);
+
+  const statusResponse = await fetch('/api/orders?status=COMPLETED');
+  assert.equal(statusResponse.status, 200);
+  assert.equal((await statusResponse.json()).total, 0);
+
   const firstPage = await api.listRequests({ page: 1, pageSize: 10 });
   const secondPage = await api.listRequests({ page: 2, pageSize: 10 });
   assert.equal(firstPage.items.length, 10);
   assert.equal(secondPage.items.length, 8);
   assert.equal(new Set([...firstPage.items, ...secondPage.items].map((o) => o.id)).size, 18);
   assert.equal((await api.listRequests({ search: '024' })).total, 1);
+  assert((await api.listRepresentatives()).items.some(({ login }) => login === 'representative'));
   await api.buildRoutes('2026-10-26', 'ortools', command());
   assert.equal((await api.getWorkday()).algorithm, 'ortools');
   assert.equal((await api.listRequests({ status: 'assigned' })).total, 18);
@@ -77,6 +91,13 @@ try {
   assert.equal(map.routes.length, 6);
   assert.equal(map.visits.length, 18, 'map is independent of list pagination');
   assert.equal(map.routes[0].stops[0].type, 'OFFICE');
+  const mapUrl = 'http://routeroad.test/api/workday/map';
+  const mapWithoutGeometry = await interceptedFetch(mapUrl).then((response) => response.json());
+  mapWithoutGeometry.routes[0].geometry = null;
+  server.use(http.get(mapUrl, () => HttpResponse.json(mapWithoutGeometry), { once: true }));
+  const mapRouteWithoutGeometry = (await api.getMap()).routes[0];
+  assert.equal(mapRouteWithoutGeometry.geometry, null);
+  assert.deepEqual(mapRouteWithoutGeometry.stops, map.routes[0].stops);
   const deepLink = await api.getVisitDetails(secondPage.items[7].id);
   assert.equal(
     deepLink.visit.id,
@@ -113,6 +134,17 @@ try {
   const rep = await auth.login({ login: 'representative', password: 'demo' });
   const schedule = await api.getSchedule(rep.representativeId);
   assert.equal(schedule.visits.length, 4);
+  const scheduleUrl = `http://routeroad.test/api/couriers/${rep.representativeId}/schedule`;
+  const scheduleWithoutGeometry = await interceptedFetch(scheduleUrl).then((response) =>
+    response.json(),
+  );
+  scheduleWithoutGeometry.route.geometry = null;
+  server.use(
+    http.get(scheduleUrl, () => HttpResponse.json(scheduleWithoutGeometry), { once: true }),
+  );
+  const scheduleRouteWithoutGeometry = (await api.getSchedule(rep.representativeId)).route;
+  assert.equal(scheduleRouteWithoutGeometry.geometry, null);
+  assert.deepEqual(scheduleRouteWithoutGeometry.stops, schedule.route.stops);
   const ownVisit = schedule.visits[0];
   assert(ownVisit.availableActions.includes('EN_ROUTE'));
   const action = command();

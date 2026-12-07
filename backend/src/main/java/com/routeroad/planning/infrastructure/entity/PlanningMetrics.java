@@ -6,5 +6,4 @@ public record PlanningMetrics(
         @JsonProperty("total_distance_m") int totalDistanceM,
         @JsonProperty("violated_windows") int violatedWindows,
         @JsonProperty("unassigned_count") int unassignedCount,
-        @JsonProperty("solve_time_ms") int solveTimeMs) {
-}
+        @JsonProperty("solve_time_ms") int solveTimeMs) {}

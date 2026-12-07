@@ -9,12 +9,11 @@ import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
 import jakarta.persistence.Table;
+import java.time.Instant;
+import java.util.UUID;
 import org.hibernate.annotations.Immutable;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
-
-import java.time.Instant;
-import java.util.UUID;
 
 /** Остановку маршрута записывает Python. Публикация сохраняет исходный порядок и расчётное время. */
 @Entity
@@ -23,8 +22,7 @@ import java.util.UUID;
 @Immutable
 public class RouteStopEntity {
 
-    @EmbeddedId
-    private RouteStopId id;
+    @EmbeddedId private RouteStopId id;
 
     @Enumerated(EnumType.STRING)
     @JdbcTypeCode(SqlTypes.VARCHAR)
@@ -51,8 +49,7 @@ public class RouteStopEntity {
     @Column(name = "window_violation_s", nullable = false, updatable = false)
     private Integer windowViolationS;
 
-    protected RouteStopEntity() {
-    }
+    protected RouteStopEntity() {}
 
     public RouteStopId getId() {
         return id;

@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { useSession, useLogout } from '@/hooks/useSession';
 import { useSchedule } from '@/hooks/useWorkdayQueries';
 import { useWorkdayCommand } from '@/hooks/useWorkdayCommand';
+import { apiConfig } from '@/config/api';
 import { workdayApi } from '@/api/workdayApi';
 import { errorMessage } from '@/api/http';
 import { Avatar } from '@/components/ui/Avatar';
@@ -70,11 +71,12 @@ export default function ProfilePage() {
               <p className="mt-3 text-sm">{office.address}</p>
             </section>
           ))}
-          {data.representative.availableActions?.includes('REFUSE_WORKDAY') && (
-            <Button className="mt-6 w-full" variant="danger" onClick={() => setRefuse(true)}>
-              Отказаться от оставшихся встреч
-            </Button>
-          )}
+          {apiConfig.mocking &&
+            data.representative.availableActions?.includes('REFUSE_WORKDAY') && (
+              <Button className="mt-6 w-full" variant="danger" onClick={() => setRefuse(true)}>
+                Отказаться от оставшихся встреч
+              </Button>
+            )}
         </>
       )}
       <Button className="mt-6 w-full" onClick={() => setSettings(true)}>

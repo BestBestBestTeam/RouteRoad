@@ -9,6 +9,7 @@ import { formatEventDate } from '@/utils/history';
 
 interface Props {
   visit: Visit;
+  canReassign: boolean;
   representatives: Representative[];
   representativeName: string | null;
   history: HistoryEntry[];
@@ -26,6 +27,7 @@ interface Props {
 }
 export function ReassignDrawer({
   visit,
+  canReassign,
   representatives,
   representativeName,
   history,
@@ -43,7 +45,6 @@ export function ReassignDrawer({
 }: Props) {
   const [reason, setReason] = useState('');
   const [selected, setSelected] = useState('');
-  const canReassign = visit.availableActions.includes('REASSIGN');
   const candidates = representatives.filter(
     (representative) => representative.id !== visit.representativeId,
   );

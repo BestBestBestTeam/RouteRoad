@@ -10,12 +10,11 @@ import jakarta.persistence.Enumerated;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import jakarta.persistence.Version;
-import org.hibernate.annotations.JdbcTypeCode;
-import org.hibernate.type.SqlTypes;
-
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.UUID;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 
 @Entity
 @Table(name = "service_order")
@@ -66,18 +65,28 @@ public class ServiceOrderEntity {
     @Column(name = "service_date", nullable = false)
     private LocalDate serviceDate;
 
-    // Оптимистическая блокировка защищает заявку от одновременных изменений, а версия позволяет отклонять устаревшие команды.
+    // Оптимистическая блокировка защищает заявку от одновременных изменений, а версия позволяет
+    // отклонять устаревшие команды.
     @Version
     @Column(name = "version", nullable = false)
     private Long version;
 
-    protected ServiceOrderEntity() {
-    }
+    protected ServiceOrderEntity() {}
 
-    public ServiceOrderEntity(UUID id, String number, String clientName, String address,
-                              String district, String product, Double lat, Double lon,
-                              Instant windowFrom, Instant windowTo, Integer serviceDurationS,
-                              ServiceOrderStatus status, LocalDate serviceDate) {
+    public ServiceOrderEntity(
+            UUID id,
+            String number,
+            String clientName,
+            String address,
+            String district,
+            String product,
+            Double lat,
+            Double lon,
+            Instant windowFrom,
+            Instant windowTo,
+            Integer serviceDurationS,
+            ServiceOrderStatus status,
+            LocalDate serviceDate) {
         this.id = id;
         this.number = number;
         this.address = address;

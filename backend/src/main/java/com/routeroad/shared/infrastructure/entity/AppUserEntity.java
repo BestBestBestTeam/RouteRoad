@@ -4,15 +4,14 @@ import com.routeroad.shared.domain.AppUserRole;
 import jakarta.persistence.Access;
 import jakarta.persistence.AccessType;
 import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
-import jakarta.persistence.Entity;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
+import java.util.UUID;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
-
-import java.util.UUID;
 
 @Entity
 @Table(name = "app_user")
@@ -43,17 +42,20 @@ public class AppUserEntity {
     @Column(name = "enabled", nullable = false)
     private boolean enabled = true;
 
-    public boolean isEnabled() { return enabled; }
+    public boolean isEnabled() {
+        return enabled;
+    }
 
     /** Сохраняет идентичность автора команд, освобождая ссылки на данные прежнего дня. */
     public void deactivateRepresentative() {
-        if (role != AppUserRole.REPRESENTATIVE) throw new IllegalStateException("Not a representative");
+        if (role != AppUserRole.REPRESENTATIVE) {
+            throw new IllegalStateException("Not a representative");
+        }
         enabled = false;
         courierId = null;
     }
 
-    protected AppUserEntity() {
-    }
+    protected AppUserEntity() {}
 
     public AppUserEntity(
             UUID id,

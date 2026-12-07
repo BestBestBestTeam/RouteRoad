@@ -26,7 +26,7 @@ export const mapRouteShape = {
   courier_id: uuid,
   plan_version: long,
   stops: z.array(stopSchema),
-  geometry: geometrySchema,
+  geometry: geometrySchema.nullable(),
   geometry_kind: z.enum(['straight', 'road']),
 };
 

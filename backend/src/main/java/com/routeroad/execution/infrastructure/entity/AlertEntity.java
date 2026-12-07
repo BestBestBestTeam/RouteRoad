@@ -7,17 +7,16 @@ import com.routeroad.execution.domain.AlertStatus;
 import jakarta.persistence.Access;
 import jakarta.persistence.AccessType;
 import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
-import jakarta.persistence.Entity;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
-import org.hibernate.annotations.JdbcTypeCode;
-import org.hibernate.type.SqlTypes;
-
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.UUID;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 
 @Entity
 @Table(name = "alert")
@@ -81,8 +80,7 @@ public class AlertEntity {
     @Column(name = "resolution_reason", nullable = true, columnDefinition = "text")
     private String resolutionReason;
 
-    protected AlertEntity() {
-    }
+    protected AlertEntity() {}
 
     public AlertEntity(
             UUID id,
