@@ -63,6 +63,41 @@ python scripts/demo.py
 python scripts/scenario_stats.py
 ```
 
+## Бенчмарк
+
+Быстрый дымовой прогон (12 прогонов, минуты):
+
+```bash
+python -m benchmarks.run --quick
+```
+
+Полная сетка: размеры 10x3…100x10, ширины tight/medium/loose, наборы seed
+tuning (1-10) и eval (101-130), лимит OR-Tools 5 с и 3 повтора — это часы
+работы, поэтому параллельность `--jobs` (каждый процесс заново импортирует
+OR-Tools, часть времени — на прогрев):
+
+```bash
+python -m benchmarks.run --jobs 8
+```
+
+Готовые строки дописываются в `benchmarks/results/runs.csv` по мере прогона;
+после обрыва запуск продолжается с того же места:
+
+```bash
+python -m benchmarks.run --jobs 8 --resume
+```
+
+Пересобрать сводку из готового CSV без прогонов:
+
+```bash
+python -m benchmarks.run --summary-only
+```
+
+Результаты: `runs.csv` (строка на прогон) и `summary.md` (средние по группам,
+победы по сценариям, честное сравнение расстояния, худшие сценарии). Папка
+`results` в git не попадает. При изменении формата сводки старый `runs.csv`
+не подходит — скрипт скажет «пересчитай прогон».
+
 ## Запуск сервера и Docker
 
 Сервер (`POST /generate-scenario`, `GET /health`), локально — из
@@ -112,6 +147,8 @@ app/generator/
     dto.py             — DTO генератора по контракту и генерация сценария
 app/api/
     main.py            — FastAPI: /generate-scenario, /health, формат ошибок
+benchmarks/
+    run.py             — бенчмарк: сетка прогонов, runs.csv, summary.md
 docs/
     contract-python.md — контракт ядра (модель, правила, reason codes)
     contract-api.md    — снимок контракта API для разработки ядра
