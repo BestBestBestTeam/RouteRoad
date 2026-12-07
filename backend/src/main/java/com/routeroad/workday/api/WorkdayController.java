@@ -1,7 +1,7 @@
 package com.routeroad.workday.api;
 
 import com.routeroad.auth.api.dto.ApiError;
-import com.routeroad.simulation.application.exception.ScenarioNotInitializedException;
+import com.routeroad.scenario.application.exception.ScenarioNotInitializedException;
 import com.routeroad.workday.api.dto.MapView;
 import com.routeroad.workday.api.dto.WorkdayView;
 import com.routeroad.workday.application.service.WorkdayMapService;

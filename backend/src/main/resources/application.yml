@@ -5,8 +5,9 @@ spring:
     deserialization:
       fail-on-unknown-properties: true
 routeroad:
+  demo:
+    enabled: ${ROUTEROAD_DEMO_ENABLED:false}
   generator:
-    enabled: ${ROUTEROAD_GENERATOR_ENABLED:false}
     base-url: ${ROUTEROAD_GENERATOR_BASE_URL:http://127.0.0.1:8000}
     connect-timeout: ${ROUTEROAD_GENERATOR_CONNECT_TIMEOUT:PT3S}
     read-timeout: ${ROUTEROAD_GENERATOR_READ_TIMEOUT:PT15S}

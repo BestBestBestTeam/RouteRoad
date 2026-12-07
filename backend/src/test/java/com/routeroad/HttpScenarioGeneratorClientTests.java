@@ -1,9 +1,9 @@
 package com.routeroad;
 
 import com.routeroad.shared.application.exception.*;
-import com.routeroad.simulation.application.interfaces.*;
-import com.routeroad.simulation.config.ScenarioGeneratorHttpConfiguration;
-import com.routeroad.simulation.infrastructure.client.HttpScenarioGeneratorClient;
+import com.routeroad.scenario.application.interfaces.*;
+import com.routeroad.scenario.config.ScenarioGeneratorHttpConfiguration;
+import com.routeroad.scenario.infrastructure.client.HttpScenarioGeneratorClient;
 import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -211,17 +211,22 @@ class HttpScenarioGeneratorClientTests {
     }
 
     @Test
-    void integrationIsOptInAndApplicationContextDoesNotContactGenerator() {
+    void demoModeEnablesClientWithoutContactingGeneratorAtStartup() {
         var runner =
                 new ApplicationContextRunner()
                         .withUserConfiguration(ScenarioGeneratorHttpConfiguration.class)
                         .withBean(JsonMapper.class, () -> json);
         runner.run(c -> assertThat(c).doesNotHaveBean(ScenarioGeneratorClient.class));
-        runner.withPropertyValues(
-                        "routeroad.generator.enabled=true",
+        var configured =
+                runner.withPropertyValues(
                         "routeroad.generator.base-url=" + url(),
                         "routeroad.generator.connect-timeout=PT1S",
-                        "routeroad.generator.read-timeout=PT2S")
+                        "routeroad.generator.read-timeout=PT2S");
+        configured
+                .withPropertyValues("routeroad.demo.enabled=false")
+                .run(c -> assertThat(c).doesNotHaveBean(ScenarioGeneratorClient.class));
+        configured
+                .withPropertyValues("routeroad.demo.enabled=true")
                 .run(c -> assertThat(c).hasSingleBean(ScenarioGeneratorClient.class));
         assertThat(received).isEmpty();
     }

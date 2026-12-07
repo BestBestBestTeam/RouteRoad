@@ -1,6 +1,6 @@
 package com.routeroad;
 
-import com.routeroad.simulation.application.interfaces.ScenarioMutationGuard;
+import com.routeroad.scenario.application.interfaces.ScenarioMutationGuard;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.beans.factory.annotation.Autowired;

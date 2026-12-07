@@ -2,10 +2,10 @@ package com.routeroad.couriers.application.service;
 
 import com.routeroad.couriers.api.dto.CourierView;
 import com.routeroad.couriers.application.reader.CourierReader;
+import com.routeroad.scenario.application.exception.ScenarioNotInitializedException;
+import com.routeroad.scenario.application.service.ScenarioClockQuery;
 import com.routeroad.shared.api.dto.Page;
 import com.routeroad.shared.application.TextSearch;
-import com.routeroad.simulation.application.exception.ScenarioNotInitializedException;
-import com.routeroad.simulation.application.service.ScenarioClockQuery;
 import java.time.LocalDate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;

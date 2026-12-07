@@ -4,7 +4,7 @@ import com.routeroad.couriers.infrastructure.repository.CourierRepository;
 import com.routeroad.shared.domain.AppUserRole;
 import com.routeroad.shared.infrastructure.entity.AppUserEntity;
 import com.routeroad.shared.infrastructure.repository.AppUserRepository;
-import com.routeroad.simulation.infrastructure.repository.ScenarioStateRepository;
+import com.routeroad.scenario.infrastructure.repository.ScenarioStateRepository;
 import com.routeroad.workday.application.reader.WorkdayReader;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -33,7 +33,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @ActiveProfiles("context-smoke")
 class CouriersHttpTests {
     @org.springframework.test.context.bean.override.mockito.MockitoBean
-    com.routeroad.simulation.application.interfaces.ScenarioMutationGuard mutationGuard;
+    com.routeroad.scenario.application.interfaces.ScenarioMutationGuard mutationGuard;
 
     @org.springframework.test.context.bean.override.mockito.MockitoBean
     com.routeroad.execution.application.reader.HistoryReader historyReader;
@@ -63,7 +63,7 @@ class CouriersHttpTests {
     @MockitoBean CourierRepository couriers;
     @MockitoBean ScenarioStateRepository scenarios;
     @MockitoBean WorkdayReader reader;
-    @MockitoBean com.routeroad.simulation.application.reader.ScenarioReader scenarioReader;
+    @MockitoBean com.routeroad.scenario.application.reader.ScenarioReader scenarioReader;
     @MockitoBean java.time.Clock realClock;
     @Autowired MockMvc mvc;
     @Autowired JsonMapper json;
@@ -76,7 +76,7 @@ class CouriersHttpTests {
         when(users.findByLogin("representative")).thenReturn(Optional.of(new AppUserEntity(UUID.randomUUID(),
                 "representative", hash, "Representative", AppUserRole.REPRESENTATIVE, UUID.randomUUID())));
         when(realClock.instant()).thenReturn(Instant.parse("2026-11-15T07:00:10Z"));
-        when(scenarioReader.findCurrent()).thenReturn(Optional.of(new com.routeroad.simulation.application.reader.ScenarioReader.Scenario(SCENARIO, DATE,
+        when(scenarioReader.findCurrent()).thenReturn(Optional.of(new com.routeroad.scenario.application.reader.ScenarioReader.Scenario(SCENARIO, DATE,
                 Instant.parse("2026-11-15T07:00:00Z"), Instant.parse("2026-11-15T07:00:00Z"), 0.5, 9_007_199_254_740_993L, java.util.Map.of())));
         when(reader.count(any())).thenReturn(new WorkdayReader.Counts(10, 7, 2, 5, 3, true));
         when(reader.findOffices()).thenReturn(List.of(new WorkdayReader.Office(UUID.randomUUID(), "Office", "Address", 55, 82)));

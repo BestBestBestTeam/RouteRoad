@@ -8,9 +8,9 @@ import com.routeroad.orders.application.exception.OrderNotFoundException;
 import com.routeroad.orders.application.reader.OrderReader;
 import com.routeroad.orders.domain.RepresentativeOrderActions;
 import com.routeroad.orders.domain.ServiceOrderStatus;
+import com.routeroad.scenario.application.service.ScenarioClockQuery;
 import com.routeroad.shared.api.dto.Page;
 import com.routeroad.shared.domain.AppUserRole;
-import com.routeroad.simulation.application.service.ScenarioClockQuery;
 import java.time.LocalDate;
 import java.util.UUID;
 import org.springframework.security.access.AccessDeniedException;
@@ -51,7 +51,7 @@ public class OrderQueryService {
         var context =
                 scenario.get(date)
                         .orElseThrow(
-                                com.routeroad.simulation.application.exception
+                                com.routeroad.scenario.application.exception
                                                 .ScenarioNotInitializedException
                                         ::new);
         String pattern = com.routeroad.shared.application.TextSearch.contains(search);
@@ -73,7 +73,7 @@ public class OrderQueryService {
         var context =
                 scenario.get(date)
                         .orElseThrow(
-                                com.routeroad.simulation.application.exception
+                                com.routeroad.scenario.application.exception
                                                 .ScenarioNotInitializedException
                                         ::new);
         var currentDate = reader.currentDate(id).orElseThrow(OrderNotFoundException::new);

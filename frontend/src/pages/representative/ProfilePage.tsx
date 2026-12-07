@@ -1,7 +1,7 @@
 import type { RefuseWorkdayInput } from '@/types/workdayCommands';
 import { useState } from 'react';
-import { useSession, useLogout } from '@/hooks/useSession';
-import { useSchedule } from '@/hooks/useWorkdayQueries';
+import { useLogout } from '@/hooks/useSession';
+import { useRepresentativeDay } from '@/hooks/useRepresentativeDay';
 import { useWorkdayCommand } from '@/hooks/useWorkdayCommand';
 import { apiConfig } from '@/config/api';
 import { workdayApi } from '@/api/workdayApi';
@@ -17,9 +17,10 @@ export default function ProfilePage() {
   const [settings, setSettings] = useState(false);
   const [refuse, setRefuse] = useState(false);
   const [reason, setReason] = useState('');
-  const { data: user } = useSession();
-  const schedule = useSchedule();
-  const data = schedule.data;
+  const day = useRepresentativeDay();
+  const user = day.user;
+  const data = day.schedule;
+  const offline = day.savedAt !== undefined;
   const logout = useLogout();
   const refusal = useWorkdayCommand(
     (input: RefuseWorkdayInput, command, signal) =>
@@ -31,17 +32,13 @@ export default function ProfilePage() {
     <section className="max-w-3xl px-5 py-6 md:px-8">
       <h1 className="text-[28px] font-semibold tracking-tight">Профиль</h1>
       <div className="mt-6 flex items-center gap-4">
-        <Avatar initials={user?.initials ?? ''} className="size-14 text-base" />
+        <Avatar initials={user.initials} className="size-14 text-base" />
         <div>
-          <h2 className="text-lg font-semibold">{user?.name}</h2>
+          <h2 className="text-lg font-semibold">{user.name}</h2>
           <p className="mt-1 text-sm text-muted">Выездной представитель</p>
         </div>
       </div>
-      <QueryFeedback
-        loading={schedule.isLoading}
-        error={errorMessage(schedule.error)}
-        retry={() => void schedule.refetch()}
-      />
+      <QueryFeedback loading={day.loading} error={day.error} retry={day.retry} />
       {data && (
         <>
           <section className="mt-6 rounded-2xl bg-canvas p-4">
@@ -71,7 +68,8 @@ export default function ProfilePage() {
               <p className="mt-3 text-sm">{office.address}</p>
             </section>
           ))}
-          {apiConfig.mocking &&
+          {!offline &&
+            apiConfig.mocking &&
             data.representative.availableActions?.includes('REFUSE_WORKDAY') && (
               <Button className="mt-6 w-full" variant="danger" onClick={() => setRefuse(true)}>
                 Отказаться от оставшихся встреч
@@ -79,24 +77,32 @@ export default function ProfilePage() {
             )}
         </>
       )}
-      <Button className="mt-6 w-full" onClick={() => setSettings(true)}>
-        Настройки профиля
-      </Button>
-      {settings && <ProfileSettings onClose={() => setSettings(false)} />}
-      <Button
-        className="mt-4 w-full"
-        variant="secondary"
-        disabled={logout.isPending}
-        onClick={() => logout.mutate()}
-      >
-        {logout.isPending ? 'Выходим…' : 'Выйти'}
-      </Button>
-      {logout.error && (
-        <p role="alert" className="mt-3 text-sm text-danger">
-          {errorMessage(logout.error)}
+      {offline ? (
+        <p className="mt-6 text-sm text-muted">
+          Настройки профиля и выход доступны после подключения к интернету.
         </p>
+      ) : (
+        <>
+          <Button className="mt-6 w-full" onClick={() => setSettings(true)}>
+            Настройки профиля
+          </Button>
+          {settings && <ProfileSettings onClose={() => setSettings(false)} />}
+          <Button
+            className="mt-4 w-full"
+            variant="secondary"
+            disabled={logout.isPending}
+            onClick={() => logout.mutate()}
+          >
+            {logout.isPending ? 'Выходим…' : 'Выйти'}
+          </Button>
+          {logout.error && (
+            <p role="alert" className="mt-3 text-sm text-danger">
+              {errorMessage(logout.error)}
+            </p>
+          )}
+        </>
       )}
-      {refuse && data && (
+      {!offline && refuse && data && (
         <Dialog title="Отказаться от оставшихся встреч?" onClose={() => setRefuse(false)}>
           <form
             className="space-y-4"

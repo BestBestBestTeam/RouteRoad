@@ -5,8 +5,8 @@ import com.routeroad.couriers.infrastructure.repository.CourierRepository;
 import com.routeroad.shared.domain.AppUserRole;
 import com.routeroad.shared.infrastructure.entity.AppUserEntity;
 import com.routeroad.shared.infrastructure.repository.AppUserRepository;
-import com.routeroad.simulation.infrastructure.entity.ScenarioStateEntity;
-import com.routeroad.simulation.infrastructure.repository.ScenarioStateRepository;
+import com.routeroad.scenario.infrastructure.entity.ScenarioStateEntity;
+import com.routeroad.scenario.infrastructure.repository.ScenarioStateRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -36,7 +36,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @AutoConfigureMockMvc
 class AuthenticationHttpTests {
     @org.springframework.test.context.bean.override.mockito.MockitoBean
-    com.routeroad.simulation.application.interfaces.ScenarioMutationGuard mutationGuard;
+    com.routeroad.scenario.application.interfaces.ScenarioMutationGuard mutationGuard;
 
     @org.springframework.test.context.bean.override.mockito.MockitoBean
     com.routeroad.execution.application.reader.HistoryReader historyReader;

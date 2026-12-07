@@ -7,7 +7,7 @@ import com.routeroad.execution.domain.AlertSeverity;
 import com.routeroad.execution.domain.AlertStatus;
 import com.routeroad.orders.application.service.OrderQueryService;
 import com.routeroad.shared.api.dto.Page;
-import com.routeroad.simulation.infrastructure.repository.ScenarioStateRepository;
+import com.routeroad.scenario.infrastructure.repository.ScenarioStateRepository;
 import com.routeroad.workday.application.service.WorkdayMapService;
 import com.routeroad.workday.application.service.WorkdayService;
 import jakarta.persistence.EntityManager;

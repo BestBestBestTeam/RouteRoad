@@ -1,6 +1,6 @@
 package com.routeroad.workday.application.service;
 
-import com.routeroad.simulation.application.exception.ScenarioNotInitializedException;
+import com.routeroad.scenario.application.exception.ScenarioNotInitializedException;
 import com.routeroad.workday.api.dto.WorkdayCounts;
 import com.routeroad.workday.api.dto.WorkdayView;
 import com.routeroad.workday.application.reader.WorkdayReader;
@@ -14,11 +14,11 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class WorkdayService {
     private final WorkdayReader reader;
-    private final com.routeroad.simulation.application.service.ScenarioClockQuery scenario;
+    private final com.routeroad.scenario.application.service.ScenarioClockQuery scenario;
 
     public WorkdayService(
             WorkdayReader reader,
-            com.routeroad.simulation.application.service.ScenarioClockQuery scenario) {
+            com.routeroad.scenario.application.service.ScenarioClockQuery scenario) {
         this.reader = reader;
         this.scenario = scenario;
     }

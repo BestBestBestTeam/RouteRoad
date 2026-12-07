@@ -4,7 +4,7 @@ import com.routeroad.shared.api.dto.Clock;
 import com.routeroad.shared.application.*;
 import com.routeroad.shared.application.interfaces.CommandStore;
 import com.routeroad.shared.domain.*;
-import com.routeroad.simulation.application.interfaces.ScenarioMutationGuard;
+import com.routeroad.scenario.application.interfaces.ScenarioMutationGuard;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -26,7 +26,10 @@ import static org.assertj.core.api.Assertions.*;
 @SpringBootTest(
         webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
         properties = {
-            "routeroad.demo.enabled=true", "routeroad.commands.worker.enabled=false",
+            "routeroad.demo.enabled=true",
+            "routeroad.demo.workday-start=08:00",
+            "routeroad.commands.worker.enabled=false",
+            "routeroad.generator.base-url=http://127.0.0.1:0",
             "routeroad.bootstrap.dispatcher.enabled=true",
                     "routeroad.bootstrap.dispatcher.login=unavailable-dispatcher",
             "routeroad.bootstrap.dispatcher.name=Dispatcher",
@@ -99,7 +102,7 @@ class GeneratorUnavailableLiveHttpPostgresTests {
     }
 
     @Test
-    void noProductionGeneratorMeans503ButKnownArchivedKeyStillReturnsSavedOperation()
+    void noRunningGeneratorDoesNotPreventQueueingOrReplayingArchivedOperation()
             throws Exception {
         try (var client =
                 HttpClient.newBuilder()
@@ -127,7 +130,7 @@ class GeneratorUnavailableLiveHttpPostgresTests {
             UUID actor = UUID.fromString(user.get("id").asString());
             UUID current =
                     jdbc.queryForObject("select scenario_id from scenario_state", UUID.class);
-            var error =
+            var queued =
                     send(
                             client,
                             "POST",
@@ -140,12 +143,11 @@ class GeneratorUnavailableLiveHttpPostgresTests {
                                     current.toString(),
                                     "Idempotency-Key",
                                     UUID.randomUUID().toString()),
-                            503);
-            assertThat(json.readTree(error.body()).get("error").get("code").asString())
-                    .isEqualTo("GENERATOR_UNAVAILABLE");
-            assertThat(jdbc.queryForObject("select count(*) from api_command", Integer.class))
-                    .isZero();
-            System.out.println("No Python live HTTP error: " + error.body());
+                            202);
+            var queuedOperation = json.readTree(queued.body()).get("operation_id").asString();
+            var pending =
+                    send(client, "GET", "/api/operations/" + queuedOperation, null, Map.of(), 200);
+            assertThat(json.readTree(pending.body()).get("status").asString()).isEqualTo("pending");
             UUID old = UUID.randomUUID(), key = UUID.randomUUID(), operation = UUID.randomUUID();
             var parameters = new LinkedHashMap<String, Object>();
             parameters.put("date", LocalDate.of(2099, 11, 9));

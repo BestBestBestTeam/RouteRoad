@@ -1,7 +1,5 @@
 import { Link } from 'react-router';
-import { useSession } from '@/hooks/useSession';
-import { useSchedule } from '@/hooks/useWorkdayQueries';
-import { errorMessage } from '@/api/http';
+import { useRepresentativeDay } from '@/hooks/useRepresentativeDay';
 import { QueryFeedback } from '@/components/ui/QueryControls';
 import { VisitStatusBadge } from '@/components/workday/VisitStatusBadge';
 import { isActiveVisit } from '@/utils/workday';
@@ -10,11 +8,10 @@ import { Icon } from '@/components/ui/Icon';
 import { EmptySchedule } from '@/components/representative/EmptySchedule';
 
 export default function SchedulePage() {
-  const { data: user } = useSession();
-  const result = useSchedule();
-  const route = result.data?.route;
-  const serviceDate = result.data?.date;
-  const ownVisits = result.data?.visits ?? [];
+  const day = useRepresentativeDay();
+  const route = day.schedule?.route;
+  const serviceDate = day.schedule?.date;
+  const ownVisits = day.schedule?.visits ?? [];
   const completed = ownVisits.filter((visit) => visit.status === 'completed').length;
   const [nextVisit, ...upcoming] = ownVisits.filter(isActiveVisit);
 
@@ -29,17 +26,13 @@ export default function SchedulePage() {
             Мой день
           </h1>
           <p className="mt-3 text-xs leading-relaxed text-muted">
-            {serviceDate ? formatServiceDate(serviceDate) : 'Загрузка дня'} · {user?.name}
+            {serviceDate ? formatServiceDate(serviceDate) : 'Загрузка дня'} · {day.user.name}
           </p>
         </div>
       </header>
-      <QueryFeedback
-        loading={result.isLoading}
-        error={errorMessage(result.error)}
-        retry={() => void result.refetch()}
-      />
-      {!result.data ? null : !route ? (
-        <EmptySchedule />
+      <QueryFeedback loading={day.loading} error={day.error} retry={day.retry} />
+      {!day.schedule ? null : !route && ownVisits.length === 0 ? (
+        <EmptySchedule offline={day.savedAt !== undefined} />
       ) : (
         <>
           <section
@@ -102,7 +95,7 @@ export default function SchedulePage() {
               </h2>
               <p className="mt-3 text-sm leading-relaxed text-muted">
                 {nextVisit
-                  ? `После ближайшей встречи осталось ещё ${upcoming.length}. Полный порядок остановок и карта доступны в маршруте.`
+                  ? `После ближайшей встречи осталось ещё ${upcoming.length}. Порядок остановок указан в маршруте.`
                   : 'Все встречи завершены. Посмотреть остановки и результаты можно в маршруте.'}
               </p>
               <Link

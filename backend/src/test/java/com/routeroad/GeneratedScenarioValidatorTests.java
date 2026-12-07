@@ -2,9 +2,9 @@ package com.routeroad;
 
 import com.routeroad.shared.application.CommandDocuments;
 import com.routeroad.shared.application.exception.CommandException;
-import com.routeroad.simulation.application.interfaces.*;
-import com.routeroad.simulation.application.service.GeneratedScenarioValidator;
-import com.routeroad.simulation.config.DemoSettings;
+import com.routeroad.scenario.application.interfaces.*;
+import com.routeroad.scenario.application.service.GeneratedScenarioValidator;
+import com.routeroad.scenario.config.DemoSettings;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.json.JsonMapper;
 import java.time.*;

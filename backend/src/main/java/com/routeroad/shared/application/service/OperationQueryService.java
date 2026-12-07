@@ -1,11 +1,11 @@
 package com.routeroad.shared.application.service;
 
 import com.routeroad.auth.application.service.AccountService;
+import com.routeroad.scenario.application.service.ScenarioClockQuery;
 import com.routeroad.shared.api.dto.OperationView;
 import com.routeroad.shared.application.exception.CommandException;
 import com.routeroad.shared.application.interfaces.CommandStore;
 import com.routeroad.shared.domain.AppUserRole;
-import com.routeroad.simulation.application.service.ScenarioClockQuery;
 import java.util.Locale;
 import java.util.UUID;
 import org.springframework.context.annotation.Profile;

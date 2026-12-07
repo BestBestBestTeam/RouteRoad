@@ -1,6 +1,6 @@
 package com.routeroad;
 
-import com.routeroad.simulation.infrastructure.repository.ScenarioStateRepository;
+import com.routeroad.scenario.infrastructure.repository.ScenarioStateRepository;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.beans.factory.annotation.Autowired;

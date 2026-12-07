@@ -5,7 +5,7 @@ import com.routeroad.orders.api.dto.OrderView;
 import com.routeroad.orders.domain.ServiceOrderStatus;
 import com.routeroad.shared.api.dto.Actor;
 import com.routeroad.shared.api.dto.Page;
-import com.routeroad.simulation.infrastructure.repository.ScenarioStateRepository;
+import com.routeroad.scenario.infrastructure.repository.ScenarioStateRepository;
 import com.routeroad.workday.application.service.WorkdayService;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;

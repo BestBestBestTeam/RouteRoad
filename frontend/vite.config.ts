@@ -4,6 +4,7 @@ import { fileURLToPath, URL } from 'node:url';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import { codeInspectorPlugin } from 'code-inspector-plugin';
+import { VitePWA } from 'vite-plugin-pwa';
 
 export default defineConfig(({ command, isPreview, mode }) => {
   const env = loadEnv(mode, process.cwd(), '');
@@ -21,6 +22,37 @@ export default defineConfig(({ command, isPreview, mode }) => {
         : []),
       react(),
       tailwindcss(),
+      ...(command === 'build'
+        ? [
+            VitePWA({
+              manifest: {
+                id: '/representative',
+                name: 'RouteRoad — выездные встречи',
+                short_name: 'RouteRoad',
+                lang: 'ru',
+                start_url: '/representative',
+                scope: '/',
+                display: 'standalone',
+                theme_color: '#ffdd2d',
+                background_color: '#ffffff',
+                icons: [
+                  { src: '/assets/icons/pwa-192.png', sizes: '192x192', type: 'image/png' },
+                  { src: '/assets/icons/pwa-512.png', sizes: '512x512', type: 'image/png' },
+                ],
+              },
+              workbox: {
+                clientsClaim: true,
+                cleanupOutdatedCaches: true,
+                globPatterns: ['**/*.{html,js,css,svg,png,woff,woff2}'],
+                // Плагин отдельно добавляет манифест и его иконки с собственными ревизиями.
+                globIgnores: ['**/assets/icons/pwa-*.png'],
+                navigateFallbackAllowlist: [
+                  /^\/(?:representative(?:[/?]|$)|(?:login\/?)?(?:\?|$))/,
+                ],
+              },
+            }),
+          ]
+        : []),
       ...(command === 'serve' && !isPreview && mode === 'mock'
         ? [
             {

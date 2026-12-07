@@ -5,6 +5,7 @@ import { createServer } from 'vite';
 import { http, HttpResponse } from 'msw';
 import { setupServer } from 'msw/node';
 import { QueryClient } from '@tanstack/react-query';
+import 'fake-indexeddb/auto';
 
 process.env.VITE_MOCK_LATENCY_MS = '0';
 process.env.VITE_MOCK_FAIL_ONCE = '';
@@ -134,6 +135,34 @@ try {
   const rep = await auth.login({ login: 'representative', password: 'demo' });
   const schedule = await api.getSchedule(rep.representativeId);
   assert.equal(schedule.visits.length, 4);
+  const offline = await vite.ssrLoadModule('/src/offline/representativeSnapshot.ts');
+  const confirmedSchedule = await api.getScheduleDto(rep.representativeId);
+  const readSignal = new AbortController().signal;
+  const token = await offline.beginSnapshotWrite();
+  await offline.saveRepresentativeSnapshot(token, rep, confirmedSchedule, readSignal);
+  assert.deepEqual((await offline.readRepresentativeSnapshot()).schedule, confirmedSchedule);
+
+  const pendingToken = await offline.beginSnapshotWrite();
+  await offline.clearRepresentativeSnapshot();
+  await offline.saveRepresentativeSnapshot(pendingToken, rep, confirmedSchedule, readSignal);
+  assert.equal(await offline.readRepresentativeSnapshot(), null);
+
+  const nextToken = await offline.beginSnapshotWrite();
+  await offline.saveRepresentativeSnapshot(nextToken, rep, confirmedSchedule, readSignal);
+  const beforeSwitch = await offline.beginSnapshotWrite();
+  await offline.discardSnapshotForOtherUser(dispatcher);
+  await offline.saveRepresentativeSnapshot(beforeSwitch, rep, confirmedSchedule, readSignal);
+  assert.equal(await offline.readRepresentativeSnapshot(), null);
+
+  const wrongCourier = { ...rep, representativeId: crypto.randomUUID() };
+  await offline.saveRepresentativeSnapshot(
+    await offline.beginSnapshotWrite(),
+    wrongCourier,
+    confirmedSchedule,
+    readSignal,
+  );
+  assert.equal(await offline.readRepresentativeSnapshot(), null);
+
   const scheduleUrl = `http://routeroad.test/api/couriers/${rep.representativeId}/schedule`;
   const scheduleWithoutGeometry = await interceptedFetch(scheduleUrl).then((response) =>
     response.json(),

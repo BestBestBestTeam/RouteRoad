@@ -4,12 +4,12 @@ import { errorMessage } from '@/api/http';
 import { useSession } from './useSession';
 
 /** Карточка открывается по ID, даже если её нет на текущей странице списка. */
-export function useVisitDetails(id: string | null) {
-  const { data: user } = useSession();
+export function useVisitDetails(id: string | null, enabled = true) {
+  const { data: user } = useSession(enabled);
   const result = useQuery({
     queryKey: ['workday', user?.id, 'order', id],
     queryFn: ({ signal }) => workdayApi.getVisitDetails(id ?? '', signal),
-    enabled: Boolean(user && id),
+    enabled: Boolean(user && id) && enabled,
     refetchInterval: 15_000,
   });
 

@@ -7,6 +7,8 @@ import { apiConfig } from '@/config/api';
 import { clearApiContext, setScenarioChangedHandler, setUnauthorizedHandler } from '@/api/http';
 import { cancelWorkdayCommands } from '@/api/commandLifecycle';
 import { useWorkdayStore } from '@/stores/workdayStore';
+import { offlineReadingEnabled } from '@/config/pwa';
+import { clearRepresentativeSnapshot } from '@/offline/representativeSnapshot';
 import '@fontsource-variable/inter';
 import 'leaflet/dist/leaflet.css';
 import '@/styles/global.css';
@@ -18,6 +20,10 @@ if (!root) {
 }
 
 setUnauthorizedHandler(() => {
+  if (offlineReadingEnabled) {
+    void clearRepresentativeSnapshot();
+  }
+
   cancelWorkdayCommands();
   void queryClient.cancelQueries();
   queryClient.removeQueries({ queryKey: ['workday'] });
@@ -26,6 +32,10 @@ setUnauthorizedHandler(() => {
   queryClient.setQueryData(['session'], null);
 });
 setScenarioChangedHandler(() => {
+  if (offlineReadingEnabled) {
+    void clearRepresentativeSnapshot();
+  }
+
   cancelWorkdayCommands();
   useWorkdayStore.getState().resetUi();
   void queryClient

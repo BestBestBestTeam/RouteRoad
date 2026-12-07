@@ -6,7 +6,7 @@ import com.routeroad.orders.application.service.OrderQueryService;
 import com.routeroad.orders.domain.ServiceOrderStatus;
 import com.routeroad.planning.api.RouteStop;
 import com.routeroad.planning.infrastructure.repository.RouteRepository;
-import com.routeroad.simulation.infrastructure.repository.ScenarioStateRepository;
+import com.routeroad.scenario.infrastructure.repository.ScenarioStateRepository;
 import com.routeroad.workday.api.dto.MapView;
 import com.routeroad.workday.api.dto.MapView.*;
 import com.routeroad.workday.application.service.WorkdayMapService;

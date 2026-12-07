@@ -278,7 +278,7 @@ com.routeroad
 ├── offices
 ├── planning
 ├── execution
-├── simulation
+├── scenario
 └── shared
     ├── api
     │   ├── controller
@@ -299,7 +299,7 @@ com.routeroad
 | `offices` | Банковские офисы |
 | `planning` | Маршруты, назначения, взаимодействие с Python и активация планов |
 | `execution` | Выполнение маршрутов и изменение статусов встреч |
-| `simulation` | Модельное время и сценарии симуляции |
+| `scenario` | Подготовка, генерация, загрузка, сброс и модельные часы сценария |
 | `shared` | Общие технические компоненты |
 
 ### Слои функционального модуля
@@ -355,7 +355,7 @@ Java отвечает за проверку и активацию результ
 | `planning` | `PlanningRunEntity`, `RouteEntity`, `RouteStopEntity`, `AssignmentEntity` |
 | `execution` | `BusinessEventEntity`, `AlertEntity`, `AlertOrderEntity` |
 | `shared` | `AppUserEntity`, `ApiCommandEntity` |
-| `simulation` | `ScenarioStateEntity` |
+| `scenario` | `ScenarioStateEntity` |
 
 Перечисления находятся в `domain` соответствующих модулей. Составные ключи — `RouteStopId`, `AssignmentId`, `AlertOrderId`; реляционные перечисления хранятся как имена констант через `@Enumerated(EnumType.STRING)`. `AssignmentEntity.planningRun` использует `@MapsId("planVersion")`, остальные межмодульные ссылки остаются скалярными UUID.
 
@@ -445,7 +445,7 @@ V5 добавляет activation_seq: BusinessEventWriter выделяет но�
 
 ## Список заявок
 
-`GET /api/orders` доступен только dispatcher (без сессии 401, представитель 403), CSRF для GET не требуется. Параметры: необязательные date/search/status/courier_id/assigned, page от 1, page_size 1–100 (по умолчанию 10). Дата по умолчанию и Clock вычисляются общим `simulation.application.service.ScenarioClockQuery`, который используется также сводкой. Отсутствующий сценарий даёт прежний 409 SCENARIO_NOT_INITIALIZED.
+`GET /api/orders` доступен только dispatcher (без сессии 401, представитель 403), CSRF для GET не требуется. Параметры: необязательные date/search/status/courier_id/assigned, page от 1, page_size 1–100 (по умолчанию 10). Дата по умолчанию и Clock вычисляются общим `scenario.application.service.ScenarioClockQuery`, который используется также сводкой. Отсутствующий сценарий даёт прежний 409 SCENARIO_NOT_INITIALIZED.
 
 В `orders` реализованы OrderController → OrderQueryService → OrderReader → JpaOrderReader и DTO OrderView/AssignmentView. Page<T> и Actor находятся в `shared.api.dto`, Clock переиспользуется. JPA-сущности не сериализуются; version, plan_version, source_order_version и revision передаются строками. Actor берётся из выбранного PLAN_ACTIVATED и app_user, для actor_id=NULL возвращается `{id:null,name:"Система",role:"system"}`. courier_name берётся из courier; reason_text передаётся без пересборки.
 
@@ -734,7 +734,10 @@ java -jar target/routeroad-backend-0.0.1-SNAPSHOT.jar \
 
 ### Загрузка
 
-POST /api/demo/scenarios принимает {date,seed?}; нужны dispatcher, CSRF, X-Scenario-ID, Idempotency-Key и включённый учебный режим. При подключённом ScenarioGeneratorClient возвращается 202 {operation_id,clock}; compute выполняется вне транзакции. Production-адаптер HttpScenarioGeneratorClient включается явно. При выключенной интеграции новая загрузка возвращает 503 GENERATOR_UNAVAILABLE и не создаёт PENDING-команду. Известный ключ проверяется раньше доступности генератора и может вернуть ранее принятую операцию. Тестовый генератор находится только в src/test.
+`POST /api/demo/scenarios` принимает `{date,seed?}`. Нужны роль диспетчера,
+CSRF, `X-Scenario-ID`, `Idempotency-Key` и включённый учебный режим.
+Java возвращает 202 с `{operation_id,clock}`. Worker обращается к генератору
+вне транзакции. Повтор с тем же ключом возвращает ранее принятую операцию.
 
 Настройки загрузки: routeroad.demo.workday-start задаётся явно; routeroad.demo.speed по умолчанию 0; routeroad.demo.generator-config — JSON-объект параметров, разрешаемый в полную типизированную конфигурацию; max-orders=10000, max-couriers=1000 ограничивают размер. Seed выбирается один раз. GeneratedScenario проверяется целиком, затем офис, представители, заявки с version=1, часы, DATA_LOADED и SUCCEEDED сохраняются одной транзакцией. Номера RR-YYYYMMDD-NNNNNN определяются сортировкой UUID и после сохранения не меняются. Нет проверки вмещаемости заявок в маршруты: она относится к будущему планировщику.
 
@@ -742,26 +745,29 @@ POST /api/demo/scenarios принимает {date,seed?}; нужны dispatcher,
 
 ### HTTP-интеграция генератора
 
-`ScenarioGeneratorClient` реализует `simulation.infrastructure.client.HttpScenarioGeneratorClient` на Spring `RestClient` и JDK HTTP client. Адаптер выполняет только `POST /generate-scenario` с `{date,seed,config}` (пять параметров генерации без algorithm) и возвращает настоящий десериализованный `GeneratedScenario`. Он не пишет в БД, не заменяет config ответа config запроса и не вызывает планировщик.
+`ScenarioGeneratorClient` реализует `scenario.infrastructure.client.HttpScenarioGeneratorClient` на Spring `RestClient` и JDK HTTP client. Адаптер выполняет только `POST /generate-scenario` с `{date,seed,config}` (пять параметров генерации без algorithm) и возвращает настоящий десериализованный `GeneratedScenario`. Он не пишет в БД, не заменяет config ответа config запроса и не вызывает планировщик.
 
 | Настройка | Переменная окружения | По умолчанию |
 |---|---|---|
-| `routeroad.generator.enabled` | `ROUTEROAD_GENERATOR_ENABLED` | `false` |
+| `routeroad.demo.enabled` | `ROUTEROAD_DEMO_ENABLED` | `false` |
 | `routeroad.generator.base-url` | `ROUTEROAD_GENERATOR_BASE_URL` | `http://127.0.0.1:8000` |
 | `routeroad.generator.connect-timeout` | `ROUTEROAD_GENERATOR_CONNECT_TIMEOUT` | `PT3S` |
 | `routeroad.generator.read-timeout` | `ROUTEROAD_GENERATOR_READ_TIMEOUT` | `PT15S` |
 
-Таймауты задаются положительными ISO 8601 Duration. В общем Compose backend получает URL `http://routing:8000`; интеграция также выключена по умолчанию. Java не проверяет Python при старте и не зависит от его health для обслуживания существующих GET. Отсутствие `depends_on: routing` намеренно: временная недоступность генератора не блокирует Java.
+Учебный режим разрешает учебные команды и подключает HTTP-клиент Python.
+Таймауты задаются положительными значениями ISO 8601 Duration. В общем Compose
+backend получает URL `http://routing:8000`. Java запускается и обслуживает
+чтение данных без запущенного Python. Доступность генератора проверяется при загрузке дня.
 
 Пример запуска Java вне контейнера (DB_* и настройки первого диспетчера передаются прежним способом):
 
 ```bash
-ROUTEROAD_GENERATOR_ENABLED=true \
+ROUTEROAD_DEMO_ENABLED=true \
 ROUTEROAD_GENERATOR_BASE_URL=http://127.0.0.1:8000 \
 ROUTEROAD_GENERATOR_CONNECT_TIMEOUT=PT3S \
 ROUTEROAD_GENERATOR_READ_TIMEOUT=PT15S \
 ./mvnw spring-boot:run -Dspring-boot.run.profiles=local \
-  -Dspring-boot.run.arguments="--routeroad.demo.enabled=true --routeroad.demo.workday-start=08:00"
+  -Dspring-boot.run.arguments="--routeroad.demo.workday-start=08:00"
 ```
 
 Существующий сценарий либо явно включённый bootstrap по-прежнему необходим. Конфигурация генератора задаётся на сервере через `routeroad.demo.generator-config`; публичное тело загрузки остаётся `{date,seed?}`.
@@ -780,7 +786,7 @@ ROUTEROAD_GENERATOR_READ_TIMEOUT=PT15S \
 
 | Сбой | Результат |
 |---|---|
-| Интеграция выключена | 503 GENERATOR_UNAVAILABLE, без новой команды |
+| Учебный режим выключен | 403 FORBIDDEN для новой команды |
 | Python недоступен, timeout, HTTP 429/5xx | Существующий bounded retry; после трёх попыток FAILED/TEMPORARY_UNAVAILABLE |
 | Python HTTP 400 | FAILED/VALIDATION_ERROR, без внешнего текста ошибки |
 | Другой ошибочный HTTP-статус | FAILED/GENERATOR_UNAVAILABLE |

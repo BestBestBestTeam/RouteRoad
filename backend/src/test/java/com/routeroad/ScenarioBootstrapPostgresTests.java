@@ -1,7 +1,7 @@
 package com.routeroad;
 
-import com.routeroad.simulation.application.service.ScenarioBootstrapService;
-import com.routeroad.simulation.infrastructure.bootstrap.ScenarioBootstrap;
+import com.routeroad.scenario.application.service.ScenarioBootstrapService;
+import com.routeroad.scenario.infrastructure.bootstrap.ScenarioBootstrap;
 import com.routeroad.workday.application.service.WorkdayService;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
@@ -66,7 +66,7 @@ class ScenarioBootstrapPostgresTests {
         assertThat(context.getBeansOfType(ScenarioBootstrap.class)).isEmpty();
         assertThatThrownBy(() -> workday.get(null))
                 .isInstanceOf(
-                        com.routeroad.simulation.application.exception
+                        com.routeroad.scenario.application.exception
                                 .ScenarioNotInitializedException.class);
         assertThat(jdbc.queryForObject("select count(*) from scenario_state", Integer.class))
                 .isZero();

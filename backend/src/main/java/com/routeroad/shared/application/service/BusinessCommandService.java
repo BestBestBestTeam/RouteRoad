@@ -1,13 +1,13 @@
 package com.routeroad.shared.application.service;
 
+import com.routeroad.scenario.application.interfaces.ScenarioMutationGuard;
+import com.routeroad.scenario.application.service.ScenarioClockQuery;
 import com.routeroad.shared.api.dto.*;
 import com.routeroad.shared.application.*;
 import com.routeroad.shared.application.exception.*;
 import com.routeroad.shared.application.interfaces.*;
 import com.routeroad.shared.domain.*;
 import com.routeroad.shared.infrastructure.repository.AppUserRepository;
-import com.routeroad.simulation.application.interfaces.ScenarioMutationGuard;
-import com.routeroad.simulation.application.service.ScenarioClockQuery;
 import java.time.Instant;
 import java.util.*;
 import java.util.function.Supplier;

@@ -1,8 +1,10 @@
-import { NavLink, Outlet, useLocation } from 'react-router';
+import { Link, NavLink, Outlet, useLocation } from 'react-router';
+import { Avatar } from '@/components/ui/Avatar';
 import { Icon } from '@/components/ui/Icon';
 import { useWorkdayStore } from '@/stores/workdayStore';
 import { ProfileMenu } from '@/components/profile/ProfileMenu';
 import { apiConfig } from '@/config/api';
+import { useRepresentativeDay } from '@/hooks/useRepresentativeDay';
 
 const tabs = [
   { to: '/representative', label: 'Мой день', icon: 'list' },
@@ -12,9 +14,11 @@ const tabs = [
 
 export function RepresentativeLayout() {
   const location = useLocation();
+  const day = useRepresentativeDay();
   const notice = useWorkdayStore((state) => state.notice);
   const setNotice = useWorkdayStore((state) => state.setNotice);
   const isVisit = location.pathname.startsWith('/representative/visits/');
+  const offline = day.savedAt !== undefined;
 
   return (
     <div
@@ -44,8 +48,23 @@ export function RepresentativeLayout() {
             </NavLink>
           ))}
         </nav>
-        <ProfileMenu />
+        {offline ? (
+          <Link
+            to="/representative/profile"
+            aria-label="Открыть профиль"
+            className="shrink-0 rounded-full p-1 hover:bg-canvas"
+          >
+            <Avatar initials={day.user.initials} tone="gray" className="size-9" />
+          </Link>
+        ) : (
+          <ProfileMenu />
+        )}
       </header>
+      {offline && (
+        <p role="status" className="bg-accent-soft px-5 py-3 text-center text-sm">
+          Офлайн · сохранённое расписание
+        </p>
+      )}
       {notice && (
         <div
           role="status"
@@ -63,7 +82,7 @@ export function RepresentativeLayout() {
         </div>
       )}
       <main>
-        <Outlet />
+        <Outlet context={day} />
       </main>
       {!isVisit && (
         <nav

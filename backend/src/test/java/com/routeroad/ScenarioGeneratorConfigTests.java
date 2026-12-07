@@ -2,8 +2,8 @@ package com.routeroad;
 
 import com.routeroad.shared.application.CommandDocuments;
 import com.routeroad.shared.application.exception.CommandException;
-import com.routeroad.simulation.application.interfaces.ScenarioGeneratorConfig;
-import com.routeroad.simulation.config.DemoSettings;
+import com.routeroad.scenario.application.interfaces.ScenarioGeneratorConfig;
+import com.routeroad.scenario.config.DemoSettings;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;

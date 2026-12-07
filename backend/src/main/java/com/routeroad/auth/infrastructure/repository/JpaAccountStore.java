@@ -4,10 +4,10 @@ import com.routeroad.auth.application.Account;
 import com.routeroad.auth.application.exception.AccountException;
 import com.routeroad.auth.application.interfaces.AccountStore;
 import com.routeroad.couriers.infrastructure.repository.CourierRepository;
+import com.routeroad.scenario.infrastructure.repository.ScenarioStateRepository;
 import com.routeroad.shared.domain.AppUserRole;
 import com.routeroad.shared.infrastructure.entity.AppUserEntity;
 import com.routeroad.shared.infrastructure.repository.AppUserRepository;
-import com.routeroad.simulation.infrastructure.repository.ScenarioStateRepository;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -18,13 +18,13 @@ public class JpaAccountStore implements AccountStore {
     private final AppUserRepository users;
     private final CourierRepository couriers;
     private final ScenarioStateRepository scenarios;
-    private final com.routeroad.simulation.application.interfaces.ScenarioMutationGuard guard;
+    private final com.routeroad.scenario.application.interfaces.ScenarioMutationGuard guard;
 
     public JpaAccountStore(
             AppUserRepository users,
             CourierRepository couriers,
             ScenarioStateRepository scenarios,
-            com.routeroad.simulation.application.interfaces.ScenarioMutationGuard guard) {
+            com.routeroad.scenario.application.interfaces.ScenarioMutationGuard guard) {
         this.users = users;
         this.couriers = couriers;
         this.scenarios = scenarios;

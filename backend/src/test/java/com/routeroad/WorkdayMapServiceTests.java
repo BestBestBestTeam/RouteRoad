@@ -1,8 +1,8 @@
 package com.routeroad;
 
-import com.routeroad.simulation.application.exception.ScenarioNotInitializedException;
-import com.routeroad.simulation.application.reader.ScenarioReader;
-import com.routeroad.simulation.application.service.ScenarioClockQuery;
+import com.routeroad.scenario.application.exception.ScenarioNotInitializedException;
+import com.routeroad.scenario.application.reader.ScenarioReader;
+import com.routeroad.scenario.application.service.ScenarioClockQuery;
 import com.routeroad.workday.application.reader.WorkdayMapReader;
 import com.routeroad.workday.application.service.WorkdayMapService;
 import org.junit.jupiter.api.Test;

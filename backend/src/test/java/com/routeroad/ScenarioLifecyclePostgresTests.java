@@ -4,9 +4,9 @@ import com.routeroad.auth.application.service.AccountService;
 import com.routeroad.shared.application.service.BusinessCommandService;
 import com.routeroad.shared.application.interfaces.CommandStore;
 import com.routeroad.shared.domain.ApiCommandStatus;
-import com.routeroad.simulation.application.interfaces.*;
-import com.routeroad.simulation.application.service.ScenarioBootstrapService;
-import com.routeroad.simulation.infrastructure.repository.JpaScenarioWriter;
+import com.routeroad.scenario.application.interfaces.*;
+import com.routeroad.scenario.application.service.ScenarioBootstrapService;
+import com.routeroad.scenario.infrastructure.repository.JpaScenarioWriter;
 import com.routeroad.orders.infrastructure.entity.ServiceOrderEntity;
 import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.*;
@@ -15,6 +15,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.*;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Primary;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockHttpSession;
 import org.springframework.test.annotation.DirtiesContext;
@@ -65,6 +66,7 @@ class ScenarioLifecyclePostgresTests {
     @TestConfiguration(proxyBeanMethods = false)
     static class Configuration {
         @Bean
+        @Primary
         ControlledGenerator controlledGenerator() {
             return new ControlledGenerator();
         }
@@ -101,7 +103,7 @@ class ScenarioLifecyclePostgresTests {
     @Autowired EntityManager entities;
     @Autowired PlatformTransactionManager transactions;
     @MockitoSpyBean JpaScenarioWriter writer;
-    @MockitoSpyBean com.routeroad.simulation.config.DemoSettings settings;
+    @MockitoSpyBean com.routeroad.scenario.config.DemoSettings settings;
     final String password = UUID.randomUUID().toString();
     UUID generation;
 

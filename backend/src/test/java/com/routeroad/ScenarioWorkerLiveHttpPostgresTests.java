@@ -1,6 +1,6 @@
 package com.routeroad;
 
-import com.routeroad.simulation.application.interfaces.*;
+import com.routeroad.scenario.application.interfaces.*;
 import com.routeroad.shared.infrastructure.worker.CommandWorker;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
@@ -8,6 +8,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.*;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Primary;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.scheduling.annotation.ScheduledAnnotationBeanPostProcessor;
 import org.springframework.test.annotation.DirtiesContext;
@@ -63,6 +64,7 @@ class ScenarioWorkerLiveHttpPostgresTests {
     @TestConfiguration(proxyBeanMethods = false)
     static class Configuration {
         @Bean
+        @Primary
         BlockingGenerator generator() {
             return new BlockingGenerator();
         }

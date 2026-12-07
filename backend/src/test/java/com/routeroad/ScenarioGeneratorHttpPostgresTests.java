@@ -4,10 +4,10 @@ import com.routeroad.shared.application.CommandDocuments;
 import com.routeroad.shared.application.interfaces.CommandStore;
 import com.routeroad.shared.application.service.BusinessCommandService;
 import com.routeroad.shared.domain.ApiCommandStatus;
-import com.routeroad.simulation.application.interfaces.*;
-import com.routeroad.simulation.application.service.ScenarioBootstrapService;
-import com.routeroad.simulation.config.DemoSettings;
-import com.routeroad.simulation.infrastructure.repository.JpaScenarioWriter;
+import com.routeroad.scenario.application.interfaces.*;
+import com.routeroad.scenario.application.service.ScenarioBootstrapService;
+import com.routeroad.scenario.config.DemoSettings;
+import com.routeroad.scenario.infrastructure.repository.JpaScenarioWriter;
 import com.routeroad.auth.application.service.AccountService;
 import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.*;
@@ -44,7 +44,6 @@ import static org.mockito.Mockito.*;
             "routeroad.demo.workday-start=08:00",
             "routeroad.commands.worker.enabled=false",
             "routeroad.demo.generator-config={\"n_orders\":2,\"n_couriers\":1}",
-            "routeroad.generator.enabled=true",
             "routeroad.generator.connect-timeout=PT1S",
             "routeroad.generator.read-timeout=PT5S"
         })

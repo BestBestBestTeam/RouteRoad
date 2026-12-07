@@ -27,3 +27,7 @@ export function isRetryableApiError(error: unknown): boolean {
     (error.status === 0 || (error.status >= 500 && error.code !== 'INVALID_RESPONSE'))
   );
 }
+
+export function isNetworkError(error: unknown): boolean {
+  return error instanceof ApiError && error.status === 0;
+}
