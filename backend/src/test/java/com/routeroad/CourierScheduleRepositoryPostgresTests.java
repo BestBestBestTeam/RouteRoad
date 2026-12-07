@@ -5,7 +5,7 @@ import com.routeroad.orders.api.dto.OrderView;
 import com.routeroad.planning.infrastructure.repository.RouteRepository;
 import com.routeroad.planning.infrastructure.entity.RouteStopId;
 import com.routeroad.planning.infrastructure.repository.RouteStopRepository;
-import com.routeroad.simulation.infrastructure.repository.ScenarioStateRepository;
+import com.routeroad.scenario.infrastructure.repository.ScenarioStateRepository;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;

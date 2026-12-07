@@ -1,15 +1,15 @@
 package com.routeroad.auth.application.service;
 
+import static com.routeroad.auth.application.exception.AccountException.Kind.*;
+
 import com.routeroad.auth.application.Account;
 import com.routeroad.auth.application.exception.AccountException;
 import com.routeroad.auth.application.interfaces.AccountStore;
 import com.routeroad.shared.domain.AppUserRole;
+import java.util.UUID;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import java.util.UUID;
-
-import static com.routeroad.auth.application.exception.AccountException.Kind.*;
 
 @Service
 public class AccountService {
@@ -23,8 +23,10 @@ public class AccountService {
 
     @Transactional(readOnly = true)
     public Account current(String login) {
-        return accounts.findByLogin(login).filter(Account::enabled).orElseThrow(() ->
-                new AccountException(UNAUTHENTICATED, "Требуется вход в систему"));
+        return accounts.findByLogin(login)
+                .filter(Account::enabled)
+                .orElseThrow(
+                        () -> new AccountException(UNAUTHENTICATED, "Требуется вход в систему"));
     }
 
     @Transactional(isolation = org.springframework.transaction.annotation.Isolation.READ_COMMITTED)
@@ -37,7 +39,8 @@ public class AccountService {
      * назначает сервер, и регистрация не позволяет создать диспетчера.
      */
     @Transactional(isolation = org.springframework.transaction.annotation.Isolation.READ_COMMITTED)
-    public Account register(UUID scenarioId, String login, String password, String name, UUID courierId) {
+    public Account register(
+            UUID scenarioId, String login, String password, String name, UUID courierId) {
         if (!accounts.lockCurrentScenario(scenarioId)) {
             throw new AccountException(SCENARIO_RESET, "Сценарий отсутствует или изменился");
         }
@@ -47,15 +50,24 @@ public class AccountService {
         if (accounts.loginExists(login) || accounts.courierAccountExists(courierId)) {
             throw new AccountException(CONFLICT, "Логин или представитель уже связан с аккаунтом");
         }
-        return accounts.create(login, passwords.encode(password), validName(name),
-                AppUserRole.REPRESENTATIVE, courierId);
+        return accounts.create(
+                login,
+                passwords.encode(password),
+                validName(name),
+                AppUserRole.REPRESENTATIVE,
+                courierId);
     }
 
     @Transactional
     public void initializeDispatcher(String login, String password, String name) {
-        if (login == null || login.isBlank() || login.length() > 256 || password == null
-                || password.isBlank() || password.length() > 1024) {
-            throw new IllegalStateException("Dispatcher bootstrap requires explicit valid login and password");
+        if (login == null
+                || login.isBlank()
+                || login.length() > 256
+                || password == null
+                || password.isBlank()
+                || password.length() > 1024) {
+            throw new IllegalStateException(
+                    "Dispatcher bootstrap requires explicit valid login and password");
         }
         var existing = accounts.findByLogin(login);
         if (existing.isPresent()) {
@@ -64,7 +76,8 @@ public class AccountService {
             }
             return; // Данные существующего аккаунта и его учётные данные сохраняются.
         }
-        accounts.create(login, passwords.encode(password), validName(name), AppUserRole.DISPATCHER, null);
+        accounts.create(
+                login, passwords.encode(password), validName(name), AppUserRole.DISPATCHER, null);
     }
 
     private String validName(String name) {

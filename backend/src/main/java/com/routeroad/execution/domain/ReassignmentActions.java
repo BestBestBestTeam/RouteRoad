@@ -14,7 +14,11 @@ public final class ReassignmentActions {
 
     /** По истечении срока ручное переназначение закрывается. Подходящие заявки всё ещё можно переназначить автоматически. */
     public static List<String> forAlert(boolean eligible, Instant modelNow, Instant deadline) {
-        if (!eligible) return List.of();
-        return manualAllowed(modelNow, deadline) ? List.of("REASSIGN", "AUTO_REASSIGN") : List.of("AUTO_REASSIGN");
+        if (!eligible) {
+            return List.of();
+        }
+        return manualAllowed(modelNow, deadline)
+                ? List.of("REASSIGN", "AUTO_REASSIGN")
+                : List.of("AUTO_REASSIGN");
     }
 }

@@ -4,7 +4,6 @@ import jakarta.persistence.Access;
 import jakarta.persistence.AccessType;
 import jakarta.persistence.Column;
 import jakarta.persistence.Embeddable;
-
 import java.io.Serializable;
 import java.util.Objects;
 import java.util.UUID;
@@ -20,8 +19,7 @@ public class AssignmentId implements Serializable {
     @Column(name = "plan_version", nullable = false, updatable = false)
     private Long planVersion;
 
-    protected AssignmentId() {
-    }
+    protected AssignmentId() {}
 
     public AssignmentId(UUID orderId, Long planVersion) {
         this.orderId = Objects.requireNonNull(orderId, "orderId");

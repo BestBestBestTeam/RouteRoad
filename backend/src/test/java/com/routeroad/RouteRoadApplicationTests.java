@@ -8,7 +8,7 @@ import org.springframework.test.context.ActiveProfiles;
 @ActiveProfiles("context-smoke")
 class RouteRoadApplicationTests {
     @org.springframework.test.context.bean.override.mockito.MockitoBean
-    com.routeroad.simulation.application.interfaces.ScenarioMutationGuard mutationGuard;
+    com.routeroad.scenario.application.interfaces.ScenarioMutationGuard mutationGuard;
 
     @org.springframework.test.context.bean.override.mockito.MockitoBean
     com.routeroad.execution.application.reader.HistoryReader historyReader;
@@ -37,7 +37,7 @@ class RouteRoadApplicationTests {
     @org.springframework.test.context.bean.override.mockito.MockitoBean
     com.routeroad.couriers.infrastructure.repository.CourierRepository couriers;
     @org.springframework.test.context.bean.override.mockito.MockitoBean
-    com.routeroad.simulation.infrastructure.repository.ScenarioStateRepository scenarios;
+    com.routeroad.scenario.infrastructure.repository.ScenarioStateRepository scenarios;
 
 
 	@Test

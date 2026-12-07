@@ -4,18 +4,25 @@ import com.routeroad.shared.api.dto.Actor;
 import com.routeroad.shared.api.dto.Clock;
 import com.routeroad.shared.domain.CommandRecord;
 import com.routeroad.shared.domain.LogicalCommand;
-import tools.jackson.databind.JsonNode;
 import java.util.Map;
+import tools.jackson.databind.JsonNode;
 
 /** Только compute вызывается вне транзакции; resolve/apply выполняются под сценарным барьером. */
 public interface CommandHandler {
     String type();
+
     default void authorize(Actor actor) {
-        if(actor.role()==Actor.Role.REPRESENTATIVE)
-            throw new com.routeroad.shared.application.exception.CommandException(403,"FORBIDDEN","Недостаточно прав");
+        if (actor.role() == Actor.Role.REPRESENTATIVE) {
+            throw new com.routeroad.shared.application.exception.CommandException(
+                    403, "FORBIDDEN", "Недостаточно прав");
+        }
     }
-    Map<String,Object> resolve(LogicalCommand command,Clock clock);
+
+    Map<String, Object> resolve(LogicalCommand command, Clock clock);
+
     Object compute(CommandRecord command);
-    Completion apply(CommandRecord command,Object computed,Actor actor,Clock clock);
-    record Completion(JsonNode result,Clock clock) {}
+
+    Completion apply(CommandRecord command, Object computed, Actor actor, Clock clock);
+
+    record Completion(JsonNode result, Clock clock) {}
 }

@@ -9,18 +9,29 @@ import org.springframework.stereotype.Component;
 
 @Component
 @org.springframework.core.annotation.Order(0)
-@ConditionalOnProperty(prefix = "routeroad.bootstrap.dispatcher", name = "enabled", havingValue = "true")
+@ConditionalOnProperty(
+        prefix = "routeroad.bootstrap.dispatcher",
+        name = "enabled",
+        havingValue = "true")
 public class DispatcherBootstrap implements ApplicationRunner {
     private final AccountService accounts;
     private final String login;
     private final String password;
     private final String name;
-    public DispatcherBootstrap(AccountService accounts,
+
+    public DispatcherBootstrap(
+            AccountService accounts,
             @Value("${routeroad.bootstrap.dispatcher.login:}") String login,
             @Value("${routeroad.bootstrap.dispatcher.password:}") String password,
             @Value("${routeroad.bootstrap.dispatcher.name:}") String name) {
-        this.accounts = accounts; this.login = login; this.password = password; this.name = name;
+        this.accounts = accounts;
+        this.login = login;
+        this.password = password;
+        this.name = name;
     }
 
-    @Override public void run(ApplicationArguments args) { accounts.initializeDispatcher(login, password, name); }
+    @Override
+    public void run(ApplicationArguments args) {
+        accounts.initializeDispatcher(login, password, name);
+    }
 }

@@ -7,6 +7,7 @@ import { useWorkdaySummary } from '@/hooks/useWorkdayQueries';
 import { useWorkdayCommand } from '@/hooks/useWorkdayCommand';
 import { Button } from '@/components/ui/Button';
 import { inputClass } from '@/components/ui/QueryControls';
+import { apiConfig } from '@/config/api';
 
 export function WorkdayToolbar() {
   const summary = useWorkdaySummary();
@@ -39,28 +40,32 @@ export function WorkdayToolbar() {
         >
           {load.isPending ? 'Загрузка заявок…' : 'Загрузить заявки'}
         </Button>
-        <label className="grid gap-1 text-xs text-muted">
-          Алгоритм распределения
-          <select
-            className={inputClass}
-            value={data?.hasRoutes ? data.algorithm : selected}
-            disabled={busy || !data || data.hasRoutes}
-            onChange={(e) => setAlgorithm(e.target.value as PlanningAlgorithm)}
-          >
-            <option value="greedy">Жадный алгоритм</option>
-            <option value="ortools">OR-Tools</option>
-          </select>
-        </label>
-        <Button
-          disabled={busy || !data?.counts.total || data.hasRoutes}
-          onClick={() => data && build.run({ date: data.date, algorithm: selected })}
-        >
-          {build.isPending
-            ? 'Строим маршруты…'
-            : data?.hasRoutes
-              ? 'Маршруты построены'
-              : 'Построить маршруты'}
-        </Button>
+        {apiConfig.mocking && (
+          <>
+            <label className="grid gap-1 text-xs text-muted">
+              Алгоритм распределения
+              <select
+                className={inputClass}
+                value={data?.hasRoutes ? data.algorithm : selected}
+                disabled={busy || !data || data.hasRoutes}
+                onChange={(e) => setAlgorithm(e.target.value as PlanningAlgorithm)}
+              >
+                <option value="greedy">Жадный алгоритм</option>
+                <option value="ortools">OR-Tools</option>
+              </select>
+            </label>
+            <Button
+              disabled={busy || !data?.counts.total || data.hasRoutes}
+              onClick={() => data && build.run({ date: data.date, algorithm: selected })}
+            >
+              {build.isPending
+                ? 'Строим маршруты…'
+                : data?.hasRoutes
+                  ? 'Маршруты построены'
+                  : 'Построить маршруты'}
+            </Button>
+          </>
+        )}
         <Button
           variant="secondary"
           disabled={!data || reset.isPending}

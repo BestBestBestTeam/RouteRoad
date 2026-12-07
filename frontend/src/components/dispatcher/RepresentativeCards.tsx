@@ -27,7 +27,11 @@ export function RepresentativeCards({
           <button
             key={representative.id}
             type="button"
-            aria-label={`Назначения: ${representative.name}`}
+            aria-label={
+              representative.login
+                ? `Назначения: ${representative.name}, логин ${representative.login}`
+                : `Назначения: ${representative.name}`
+            }
             aria-pressed={selectedId === representative.id}
             onClick={() => onSelect(representative.id)}
             className={`rounded-[14px] border bg-white p-3.5 text-left transition-colors hover:border-accent ${selectedId === representative.id ? 'border-accent' : 'border-transparent'}`}
@@ -40,6 +44,11 @@ export function RepresentativeCards({
               />
               <div className="min-w-0">
                 <p className="truncate text-xs font-semibold">{representative.shortName}</p>
+                {representative.login && (
+                  <p className="mt-1 truncate text-[11px] text-muted">
+                    Логин {representative.login}
+                  </p>
+                )}
                 <p
                   className={`mt-1 truncate text-[10px] ${representative.needsHelp ? 'text-danger' : 'text-muted'}`}
                 >

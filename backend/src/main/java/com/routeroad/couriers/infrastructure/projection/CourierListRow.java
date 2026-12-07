@@ -8,6 +8,8 @@ public interface CourierListRow {
 
     String getName();
 
+    String getLogin();
+
     UUID getOfficeId();
 
     Instant getShiftStart();

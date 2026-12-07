@@ -14,12 +14,11 @@ import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.MapsId;
 import jakarta.persistence.Table;
+import java.time.Instant;
+import java.util.UUID;
 import org.hibernate.annotations.Immutable;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
-
-import java.time.Instant;
-import java.util.UUID;
 
 /** Историческое решение записывает Python. Активация фиксируется отдельно в журнале событий Java. */
 @Entity
@@ -28,8 +27,7 @@ import java.util.UUID;
 @Immutable
 public class AssignmentEntity {
 
-    @EmbeddedId
-    private AssignmentId id;
+    @EmbeddedId private AssignmentId id;
 
     @Column(name = "courier_id", nullable = true, updatable = false)
     private UUID courierId;
@@ -39,8 +37,11 @@ public class AssignmentEntity {
 
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @MapsId("planVersion")
-    @JoinColumn(name = "plan_version", referencedColumnName = "plan_version",
-            nullable = false, updatable = false)
+    @JoinColumn(
+            name = "plan_version",
+            referencedColumnName = "plan_version",
+            nullable = false,
+            updatable = false)
     private PlanningRunEntity planningRun;
 
     @Column(name = "source_order_version", nullable = false, updatable = false)
@@ -63,8 +64,7 @@ public class AssignmentEntity {
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
-    protected AssignmentEntity() {
-    }
+    protected AssignmentEntity() {}
 
     public AssignmentId getId() {
         return id;

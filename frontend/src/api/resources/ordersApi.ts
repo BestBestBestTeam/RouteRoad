@@ -27,7 +27,7 @@ export const ordersApi = {
         queryString({
           ...buildPageParams(normalizedQuery),
           date: orderDate,
-          day_status: status,
+          status,
           courier_id: !['all', 'unassigned'].includes(normalizedQuery.representativeId)
             ? normalizedQuery.representativeId
             : undefined,

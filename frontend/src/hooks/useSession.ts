@@ -4,12 +4,34 @@ import { sessionApi } from '@/api/sessionApi';
 import { clearApiContext } from '@/api/http';
 import { useWorkdayStore } from '@/stores/workdayStore';
 import { cancelWorkdayCommands } from '@/api/commandLifecycle';
+import { offlineReadingEnabled } from '@/config/pwa';
+import {
+  clearRepresentativeSnapshot,
+  discardSnapshotForOtherUser,
+} from '@/offline/representativeSnapshot';
 
 export const sessionKey = ['session'] as const;
-export function useSession() {
+export function useSession(enabled = true) {
   return useQuery({
     queryKey: sessionKey,
-    queryFn: ({ signal }) => sessionApi.me(signal),
+    enabled,
+    queryFn: async ({ signal }) => {
+      const user = await sessionApi.me(signal);
+
+      if (offlineReadingEnabled && !signal.aborted) {
+        if (user) {
+          await discardSnapshotForOtherUser(user);
+        } else {
+          await clearRepresentativeSnapshot();
+        }
+      }
+
+      return user;
+    },
+    networkMode: offlineReadingEnabled ? 'always' : 'online',
+    // В офлайне открытие новой страницы не должно снова запускать неудавшуюся проверку.
+    retryOnMount: !offlineReadingEnabled,
+    refetchOnReconnect: offlineReadingEnabled ? 'always' : true,
     staleTime: 60_000,
     retry: false,
   });
@@ -23,6 +45,11 @@ export function useLogin() {
     onSuccess: async (user) => {
       cancelWorkdayCommands();
       await client.cancelQueries();
+
+      if (offlineReadingEnabled) {
+        await clearRepresentativeSnapshot();
+      }
+
       client.removeQueries({ queryKey: ['workday'] });
       useWorkdayStore.getState().resetUi();
       client.setQueryData(sessionKey, user);
@@ -38,6 +65,11 @@ export function useLogout() {
     onSuccess: async () => {
       cancelWorkdayCommands();
       await client.cancelQueries();
+
+      if (offlineReadingEnabled) {
+        await clearRepresentativeSnapshot();
+      }
+
       client.clear();
       clearApiContext();
       useWorkdayStore.getState().resetUi();

@@ -6,18 +6,17 @@ import com.routeroad.planning.domain.PlanningRunType;
 import jakarta.persistence.Access;
 import jakarta.persistence.AccessType;
 import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
-import jakarta.persistence.Entity;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
-import org.hibernate.annotations.Immutable;
-import org.hibernate.annotations.JdbcTypeCode;
-import org.hibernate.type.SqlTypes;
-
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.UUID;
+import org.hibernate.annotations.Immutable;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 
 /** Метаданные запуска расчёта записывает Python. Метрики в JSON привязаны к запуску и сохраняют его исходный результат. */
 @Entity
@@ -63,8 +62,7 @@ public class PlanningRunEntity {
     @Column(name = "metrics", nullable = false, columnDefinition = "jsonb", updatable = false)
     private PlanningMetrics metrics;
 
-    protected PlanningRunEntity() {
-    }
+    protected PlanningRunEntity() {}
 
     public Long getPlanVersion() {
         return planVersion;

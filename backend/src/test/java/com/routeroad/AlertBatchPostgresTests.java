@@ -4,7 +4,7 @@ import com.routeroad.execution.api.dto.AlertView;
 import com.routeroad.execution.application.reader.OrderAlerts;
 import com.routeroad.execution.infrastructure.repository.AlertRepository;
 import com.routeroad.execution.infrastructure.mapper.AlertViewAssembler;
-import com.routeroad.simulation.infrastructure.repository.ScenarioStateRepository;
+import com.routeroad.scenario.infrastructure.repository.ScenarioStateRepository;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.beans.factory.annotation.Autowired;

@@ -31,7 +31,7 @@ import com.routeroad.shared.domain.AppUserRole;
 import com.routeroad.shared.infrastructure.entity.ApiCommandEntity;
 import com.routeroad.shared.infrastructure.repository.ApiCommandRepository;
 import com.routeroad.shared.infrastructure.repository.AppUserRepository;
-import com.routeroad.simulation.infrastructure.repository.ScenarioStateRepository;
+import com.routeroad.scenario.infrastructure.repository.ScenarioStateRepository;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.TransactionRequiredException;
 import org.junit.jupiter.api.BeforeAll;

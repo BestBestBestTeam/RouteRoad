@@ -4,7 +4,6 @@ import jakarta.persistence.Access;
 import jakarta.persistence.AccessType;
 import jakarta.persistence.Column;
 import jakarta.persistence.Embeddable;
-
 import java.io.Serializable;
 import java.util.Objects;
 import java.util.UUID;
@@ -20,8 +19,7 @@ public class AlertOrderId implements Serializable {
     @Column(name = "order_id", nullable = false, updatable = false)
     private UUID orderId;
 
-    protected AlertOrderId() {
-    }
+    protected AlertOrderId() {}
 
     public AlertOrderId(UUID alertId, UUID orderId) {
         this.alertId = Objects.requireNonNull(alertId, "alertId");
@@ -44,8 +42,7 @@ public class AlertOrderId implements Serializable {
         if (!(other instanceof AlertOrderId that)) {
             return false;
         }
-        return Objects.equals(alertId, that.alertId)
-                && Objects.equals(orderId, that.orderId);
+        return Objects.equals(alertId, that.alertId) && Objects.equals(orderId, that.orderId);
     }
 
     @Override

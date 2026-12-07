@@ -171,7 +171,11 @@ export function RepresentativeStrip({ query, selectedId, onSelect }: Representat
               key={representative.id}
               type="button"
               data-representative-card
-              aria-label={`Назначения: ${representative.name}`}
+              aria-label={
+                representative.login
+                  ? `Назначения: ${representative.name}, логин ${representative.login}`
+                  : `Назначения: ${representative.name}`
+              }
               aria-pressed={selectedId === representative.id}
               onClick={() => onSelect(representative.id)}
               className={`flex w-[220px] shrink-0 items-center gap-3 rounded-[14px] border bg-white px-3.5 py-3 text-left transition-colors hover:border-accent ${selectedId === representative.id ? 'border-accent' : 'border-line'}`}
@@ -185,6 +189,11 @@ export function RepresentativeStrip({ query, selectedId, onSelect }: Representat
                 <span className="block truncate text-xs font-semibold" title={representative.name}>
                   {representative.name}
                 </span>
+                {representative.login && (
+                  <span className="mt-1 block truncate text-[11px] text-muted">
+                    Логин {representative.login}
+                  </span>
+                )}
                 <span
                   className={`mt-1.5 block truncate text-[11px] ${representative.needsHelp ? 'text-danger' : 'text-muted'}`}
                 >

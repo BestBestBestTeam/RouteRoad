@@ -1,11 +1,15 @@
 import { courierSchema, scheduleSchema, pageSchema, dayRefusalResultSchema } from '../dto';
 import { queryString, request } from '../http';
 import { readWithClock, mapPage, buildPageParams } from '../read';
-import { mapOffice, mapOrder, mapRepresentative, mapRoute } from '../mappers';
-import { formatModelTime } from '@/utils/date';
-import type { Schedule, ApiCommand } from '@/types/workdayApi';
+import { mapRepresentative } from '../mappers';
+import { mapSchedule } from '../mappers/schedules';
+import type { ApiCommand } from '@/types/workdayApi';
 import type { RepresentativeQuery } from '@/types/workdayQuery';
 import { DEFAULT_REPRESENTATIVE_QUERY } from '@/utils/workdayQuery';
+
+function getScheduleDto(id: string, signal?: AbortSignal) {
+  return readWithClock(`/couriers/${encodeURIComponent(id)}/schedule`, scheduleSchema, signal);
+}
 
 export const couriersApi = {
   /** Читает страницу команды с фильтрами доступности и загрузки. */
@@ -26,23 +30,11 @@ export const couriersApi = {
     return mapPage(response, mapRepresentative);
   },
 
-  /** Читает расписание выбранного представителя и порядок остановок. */
-  async getSchedule(id: string, signal?: AbortSignal): Promise<Schedule> {
-    const response = await readWithClock(
-      `/couriers/${encodeURIComponent(id)}/schedule`,
-      scheduleSchema,
-      signal,
-    );
+  getScheduleDto,
 
-    return {
-      date: response.date,
-      representative: mapRepresentative(response.courier),
-      shiftStart: formatModelTime(response.courier.shift_start),
-      shiftEnd: formatModelTime(response.courier.shift_end),
-      route: response.route ? mapRoute(response.route) : null,
-      visits: response.orders.map(mapOrder),
-      offices: response.offices.map(mapOffice),
-    };
+  /** Читает расписание выбранного представителя и порядок остановок. */
+  async getSchedule(id: string, signal?: AbortSignal) {
+    return mapSchedule(await getScheduleDto(id, signal));
   },
 
   /** Отказ на день не отменяет уже начатую встречу. */

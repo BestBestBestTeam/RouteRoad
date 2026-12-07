@@ -5,7 +5,7 @@ import com.routeroad.execution.api.dto.AlertView;
 import com.routeroad.execution.application.service.AlertQueryService;
 import com.routeroad.orders.api.dto.OrderView;
 import com.routeroad.orders.application.service.OrderQueryService;
-import com.routeroad.simulation.infrastructure.repository.ScenarioStateRepository;
+import com.routeroad.scenario.infrastructure.repository.ScenarioStateRepository;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.EntityManagerFactory;
 import org.hibernate.SessionFactory;

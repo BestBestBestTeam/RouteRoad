@@ -5,7 +5,7 @@ import com.routeroad.execution.domain.BusinessEventType;
 import com.routeroad.orders.application.service.OrderQueryService;
 import com.routeroad.shared.api.dto.Actor;
 import com.routeroad.shared.api.dto.Clock;
-import com.routeroad.simulation.application.interfaces.ScenarioMutationGuard;
+import com.routeroad.scenario.application.interfaces.ScenarioMutationGuard;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.beans.factory.annotation.Autowired;

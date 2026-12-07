@@ -7,5 +7,10 @@ import com.routeroad.shared.api.dto.Clock;
 import java.time.LocalDate;
 import java.util.List;
 
-public record ScheduleView(LocalDate date, CourierView courier, RouteView route,
-                           List<OrderView> orders, List<OfficeView> offices, Clock clock) {}
+public record ScheduleView(
+        LocalDate date,
+        CourierView courier,
+        RouteView route,
+        List<OrderView> orders,
+        List<OfficeView> offices,
+        Clock clock) {}

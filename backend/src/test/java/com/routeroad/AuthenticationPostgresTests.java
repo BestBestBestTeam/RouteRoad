@@ -2,7 +2,7 @@ package com.routeroad;
 
 import com.routeroad.auth.application.service.AccountService;
 import com.routeroad.shared.infrastructure.repository.AppUserRepository;
-import com.routeroad.simulation.infrastructure.repository.ScenarioStateRepository;
+import com.routeroad.scenario.infrastructure.repository.ScenarioStateRepository;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;

@@ -2,22 +2,22 @@ package com.routeroad.planning.infrastructure.repository;
 
 import com.routeroad.planning.infrastructure.entity.RouteEntity;
 import com.routeroad.planning.infrastructure.sql.ConfirmedRouteSql;
-import org.springframework.data.jpa.repository.Modifying;
-import org.springframework.data.jpa.repository.Query;
-import org.springframework.data.repository.Repository;
-import org.springframework.data.repository.query.Param;
-
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import org.springframework.data.jpa.repository.Modifying;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.Repository;
+import org.springframework.data.repository.query.Param;
 
 /** Читает маршруты, записанные Python. Java может обновить только флаг активации. */
 public interface RouteRepository extends Repository<RouteEntity, UUID> {
 
     Optional<RouteEntity> findById(UUID id);
 
-    Optional<RouteEntity> findByCourierIdAndPlanDateAndActiveTrue(UUID courierId, LocalDate planDate);
+    Optional<RouteEntity> findByCourierIdAndPlanDateAndActiveTrue(
+            UUID courierId, LocalDate planDate);
 
     List<RouteEntity> findByPlanDateAndActiveTrue(LocalDate planDate);
 
@@ -27,7 +27,8 @@ public interface RouteRepository extends Repository<RouteEntity, UUID> {
     boolean existsConfirmedActiveByPlanDate(@Param("date") LocalDate date);
 
     @Query(value = ConfirmedRouteSql.ONE, nativeQuery = true)
-    Optional<RouteEntity> findConfirmedActive(@Param("courierId") UUID courierId, @Param("date") LocalDate date);
+    Optional<RouteEntity> findConfirmedActive(
+            @Param("courierId") UUID courierId, @Param("date") LocalDate date);
 
     @Query(value = ConfirmedRouteSql.ALL, nativeQuery = true)
     List<RouteEntity> findAllConfirmedActive(@Param("date") LocalDate date);

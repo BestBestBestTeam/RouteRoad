@@ -1,6 +1,6 @@
 import type { UserDto } from '../dto';
 import type { MockReply } from './state';
-import { mockState, office } from './state';
+import { accounts, mockState, office } from './state';
 import {
   getModelNow,
   requireDispatcher,
@@ -56,16 +56,13 @@ export function handleRead(path: string, url: URL, current: UserDto): MockReply 
   }
 
   if (path === '/orders') {
+    const status = url.searchParams.get('status');
     const filtered = mockState.orders
       .filter(
         (o) => current.role === 'dispatcher' || o.assignment?.courier_id === current.courier_id,
       )
       .filter((o) => matchesSearch(url, `${o.number} ${o.client_name} ${o.address}`))
-      .filter(
-        (o) =>
-          !url.searchParams.has('day_status') ||
-          o.day_status === url.searchParams.get('day_status'),
-      )
+      .filter((o) => status === null || o.day_status === status)
       .filter(
         (o) =>
           !url.searchParams.has('courier_id') ||
@@ -98,7 +95,10 @@ export function handleRead(path: string, url: URL, current: UserDto): MockReply 
   if (path === '/couriers') {
     requireDispatcher();
     const list = mockState.couriers
-      .map(toCourierView)
+      .map((courier) => ({
+        ...toCourierView(courier),
+        login: accounts.find((account) => account.courier_id === courier.id)?.login,
+      }))
       .filter((c) => matchesSearch(url, c.name))
       .filter(
         (c) =>

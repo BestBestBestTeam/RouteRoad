@@ -4,20 +4,19 @@ import com.routeroad.planning.domain.PlanningAlgorithm;
 import jakarta.persistence.Access;
 import jakarta.persistence.AccessType;
 import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
-import jakarta.persistence.Entity;
 import jakarta.persistence.FetchType;
 import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
-import org.hibernate.annotations.JdbcTypeCode;
-import org.hibernate.type.SqlTypes;
-
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.UUID;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 
 /** Описание маршрута записывает Python. Через репозиторий Java может изменить только флаг активации. */
 @Entity
@@ -36,8 +35,11 @@ public class RouteEntity {
     private LocalDate planDate;
 
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
-    @JoinColumn(name = "plan_version", referencedColumnName = "plan_version",
-            nullable = false, updatable = false)
+    @JoinColumn(
+            name = "plan_version",
+            referencedColumnName = "plan_version",
+            nullable = false,
+            updatable = false)
     private PlanningRunEntity planningRun;
 
     @Column(name = "is_active", nullable = false)
@@ -58,8 +60,7 @@ public class RouteEntity {
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
-    protected RouteEntity() {
-    }
+    protected RouteEntity() {}
 
     public UUID getId() {
         return id;

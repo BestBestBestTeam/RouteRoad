@@ -4,18 +4,17 @@ import com.routeroad.shared.domain.ApiCommandStatus;
 import jakarta.persistence.Access;
 import jakarta.persistence.AccessType;
 import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
-import jakarta.persistence.Entity;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
-import org.hibernate.annotations.JdbcTypeCode;
-import org.hibernate.type.SqlTypes;
-import tools.jackson.databind.JsonNode;
-
 import java.time.Instant;
 import java.util.Map;
 import java.util.UUID;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
+import tools.jackson.databind.JsonNode;
 
 /** Идентификаторы команды хранятся отдельно от JSON-запроса и результата, которые используются при идемпотентном повторе. */
 @Entity
@@ -67,8 +66,7 @@ public class ApiCommandEntity {
     @Column(name = "updated_at", nullable = false)
     private Instant updatedAt;
 
-    protected ApiCommandEntity() {
-    }
+    protected ApiCommandEntity() {}
 
     public ApiCommandEntity(
             UUID id,
@@ -98,12 +96,23 @@ public class ApiCommandEntity {
     }
 
     /** Вызывается хранилищем только под транзакционным барьером и блокировкой строки. */
-    public void transition(Map<String,Object> request, ApiCommandStatus next, JsonNode result, JsonNode error, Instant at) {
-        if (status==ApiCommandStatus.SUCCEEDED || status==ApiCommandStatus.FAILED)
+    public void transition(
+            Map<String, Object> request,
+            ApiCommandStatus next,
+            JsonNode result,
+            JsonNode error,
+            Instant at) {
+        if (status == ApiCommandStatus.SUCCEEDED || status == ApiCommandStatus.FAILED) {
             throw new IllegalStateException("Terminal command is immutable");
-        if (next==ApiCommandStatus.SUCCEEDED && status!=ApiCommandStatus.RUNNING)
+        }
+        if (next == ApiCommandStatus.SUCCEEDED && status != ApiCommandStatus.RUNNING) {
             throw new IllegalStateException("Command was not claimed");
-        this.request=request;this.status=next;this.result=result;this.error=error;this.updatedAt=at;
+        }
+        this.request = request;
+        this.status = next;
+        this.result = result;
+        this.error = error;
+        this.updatedAt = at;
     }
 
     public UUID getId() {

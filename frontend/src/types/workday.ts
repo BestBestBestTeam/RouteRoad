@@ -46,6 +46,7 @@ export interface AssignmentDetails {
 export interface Representative {
   id: string;
   name: string;
+  login?: string;
   shortName: string;
   initials: string;
   completed: number;
@@ -80,7 +81,7 @@ export interface RoutePlan {
     type: 'LineString';
     /** GeoJSON: [долгота, широта]; в Leaflet порядок координат обратный. */
     coordinates: [number, number][];
-  };
+  } | null;
 }
 
 export type ActorRole = 'dispatcher' | 'representative' | 'system';

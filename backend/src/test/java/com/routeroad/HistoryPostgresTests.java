@@ -6,7 +6,7 @@ import com.routeroad.execution.application.service.HistoryQueryService;
 import com.routeroad.execution.domain.BusinessEventType;
 import com.routeroad.execution.infrastructure.sql.HistoryReadSql;
 import com.routeroad.shared.api.dto.Page;
-import com.routeroad.simulation.infrastructure.repository.ScenarioStateRepository;
+import com.routeroad.scenario.infrastructure.repository.ScenarioStateRepository;
 import jakarta.persistence.EntityManagerFactory;
 import org.hibernate.SessionFactory;
 import org.junit.jupiter.api.*;
