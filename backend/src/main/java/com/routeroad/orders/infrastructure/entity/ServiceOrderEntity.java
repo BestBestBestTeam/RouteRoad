@@ -157,4 +157,12 @@ public class ServiceOrderEntity {
     public Long getVersion() {
         return version;
     }
+
+    /** Начальный план не может перезаписывать начатую работу. Версию увеличит Hibernate при flush. */
+    public void applyInitialAssignment(boolean assigned) {
+        if (status != ServiceOrderStatus.NEW) {
+            throw new IllegalStateException("Initial assignment requires NEW order");
+        }
+        status = assigned ? ServiceOrderStatus.ASSIGNED : ServiceOrderStatus.UNASSIGNED;
+    }
 }

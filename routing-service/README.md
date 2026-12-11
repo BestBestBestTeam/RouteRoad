@@ -11,8 +11,8 @@
 нарушения окон сходятся с валидатором. Контракт модели и правил —
 [docs/contract-python.md](docs/contract-python.md).
 Общие документы проекта находятся в корне. Границы Java и Python описаны в
-[docs/entity.md](../docs/entity.md), актуальный HTTP-контракт браузера и Java —
-в [docs/frontend-api.md](../docs/frontend-api.md).
+[docs/backend-python.md](../docs/backend-python.md), актуальный HTTP-контракт браузера и Java —
+в [docs/backend-frontend.md](../docs/backend-frontend.md).
 
 ## Установка
 

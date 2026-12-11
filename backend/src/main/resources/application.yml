@@ -11,6 +11,13 @@ routeroad:
     base-url: ${ROUTEROAD_GENERATOR_BASE_URL:http://127.0.0.1:8000}
     connect-timeout: ${ROUTEROAD_GENERATOR_CONNECT_TIMEOUT:PT3S}
     read-timeout: ${ROUTEROAD_GENERATOR_READ_TIMEOUT:PT15S}
+  planning:
+    enabled: ${ROUTEROAD_PLANNING_ENABLED:false}
+    base-url: ${ROUTEROAD_PLANNING_BASE_URL:http://127.0.0.1:8000}
+    connect-timeout: ${ROUTEROAD_PLANNING_CONNECT_TIMEOUT:PT3S}
+    read-timeout: ${ROUTEROAD_PLANNING_READ_TIMEOUT:PT60S}
+    window-mode: ${ROUTEROAD_PLANNING_WINDOW_MODE:soft}
+    callback-token: ${ROUTEROAD_PLANNING_CALLBACK_TOKEN:}
 server:
   servlet:
     session:

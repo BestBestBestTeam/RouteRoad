@@ -10,9 +10,9 @@
 - Перед предметными изменениями читать [vision](../docs/vision.md),
   [решения](../docs/decisions.md) и [архитектуру](docs/frontend-architecture.md).
   `vision.md` не изменять без прямого указания пользователя.
-- [frontend-api.md](../docs/frontend-api.md) — единый контракт для Java:
+- [backend-frontend.md](../docs/backend-frontend.md) — единый контракт для Java:
   сначала все обновлённые сущности и DTO, затем ручки. Определения полей и расширения
-  схемы не разносить по другим файлам. [entity.md](../docs/entity.md) — исходная
+  схемы не разносить по другим файлам. [backend-python.md](../docs/backend-python.md) — исходная
   справочная основа Java/Python; UI-модели не обязаны копировать таблицы.
 - Источник данных PWA — общая БД через Java. Python-симулятор вызывает те же
   Java-ручки и проходит те же проверки, что PWA; Python-расчётчик остаётся внутренним.

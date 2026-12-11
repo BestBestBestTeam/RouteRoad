@@ -152,7 +152,7 @@ public class JpaScenarioWriter implements ScenarioWriter {
         entities.createNativeQuery(
                         """
                 delete from api_command
-                where (scenario_id = :generation and type not in ('SCENARIO_LOAD', 'SCENARIO_RESET'))
+                where (scenario_id = :generation and type not in ('SCENARIO_LOAD', 'SCENARIO_RESET', 'INITIAL_PLANNING'))
                     or actor_id in (select id from app_user where role = 'REPRESENTATIVE')
                 """)
                 .setParameter("generation", generation)

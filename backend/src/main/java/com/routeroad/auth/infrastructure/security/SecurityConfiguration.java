@@ -47,6 +47,7 @@ public class SecurityConfiguration {
                                                 "/api/auth/register",
                                                 "/api/demo/scenarios",
                                                 "/api/demo/reset",
+                                                "/api/planning-jobs",
                                                 "/api/workday",
                                                 "/api/workday/map",
                                                 "/api/alerts",

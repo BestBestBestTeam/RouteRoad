@@ -9,6 +9,8 @@ public interface CommandStore {
 
     Optional<CommandRecord> find(UUID actor, UUID key);
 
+    Optional<CommandRecord> findPlanningRequest(UUID requestId);
+
     Optional<CommandRecord> next(Collection<String> types, Instant realNow);
 
     boolean unfinished(UUID scenario, String type);

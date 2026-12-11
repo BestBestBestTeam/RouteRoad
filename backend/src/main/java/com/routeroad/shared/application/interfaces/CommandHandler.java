@@ -24,5 +24,13 @@ public interface CommandHandler {
 
     Completion apply(CommandRecord command, Object computed, Actor actor, Clock clock);
 
+    /** Только явный бизнес-конфликт может заменить снимок; технический retry сохраняет resolved. */
+    default java.util.Optional<Map<String, Object>> refreshAfterConflict(
+            CommandRecord command,
+            com.routeroad.shared.application.exception.CommandException error,
+            Clock clock) {
+        return java.util.Optional.empty();
+    }
+
     record Completion(JsonNode result, Clock clock) {}
 }

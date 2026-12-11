@@ -14,6 +14,12 @@ import org.springframework.data.repository.query.Param;
 /** Читает маршруты, записанные Python. Java может обновить только флаг активации. */
 public interface RouteRepository extends Repository<RouteEntity, UUID> {
 
+    /** Вызывается только проверенным первоначальным планом под сценарным барьером. */
+    @Modifying(flushAutomatically = true)
+    @Query(
+            "update RouteEntity r set r.active = true where r.planningRun.planVersion = :version and r.active = false")
+    int activateInitialPlan(@Param("version") Long version);
+
     Optional<RouteEntity> findById(UUID id);
 
     Optional<RouteEntity> findByCourierIdAndPlanDateAndActiveTrue(
