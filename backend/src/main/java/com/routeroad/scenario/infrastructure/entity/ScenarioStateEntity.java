@@ -87,6 +87,16 @@ public class ScenarioStateEntity {
         return scenarioId;
     }
 
+    /** Выбор алгоритма меняет настройки, не двигая якоря модельного времени. */
+    public void selectPlanningAlgorithm(String algorithm) {
+        if (!java.util.Set.of("greedy", "ortools").contains(algorithm)) {
+            throw new IllegalArgumentException("Unknown planning algorithm");
+        }
+        this.config = new java.util.LinkedHashMap<>(config);
+        this.config.put("algorithm", algorithm);
+        this.revision = Math.addExact(revision, 1);
+    }
+
     public Integer getSeed() {
         return seed;
     }

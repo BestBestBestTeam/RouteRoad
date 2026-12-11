@@ -14,6 +14,10 @@ import org.springframework.data.repository.query.Param;
 
 public interface ServiceOrderRepository extends JpaRepository<ServiceOrderEntity, UUID> {
 
+    @org.springframework.data.jpa.repository.Lock(
+            jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+    java.util.List<ServiceOrderEntity> findAllByServiceDateOrderByIdAsc(LocalDate serviceDate);
+
     Optional<ServiceOrderEntity> findByNumber(String number);
 
     Page<ServiceOrderEntity> findByServiceDate(LocalDate serviceDate, Pageable pageable);

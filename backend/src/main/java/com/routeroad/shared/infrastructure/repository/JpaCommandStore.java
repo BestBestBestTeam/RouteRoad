@@ -41,6 +41,23 @@ public class JpaCommandStore implements CommandStore {
     }
 
     @Override
+    public Optional<CommandRecord> findPlanningRequest(UUID requestId) {
+        var ids =
+                entities.createNativeQuery(
+                                """
+                select id from api_command where type='INITIAL_PLANNING'
+                    and request#>>'{resolved,calculation,request_id}'=:request
+                """,
+                                UUID.class)
+                        .setParameter("request", requestId.toString())
+                        .getResultList();
+        if (ids.size() > 1) {
+            throw new IllegalStateException("Ambiguous planning request");
+        }
+        return ids.isEmpty() ? Optional.empty() : find((UUID) ids.getFirst());
+    }
+
+    @Override
     public Optional<CommandRecord> next(Collection<String> types, Instant now) {
         guard.requireHeld();
         if (types.isEmpty()) {

@@ -240,6 +240,7 @@ public class BusinessCommandService {
                             handler(c.type()).apply(c, computed, actor, context.get().clock());
 
                     var execution = documents.section(c.request(), "execution");
+                    execution.put("completed_token", lease.token().toString());
                     execution.remove("token");
                     execution.remove("lease_until");
                     execution.put("response_clock", documents.object(completion.clock()));
@@ -296,7 +297,37 @@ public class BusinessCommandService {
                                 current.filter(s -> s.clock().scenarioId().equals(c.scenarioId()))
                                         .map(ScenarioClockQuery.Context::clock)
                                         .orElseGet(() -> savedClock(c));
-                        finishFailure(c, error.code(), error.getMessage(), clock);
+                        Optional<Map<String, Object>> replacement;
+                        try {
+                            replacement = handler(c.type()).refreshAfterConflict(c, error, clock);
+                        } catch (CommandException noLongerApplicable) {
+                            finishFailure(
+                                    c,
+                                    noLongerApplicable.code(),
+                                    noLongerApplicable.getMessage(),
+                                    clock);
+                            return null;
+                        }
+                        if (replacement.isPresent()) {
+                            var request = documents.object(c.request());
+                            request.put("resolved", replacement.get());
+                            var execution = documents.section(request, "execution");
+                            execution.remove("token");
+                            execution.remove("lease_until");
+                            execution.put("attempt", 0);
+                            execution.put(
+                                    "next_attempt_at",
+                                    realClock.instant().plusSeconds(1).toString());
+                            store.save(
+                                    c.change(
+                                            documents.execution(request, execution),
+                                            ApiCommandStatus.PENDING,
+                                            null,
+                                            null,
+                                            clock.now()));
+                        } else {
+                            finishFailure(c, error.code(), error.getMessage(), clock);
+                        }
                     }
                     return null;
                 });

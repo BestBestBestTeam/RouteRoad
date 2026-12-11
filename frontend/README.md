@@ -1,7 +1,7 @@
 # RouteRoad · frontend
 
 React / TypeScript, Tailwind, TanStack Query, Zustand, React Router, Leaflet и Lucide.
-UI диспетчера и представителя использует HTTP-клиент по [контракту Java](../docs/frontend-api.md).
+UI диспетчера и представителя использует HTTP-клиент по [контракту Java](../docs/backend-frontend.md).
 Для полного сценария на синтетических данных есть режим MSW. Production-сборка
 устанавливается как PWA и сохраняет последнее расписание представителя для просмотра офлайн.
 

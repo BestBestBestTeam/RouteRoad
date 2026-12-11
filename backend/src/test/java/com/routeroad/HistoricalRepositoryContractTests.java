@@ -27,7 +27,7 @@ class HistoricalRepositoryContractTests {
                 Arguments.of(PlanningRunRepository.class, Long.class, Set.of()),
                 Arguments.of(RouteStopRepository.class, RouteStopId.class, Set.of()),
                 Arguments.of(AssignmentRepository.class, AssignmentId.class, Set.of()),
-                Arguments.of(RouteRepository.class, UUID.class, Set.of("setActive")),
+                Arguments.of(RouteRepository.class, UUID.class, Set.of("setActive", "activateInitialPlan")),
                 Arguments.of(BusinessEventRepository.class, UUID.class, Set.of("save")));
     }
 

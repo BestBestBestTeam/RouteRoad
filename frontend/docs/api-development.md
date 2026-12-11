@@ -8,7 +8,7 @@ fetch → Zod проверяет JSON → маппер преобразует DT
 У компонентов и query-хуков нет отдельного варианта работы с моками.
 Реализации ручек находятся в `api/resources/` и `sessionApi.ts`;
 `workdayApi.ts` объединяет методы для экранов;
-контракт полей — только в [frontend-api.md](../../docs/frontend-api.md).
+контракт полей — только в [backend-frontend.md](../../docs/backend-frontend.md).
 
 ## Зачем Query, если уже есть Zustand
 

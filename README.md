@@ -43,5 +43,5 @@ Compose использует прежний `routeroad_postgres_data`. `docker c
 ## Документация
 
 - [ТЗ](docs/tz.txt), [видение](docs/vision.md), [требования MVP](docs/mvp-requirements.md) и [решения](docs/decisions.md).
-- [HTTP-контракт frontend ↔ Java](docs/frontend-api.md), [совместная схема и обмен Java ↔ Python](docs/entity.md) и [синхронизация статусов](docs/status-sync.md).
+- [HTTP-контракт frontend ↔ Java](docs/backend-frontend.md), [совместная схема и обмен Java ↔ Python](docs/backend-python.md) и [синхронизация статусов](docs/status-sync.md).
 - [Frontend](frontend/README.md), [Java](backend/README.md) и [Python](routing-service/README.md).
