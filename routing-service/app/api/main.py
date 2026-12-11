@@ -25,6 +25,7 @@ from psycopg_pool import ConnectionPool
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.api.assign import router as assign_router
+from app.callback import CallbackSettings
 from app.db.connection import DbConfigError, DbSettings, create_pool
 from app.generator.dto import (
     GeneratedScenario, ScenarioGenerationRequest, generate_scenario,
@@ -45,6 +46,13 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
         logger.error("ROUTEROAD_DB_* не настроены (%s) — /assign 503", exc)
         pool = None
     app.state.db_pool = pool
+    # Callback настраивается всегда (даже битый): /assign сам решит по
+    # callback.ready, а /generate-scenario работает в любом случае.
+    callback = CallbackSettings.from_env()
+    if not callback.ready:
+        logger.error("callback выключен: %s — /assign будет отвечать 503",
+                     callback.problem)
+    app.state.callback = callback
     try:
         yield
     finally:

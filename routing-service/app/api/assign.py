@@ -15,16 +15,20 @@ from __future__ import annotations
 import logging
 import os
 import threading
+import time
 from datetime import date, datetime
 from typing import Literal, Optional
 from uuid import UUID
 
-from fastapi import APIRouter, Header, Request
+from fastapi import APIRouter, BackgroundTasks, Header, Request
 from fastapi.responses import JSONResponse
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 from psycopg_pool import ConnectionPool
 import psycopg
 
+from app.callback import (
+    MODE_BEFORE_RESPONSE, CallbackSettings, send_plan_ready,
+)
 from app.core.greedy import GreedySolver
 from app.core.ortools_solver import OrToolsSolver
 from app.core.time_matrix import matrix_for
@@ -129,6 +133,9 @@ class AssignState:
 
 state = AssignState()
 
+# Пауза между попытками callback; в тестах подменяется на no-op.
+callback_sleep = time.sleep
+
 
 def _error(status_code: int, code: str, message: str,
            details: object = None) -> JSONResponse:
@@ -215,6 +222,24 @@ def _pool_of(request: Request) -> Optional[ConnectionPool[psycopg.Connection]]:
     return getattr(request.app.state, "db_pool", None)
 
 
+def _schedule_callback(
+    callback: CallbackSettings,
+    background_tasks: BackgroundTasks,
+    plan_version: str,
+    scenario_id: UUID,
+    execution_token: UUID,
+) -> None:
+    """План уже в БД (commit прошёл): после ответа — фоновой задачей,
+    до ответа — синхронно, но вне любых транзакций."""
+    if callback.mode == MODE_BEFORE_RESPONSE:
+        send_plan_ready(callback, plan_version, scenario_id,
+                        execution_token, sleep=callback_sleep)
+    else:
+        background_tasks.add_task(send_plan_ready, callback, plan_version,
+                                  scenario_id, execution_token,
+                                  sleep=callback_sleep)
+
+
 def _compute_and_write(
     pool: ConnectionPool[psycopg.Connection],
     body: AssignBody,
@@ -259,6 +284,7 @@ def _compute_and_write(
 @router.post("/assign", response_model=AssignOut)
 def post_assign(
     request: Request,
+    background_tasks: BackgroundTasks,
     body: AssignBody,
     x_scenario_id: UUID = Header(..., alias="X-Scenario-ID"),
     x_execution_token: UUID = Header(..., alias="X-Execution-Token"),
@@ -268,6 +294,18 @@ def post_assign(
         logger.error("пул БД не настроен (ROUTEROAD_DB_*)")
         return _error(503, "UNAVAILABLE", "база данных не подключена")
 
+    # Без межсервисного секрета callback обречён — не считаем зря (503),
+    # /generate-scenario при этом продолжает работать.
+    callback = getattr(request.app.state, "callback", None) \
+        or CallbackSettings.from_env()
+    if not callback.ready:
+        logger.error("callback не настроен: %s", callback.problem)
+        return _error(
+            503, "UNAVAILABLE",
+            "не настроен секрет callback "
+            "(ROUTEROAD_PLANNING_CALLBACK_TOKEN, не менее 32 символов)",
+        )
+
     # а) уже записанный план — сразу сохранённый ответ.
     try:
         with pool.connection() as conn:
@@ -276,6 +314,11 @@ def post_assign(
         logger.exception("БД недоступна (поиск сохранённого плана)")
         return _error(503, "UNAVAILABLE", "база данных недоступна")
     if stored is not None:
+        # Повторная доставка: сохранённый план уведомляется снова, apply
+        # Java идемпотентен по completed_token.
+        _schedule_callback(callback, background_tasks,
+                           str(stored.plan_version), x_scenario_id,
+                           x_execution_token)
         return _stored_out(body.request_id, stored)
 
     # б/в) in-flight и не более MAX_PARALLEL_SOLVE расчётов.
@@ -304,4 +347,7 @@ def post_assign(
                       "решение не прошло проверку правил")
     finally:
         state.finish(body.request_id)
+    # 3. План закоммичен и транзакция закрыта — уведомляем Java.
+    _schedule_callback(callback, background_tasks, result.plan_version,
+                       x_scenario_id, x_execution_token)
     return _result_out(body.request_id, result)

@@ -9,7 +9,7 @@ WORKDIR /srv/routing-service
 COPY pyproject.toml README.md ./
 COPY app ./app
 
-RUN pip install --no-cache-dir .[api]
+RUN pip install --no-cache-dir .[api,db]
 
 # Сервер работает от непривилегированного пользователя.
 RUN useradd --create-home --shell /usr/sbin/nologin appuser

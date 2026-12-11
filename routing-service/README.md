@@ -72,8 +72,9 @@ python scripts/scenario_stats.py
 uvicorn app.api.main:app --host 0.0.0.0 --port 8000
 ```
 
-Образ: `python:3.12-slim`, пакет ставится с extras `api`, сервер работает
-от непривилегированного пользователя:
+Образ: `python:3.12-slim`, пакет ставится с extras `api` и `db` (callback
+на Java и тесты с PostgreSQL входят в образ), сервер работает от
+непривилегированного пользователя:
 
 ```bash
 docker build -t routing-service .
@@ -96,6 +97,48 @@ curl -X POST http://localhost:8000/generate-scenario \
 Ответы на неверные данные — `{"error": {"code", "message", "details"}}`
 (400 `VALIDATION_ERROR`, 404 `NOT_FOUND`, 500 `INTERNAL_ERROR`).
 
+## Запуск с БД и Java
+
+`POST /assign` читает сценарий из БД, пишет план и зовёт Java
+(`POST /plans/ready`). Переменные окружения:
+
+| Переменная | По умолчанию | Назначение |
+| --- | --- | --- |
+| `ROUTEROAD_DB_HOST` | `postgres` | хост PostgreSQL |
+| `ROUTEROAD_DB_PORT` | `5432` | порт |
+| `ROUTEROAD_DB_NAME` | `routeroad` | база |
+| `ROUTEROAD_DB_USER` | — | обязательна, без неё `/assign` отвечает 503 |
+| `ROUTEROAD_DB_PASSWORD` | — | обязательна |
+| `ROUTEROAD_ORTOOLS_TIME_LIMIT_S` | `8` | лимит OR-Tools на расчёт, секунды |
+| `ROUTEROAD_JAVA_URL` | `http://backend:8080` | база адреса callback (`/plans/ready` добирается сама) |
+| `ROUTEROAD_PLANNING_CALLBACK_TOKEN` | — | Bearer-секрет callback, не короче 32 символов |
+| `ROUTEROAD_CALLBACK_MODE` | `after_response` | `after_response` — уведомить Java фоновой задачей после ответа `/assign`; `before_response` — до ответа, но после commit |
+
+Миграции применяет Java (Flyway в `backend/`), сам расчётчик миграций не
+ведёт. Порядок старта:
+
+1. PostgreSQL (в корневом `compose.yaml` — сервис `postgres`);
+2. `backend` — поднимает схему и наполняет сценарий;
+3. `routing-service` — `uvicorn app.api.main:app` или образ
+   `routeroad-routing` (нужны `ROUTEROAD_DB_*`,
+   `ROUTEROAD_JAVA_URL`, `ROUTEROAD_PLANNING_CALLBACK_TOKEN`).
+
+Сервер стартует и без БД, и без секрета: пул подключается лениво,
+`GET /health` и `POST /generate-scenario` работают всегда, а `/assign`
+отвечает `503 UNAVAILABLE` (в логе — чего не хватает). Callback — только
+уведомление: его неудача (Java недоступна, 4xx) не меняет ответ `/assign`
+и не откатывает план, повторная доставка того же `plan_version` безопасна —
+Java применяет план идемпотентно по `completed_token`.
+
+```bash
+docker build -t routeroad-routing .
+docker run --rm -p 8000:8000 \
+  -e ROUTEROAD_DB_HOST=postgres -e ROUTEROAD_DB_USER=routeroad \
+  -e ROUTEROAD_DB_PASSWORD=secret -e ROUTEROAD_JAVA_URL=http://backend:8080 \
+  -e ROUTEROAD_PLANNING_CALLBACK_TOKEN="$ROUTEROAD_CALLBACK_SECRET" \
+  routeroad-routing
+```
+
 ## Структура
 
 ```
@@ -110,11 +153,19 @@ app/core/
 app/generator/
     scenario.py        — генератор задачи (Problem): Новосибирск, один seed — один результат
     dto.py             — DTO генератора по контракту и генерация сценария
+app/db/
+    connection.py      — пул psycopg3 из ROUTEROAD_DB_*
+    reading.py         — снимок задачи из БД и сохранённый план (идемпотентность)
+    plan_check.py      — проверка решения правилами Java до записи
+    writing.py         — транзакция записи плана (advisory lock, guards)
+app/callback.py        — POST /plans/ready на Java (повторы, режимы)
 app/api/
     main.py            — FastAPI: /generate-scenario, /health, формат ошибок
+    assign.py          — POST /assign: расчёт, запись, callback
 docs/
     contract-python.md — контракт ядра (модель, правила, reason codes)
     contract-api.md    — снимок контракта API для разработки ядра
+    assign-request.md  — AssignRequest/AssignResponse между Java и расчётчиком
 scripts/
     demo.py            — демо обоих алгоритмов в консоли
     scenario_stats.py  — статистика сложности случайных сценариев
@@ -127,5 +178,10 @@ tests/
     test_edge_cases.py  — солверы: сценарии, инварианты, границы
     test_generator.py, test_dto.py,
     test_api.py         — генератор, DTO и HTTP API
+    db_pg.py            — Docker-PostgreSQL и фикстуры для `-m db`
+    test_db_reading.py, test_db_writing.py,
+    test_plan_check.py  — слой БД (маркер db)
+    test_api_assign.py, test_db_api_assign.py,
+    test_callback.py    — /assign и callback (MockTransport)
 Dockerfile              — образ API-сервиса (python:3.12-slim, не от root)
 ```

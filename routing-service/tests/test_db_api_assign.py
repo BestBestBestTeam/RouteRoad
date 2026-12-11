@@ -2,15 +2,18 @@
 идемпотентность по request_id, обе формы now, чужой сценарий -> stale."""
 from __future__ import annotations
 
+import json
 import re
 from typing import Any
 from uuid import uuid4
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 
 import app.api.assign as assign
 from app.api.main import app
+from app.callback import CallbackSettings
 from app.generator.dto import scenario_to_problem  # noqa: F401 (control)
 from tests.db_pg import (
     NOW, business_event, future_lease, insert_command, load_scenario,
@@ -20,6 +23,13 @@ from tests.db_pg import (
 pytestmark = pytest.mark.db
 
 client = TestClient(app)
+
+# lifespan в тестах не запускается: дефолт кладём заранее, чтобы teardown
+# monkeypatch восстанавливал значение вместо удаления атрибута.
+app.state.callback = CallbackSettings(
+    java_url="http://java.test:8080", token="c" * 32,
+    transport=httpx.MockTransport(lambda request: httpx.Response(204)),
+)
 
 
 def _payload(request_id, date_str: str = "2026-11-09",
@@ -36,6 +46,32 @@ def _payload(request_id, date_str: str = "2026-11-09",
 @pytest.fixture(autouse=True)
 def fresh_state(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(assign, "state", assign.AssignState())
+    # callback всегда 204 (иначе /assign отвечал бы 503 про секрет).
+    # Значение кладём напрямую: lifespan чужих тестов затирает app.state,
+    # а monkeypatch на один ключ дважды pytest не переживает.
+    app.state.callback = CallbackSettings(
+        java_url="http://java.test:8080", token="c" * 32,
+        transport=httpx.MockTransport(lambda request: httpx.Response(204)),
+    )
+    monkeypatch.setattr(assign, "callback_sleep", lambda seconds: None)
+
+
+@pytest.fixture()
+def java_calls(monkeypatch: pytest.MonkeyPatch) -> list[httpx.Request]:
+    """Запросы callback на «Java» (204) — чтобы считать повторы доставки."""
+    requests: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        return httpx.Response(204)
+
+    monkeypatch.setattr(
+        app.state, "callback",
+        CallbackSettings(java_url="http://java.test:8080", token="c" * 32,
+                         transport=httpx.MockTransport(handler)),
+        raising=False,
+    )
+    return requests
 
 
 def _seed(make_db, scenario_id):
@@ -51,8 +87,8 @@ def _seed(make_db, scenario_id):
     return conn, sc, request_id, token
 
 
-def test_assign_ok_then_repeat_same_plan(make_db, pg_server,
-                                         fresh_state) -> None:
+def test_assign_ok_then_repeat_same_plan(make_db, pg_server, fresh_state,
+                                         java_calls) -> None:
     scenario_id = uuid4()
     conn, sc, request_id, token = _seed(make_db, scenario_id)
     hdr = {"X-Scenario-ID": str(scenario_id), "X-Execution-Token": str(token)}
@@ -78,6 +114,12 @@ def test_assign_ok_then_repeat_same_plan(make_db, pg_server,
 
     assert conn.execute(
         "select count(*) from planning_run").fetchone()[0] == 1
+    # Java уведомляется и на первую запись, и на повтор (apply идемпотентен)
+    assert [json.loads(r.content) for r in java_calls] == [
+        {"plan_version": data["plan_version"]},
+        {"plan_version": data["plan_version"]},
+    ]
+    assert java_calls[0].headers["X-Scenario-ID"] == str(scenario_id)
 
 
 def test_assign_accepts_z_and_offset_now(make_db, pg_server,
