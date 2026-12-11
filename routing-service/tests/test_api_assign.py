@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import logging
 import threading
 from datetime import timezone
 from typing import Any, Iterator
@@ -436,3 +437,44 @@ def test_assign_unaffected_when_java_down(spy_callback, fake_db) -> None:
     assert response.status_code == 200, response.text
     assert response.json()["plan_version"] == "42"
     assert len(spy.requests) == 3  # MAX_ATTEMPTS, паузы — no-op
+
+
+def _info_text(caplog: pytest.LogCaptureFixture) -> str:
+    return "\n".join(record.getMessage() for record in caplog.records
+                     if record.levelno >= logging.INFO)
+
+
+def test_assign_logs_info_without_secrets(
+        fake_db, caplog: pytest.LogCaptureFixture) -> None:
+    """INFO про расчёт: request_id, алгоритм, заказы, время решения.
+    Секреты (callback и execution-token) в лог не попадают."""
+    doc, hs = body(), headers()
+    with caplog.at_level(logging.INFO, logger="app.api.assign"):
+        response = client.post("/assign", json=doc, headers=hs)
+    assert response.status_code == 200, response.text
+    info = _info_text(caplog)
+    assert f"request_id={doc['request_id']}" in info
+    assert "algorithm=greedy" in info
+    assert "orders=" in info
+    assert "solve_time_ms=" in info
+    assert "plan_version=42" in info
+    assert CALLBACK_TOKEN not in caplog.text
+    assert hs["X-Execution-Token"] not in caplog.text
+
+
+def test_stored_plan_logs_info(fake_db, monkeypatch,
+                               caplog: pytest.LogCaptureFixture) -> None:
+    """Повтор того же request_id тоже оставляет строку INFO."""
+    from app.db.reading import StoredPlan
+
+    doc = body()
+    monkeypatch.setattr(assign, "find_stored_plan", lambda conn, rid: (
+        StoredPlan(plan_version=7,
+                   metrics={"total_distance_m": 1, "violated_windows": 0,
+                            "unassigned_count": 0, "solve_time_ms": 2},
+                   routes_count=1, assignments_count=3, unassigned=[])
+    ))
+    with caplog.at_level(logging.INFO, logger="app.api.assign"):
+        response = client.post("/assign", json=doc, headers=headers())
+    assert response.status_code == 200, response.text
+    assert f"request_id={doc['request_id']}" in _info_text(caplog)

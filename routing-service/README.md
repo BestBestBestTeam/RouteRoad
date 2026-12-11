@@ -113,6 +113,17 @@ curl -X POST http://localhost:8000/generate-scenario \
 | `ROUTEROAD_JAVA_URL` | `http://backend:8080` | база адреса callback (`/plans/ready` добирается сама) |
 | `ROUTEROAD_PLANNING_CALLBACK_TOKEN` | — | Bearer-секрет callback, не короче 32 символов |
 | `ROUTEROAD_CALLBACK_MODE` | `after_response` | `after_response` — уведомить Java фоновой задачей после ответа `/assign`; `before_response` — до ответа, но после commit |
+| `ROUTEROAD_DB_POOL_TIMEOUT_S` | `5` | сколько секунд ждать соединение из пула: недоступная БД даёт `503` через это время, а не через дефолтные 30 |
+| `ROUTEROAD_LOG_LEVEL` | `INFO` | уровень логов `app.*` (`DEBUG`/`INFO`/`WARNING`/`ERROR`/`CRITICAL`); формат — время, уровень, логгер, вывод в stderr |
+
+Логи настраиваются при импорте приложения (`app/logging_setup.py`): записи
+`app.*` пишутся в stderr (рядом со строками uvicorn), уровень `app.*` берётся из
+`ROUTEROAD_LOG_LEVEL`. При успешном callback — строка `INFO` с `plan_version` и
+числом попыток, при `/assign` — `INFO` с `request_id`, алгоритмом, числом
+заказов и временем решения. Секреты в лог не пишутся: при старте показывается
+только длина Bearer-секрета. Фильтр `UpgradeNoiseFilter` глушит предупреждения
+uvicorn «Unsupported upgrade request.» (Java шлёт на Python `Upgrade: h2c`) —
+`--ws none` на них не влияет, поэтому в `CMD` образа его нет.
 
 Миграции применяет Java (Flyway в `backend/`), сам расчётчик миграций не
 ведёт. Порядок старта:
@@ -122,6 +133,11 @@ curl -X POST http://localhost:8000/generate-scenario \
 3. `routing-service` — `uvicorn app.api.main:app` или образ
    `routeroad-routing` (нужны `ROUTEROAD_DB_*`,
    `ROUTEROAD_JAVA_URL`, `ROUTEROAD_PLANNING_CALLBACK_TOKEN`).
+
+В корневом `compose.yaml` сервису `routing` проброшены не все переменные:
+`ROUTEROAD_LOG_LEVEL` и `ROUTEROAD_DB_POOL_TIMEOUT_S` там нет, поэтому в
+контейнере действуют значения по умолчанию (`INFO`, `5`). Сквозной прогон всей
+связки — `docs/e2e-check.md`.
 
 Сервер стартует и без БД, и без секрета: пул подключается лениво,
 `GET /health` и `POST /generate-scenario` работают всегда, а `/assign`
@@ -158,6 +174,7 @@ app/db/
     reading.py         — снимок задачи из БД и сохранённый план (идемпотентность)
     plan_check.py      — проверка решения правилами Java до записи
     writing.py         — транзакция записи плана (advisory lock, guards)
+app/logging_setup.py   — логи app.* (ROUTEROAD_LOG_LEVEL) и фильтр upgrade-шума
 app/callback.py        — POST /plans/ready на Java (повторы, режимы)
 app/api/
     main.py            — FastAPI: /generate-scenario, /health, формат ошибок
@@ -166,6 +183,7 @@ docs/
     contract-python.md — контракт ядра (модель, правила, reason codes)
     contract-api.md    — снимок контракта API для разработки ядра
     assign-request.md  — AssignRequest/AssignResponse между Java и расчётчиком
+    e2e-check.md       — сквозная проверка Java + PostgreSQL + Python для команды
 scripts/
     demo.py            — демо обоих алгоритмов в консоли
     scenario_stats.py  — статистика сложности случайных сценариев
@@ -181,6 +199,8 @@ tests/
     db_pg.py            — Docker-PostgreSQL и фикстуры для `-m db`
     test_db_reading.py, test_db_writing.py,
     test_plan_check.py  — слой БД (маркер db)
+    test_db_connection.py — настройки БД и таймаут пула (ROUTEROAD_DB_*)
+    test_logging_setup.py — уровень логов app.* и фильтр upgrade-шума
     test_api_assign.py, test_db_api_assign.py,
     test_callback.py    — /assign и callback (MockTransport)
 Dockerfile              — образ API-сервиса (python:3.12-slim, не от root)

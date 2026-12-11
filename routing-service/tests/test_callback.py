@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import json
+import logging
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -160,3 +161,24 @@ def test_unconfigured_never_touches_network() -> None:
     assert not result.ok
     assert result.attempts == 0
     assert requests == []
+
+
+def test_success_logs_info(caplog: pytest.LogCaptureFixture) -> None:
+    with caplog.at_level(logging.INFO, logger="app.callback"):
+        result, _, _ = deliver([503, 204])
+    assert result.ok
+    messages = [(r.levelname, r.getMessage()) for r in caplog.records]
+    assert any(
+        level == "INFO" and "план 42" in message
+        and "за 2 попыток" in message and "204" in message
+        for level, message in messages
+    ), messages
+
+
+def test_secret_never_reaches_logs(caplog: pytest.LogCaptureFixture) -> None:
+    """Ни при успехе, ни при отказе секрет не должен попасть в лог."""
+    with caplog.at_level(logging.DEBUG, logger="app.callback"):
+        deliver([204])
+        deliver([500])
+        deliver([httpx.ConnectError("net puti")])
+    assert TOKEN not in caplog.text

@@ -270,7 +270,7 @@ def _compute_and_write(
 
     # Проверка правил Java до записи: не прошло — 500, БД не тронута.
     check_plan(snapshot, solution, body.now, body.algorithm)
-    return write_plan(
+    result = write_plan(
         pool,
         PlanRequest(request_id=body.request_id, now=body.now,
                     algorithm=body.algorithm, plan_date=body.scope.date),
@@ -279,6 +279,16 @@ def _compute_and_write(
         snapshot,
         solution,
     )
+    # request_id — UUID расчёта, не секрет; заголовки и секреты в лог не идут.
+    logger.info(
+        "/assign: request_id=%s algorithm=%s orders=%d solve_time_ms=%s "
+        "plan_version=%s routes=%d assignments=%d unassigned=%d",
+        body.request_id, body.algorithm, len(problem.orders),
+        result.metrics.get("solve_time_ms"), result.plan_version,
+        result.routes_written, result.assignments_written,
+        len(result.unassigned),
+    )
+    return result
 
 
 @router.post("/assign", response_model=AssignOut)
@@ -314,6 +324,11 @@ def post_assign(
         logger.exception("БД недоступна (поиск сохранённого плана)")
         return _error(503, "UNAVAILABLE", "база данных недоступна")
     if stored is not None:
+        logger.info(
+            "/assign: request_id=%s план уже записан, plan_version=%s "
+            "(расчёт не повторяем)",
+            body.request_id, stored.plan_version,
+        )
         # Повторная доставка: сохранённый план уведомляется снова, apply
         # Java идемпотентен по completed_token.
         _schedule_callback(callback, background_tasks,

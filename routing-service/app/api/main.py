@@ -30,15 +30,25 @@ from app.db.connection import DbConfigError, DbSettings, create_pool
 from app.generator.dto import (
     GeneratedScenario, ScenarioGenerationRequest, generate_scenario,
 )
+from app.logging_setup import configure_logging, silence_upgrade_noise
 
 logger = logging.getLogger("app.api")
+
+# Логи настраиваем при импорте: uvicorn импортирует это приложение до того,
+# как начнёт обрабатывать запросы.
+LOG_LEVEL = configure_logging()
 
 
 @asynccontextmanager
 async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
+    # dictConfig uvicorn может пересобрать логгеры — фильтр от upgrade-шума
+    # ставим заново (функция идемпотентна).
+    silence_upgrade_noise()
+    settings: DbSettings | None = None
     pool: ConnectionPool[psycopg.Connection] | None = None
     try:
-        pool = create_pool(DbSettings.from_env())
+        settings = DbSettings.from_env()
+        pool = create_pool(settings)
         # База может подниматься медленнее сервиса — открываем без ожидания,
         # ошибки подключения всплывут при первом borrow в /assign.
         pool.open(wait=False)
@@ -53,6 +63,17 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
         logger.error("callback выключен: %s — /assign будет отвечать 503",
                      callback.problem)
     app.state.callback = callback
+    # Пароль Бearer-секрета в лог не идёт: только адрес, режим и длина секрета.
+    logger.info(
+        "routing-service: уровень логов %s, БД %s:%s/%s (timeout пула %s с), "
+        "callback %s (режим %s, секрет %d симв.)",
+        logging.getLevelName(LOG_LEVEL),
+        settings.host if settings else "-", settings.port if settings else "-",
+        settings.dbname if settings else "-",
+        settings.pool_timeout_s if settings else "-",
+        callback.java_url if callback.ready else "не настроен",
+        callback.mode, len(callback.token),
+    )
     try:
         yield
     finally:

@@ -137,9 +137,9 @@ def send_plan_ready(
                 last_status = response.status_code
                 if 200 <= response.status_code < 300:
                     logger.info(
-                        "callback /plans/ready: план %s принят (HTTP %d, "
-                        "попытка %d)",
-                        plan_version, response.status_code, attempt,
+                        "callback /plans/ready: план %s доставлен за %d "
+                        "попыток (HTTP %d)",
+                        plan_version, attempt, response.status_code,
                     )
                     return CallbackResult(ok=True, attempts=attempt,
                                           status_code=response.status_code)
