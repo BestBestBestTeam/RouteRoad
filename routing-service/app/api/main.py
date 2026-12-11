@@ -1,29 +1,59 @@
-"""HTTP API: POST /generate-scenario и GET /health.
+"""HTTP API: POST /generate-scenario, POST /assign и GET /health.
 
 Ошибки — единым форматом {"error": {"code", "message", "details"}}
 (contract-python.md, раздел 10): валидация запроса даёт 400
 VALIDATION_ERROR вместо стандартного 422 FastAPI, необработанная ошибка —
 500 INTERNAL_ERROR без стека в ответе (стек только в лог сервера).
 
+Пул БД для /assign создаётся на старте из ROUTEROAD_DB_*; без них сервис
+поднимается и продолжает генерировать сценарии, а /assign отвечает
+503 UNAVAILABLE.
+
 Запуск: uvicorn app.api.main:app --host 0.0.0.0 --port 8000
 """
 from __future__ import annotations
 
 import logging
-from typing import Any
+from contextlib import asynccontextmanager
+from typing import Any, AsyncIterator
 
+import psycopg
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from psycopg_pool import ConnectionPool
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from app.api.assign import router as assign_router
+from app.db.connection import DbConfigError, DbSettings, create_pool
 from app.generator.dto import (
     GeneratedScenario, ScenarioGenerationRequest, generate_scenario,
 )
 
 logger = logging.getLogger("app.api")
 
-app = FastAPI(title="RouteRoad routing service")
+
+@asynccontextmanager
+async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
+    pool: ConnectionPool[psycopg.Connection] | None = None
+    try:
+        pool = create_pool(DbSettings.from_env())
+        # База может подниматься медленнее сервиса — открываем без ожидания,
+        # ошибки подключения всплывут при первом borrow в /assign.
+        pool.open(wait=False)
+    except DbConfigError as exc:
+        logger.error("ROUTEROAD_DB_* не настроены (%s) — /assign 503", exc)
+        pool = None
+    app.state.db_pool = pool
+    try:
+        yield
+    finally:
+        if pool is not None:
+            pool.close()
+
+
+app = FastAPI(title="RouteRoad routing service", lifespan=_lifespan)
+app.include_router(assign_router)
 
 
 def _error(
