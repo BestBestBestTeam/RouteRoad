@@ -14,11 +14,17 @@ api = [
     "fastapi>=0.115",
     "uvicorn>=0.30",
 ]
+db = [
+    "psycopg[binary]>=3.2",
+    "psycopg_pool>=3.2",
+]
 dev = [
     "pytest>=8",
     "mypy>=1.10",
     "httpx>=0.27",  # TestClient для HTTP-тестов
     "fastapi>=0.115",  # тесты импортируют app.api
+    "psycopg[binary]>=3.2",  # db-тесты
+    "psycopg_pool>=3.2",
 ]
 
 [build-system]
@@ -33,9 +39,10 @@ testpaths = ["tests"]
 pythonpath = ["."]
 markers = [
     "slow: долгие прогоны (полная матрица случайных сценариев)",
+    "db: тесты с настоящим PostgreSQL (нужен Docker с образом postgres:18.6)",
 ]
-# Обычный pytest -q — только быстрые тесты; полное: pytest -m slow.
-addopts = "-m 'not slow'"
+# Обычный pytest -q — только быстрые тесты; pytest -m slow, pytest -m db.
+addopts = "-m 'not slow and not db'"
 
 [tool.mypy]
 python_version = "3.11"
