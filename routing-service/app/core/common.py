@@ -2,7 +2,7 @@
 неназначенных и их тексты. Времена и расстояния — только через матрицу."""
 from __future__ import annotations
 
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Optional, Sequence
 from uuid import UUID
 
@@ -11,6 +11,9 @@ from app.core.time_matrix import SupportsLatLon, TravelTimeMatrix
 
 # Секунда нарушения окна дороже секунды лишнего пути в WINDOW_PENALTY_K раз.
 WINDOW_PENALTY_K = 2.0
+
+# Город сценария — Новосибирск (UTC+7): тексты причин всегда показываем по +07.
+DISPLAY_TZ = timezone(timedelta(hours=7))
 
 
 def available(courier: Courier, now: datetime) -> bool:
@@ -70,14 +73,18 @@ def earliest_arrival(
 
 
 def infeasible_text(order: Order, earliest: Optional[datetime]) -> str:
+    # Время в тексте всегда по +07:00, даже если datetime пришёл в UTC.
+    window_to = order.window_to.astimezone(DISPLAY_TZ)
     if earliest is None:
         return (
             f"{order.client_name} ({order.address}): никто из доступных "
-            f"представителей не доедет до {order.window_to:%H:%M}"
+            f"представителей не доедет до {window_to:%H:%M}"
         )
+    earliest_local = earliest.astimezone(DISPLAY_TZ)
     return (
         f"{order.client_name} ({order.address}): ближайший представитель "
-        f"приедет к {earliest:%H:%M}, а окно закрывается в {order.window_to:%H:%M}"
+        f"приедет к {earliest_local:%H:%M}, а окно закрывается в "
+        f"{window_to:%H:%M}"
     )
 
 

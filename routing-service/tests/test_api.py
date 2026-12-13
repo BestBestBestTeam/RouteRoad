@@ -1,6 +1,7 @@
 """HTTP API: успешная генерация, детерминизм по seed, формат ошибок, /health."""
 from __future__ import annotations
 
+import logging
 from typing import Any
 
 import pytest
@@ -107,3 +108,38 @@ def test_unhandled_error_500_without_stack(monkeypatch: pytest.MonkeyPatch) -> N
     assert "Traceback" not in response.text
     assert "RuntimeError" not in response.text
     assert "тайна сервера" not in response.text
+
+
+class _NoopPool:
+    """Пул для теста запуска: настоящих соединений не открываем."""
+
+    timeout = 5.0
+
+    def open(self, wait: bool = True) -> None:
+        pass
+
+    def close(self) -> None:
+        pass
+
+
+def test_startup_line_keeps_secrets_out(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Строка запуска: адрес БД, timeout пула и длина секрета — да;
+    сами пароль и Bearer-секрет — нет."""
+    monkeypatch.setenv("ROUTEROAD_DB_USER", "rr")
+    monkeypatch.setenv("ROUTEROAD_DB_PASSWORD", "parol-123456")
+    monkeypatch.setenv("ROUTEROAD_DB_POOL_TIMEOUT_S", "3")
+    monkeypatch.setenv("ROUTEROAD_PLANNING_CALLBACK_TOKEN", "s" * 40)
+    monkeypatch.setattr(api, "create_pool",
+                        lambda settings: _NoopPool())  # type: ignore[arg-type]
+    saved = getattr(api.app.state, "db_pool", None)
+    with caplog.at_level(logging.INFO, logger="app.api"):
+        with TestClient(api.app):
+            pass
+    api.app.state.db_pool = saved
+    text = caplog.text
+    assert "timeout пула 3.0 с" in text
+    assert "секрет 40 симв." in text
+    assert "parol-123456" not in text
+    assert "s" * 40 not in text
