@@ -4,7 +4,12 @@
 поднятый контейнер OSRM (граф по Новосибирску, см. README, раздел «OSRM»):
 
     docker compose --profile osrm up -d osrm
-    python scripts/osrm_coverage_check.py
+    python scripts/osrm_coverage_check.py                      # точки на дорогах
+    python scripts/osrm_coverage_check.py --point-source random  # старые прогоны
+
+Флаг `--point-source` (или переменная POINT_SOURCE) выбирает режим генератора:
+roads — точки заявок из пула на дорогах (по умолчанию), random — прежние
+случайные координаты; сравнение этих двух режимов и есть смысл проверки.
 
 По seed 1..30 и размеру 60 заявок x 8 курьеров берёт все точки сценария (офисы
 и заявки) и одним запросом /table (annotations=duration,distance) получает
@@ -18,6 +23,7 @@
 """
 from __future__ import annotations
 
+import argparse
 import os
 import sys
 import time
@@ -33,7 +39,8 @@ import httpx
 
 from app.core.time_matrix import haversine_m
 from app.generator.scenario import (
-    CENTER_LAT, CENTER_LON, distance_km, generate_problem,
+    CENTER_LAT, CENTER_LON, POINT_SOURCE_RANDOM, POINT_SOURCE_ROADS,
+    distance_km, generate_problem,
 )
 
 SEEDS = range(1, 31)
@@ -46,6 +53,8 @@ COORD_PRECISION = 6  # то же округление координат, что
 SECTORS = ("С", "СВ", "В", "ЮВ", "Ю", "ЮЗ", "З", "СЗ")
 SNAP_LIMIT_M = 100.0
 SNAP_LIMIT_2_M = 300.0
+# Режим генератора по умолчанию: точки заявок на реальных дорогах.
+POINT_SOURCE = os.environ.get("POINT_SOURCE", POINT_SOURCE_ROADS)
 
 
 @dataclass(frozen=True)
@@ -134,11 +143,13 @@ def snap_share(stats: Stats, limit_m: float) -> str:
     return share(over, len(stats.snaps))
 
 
-def collect(seed: int, client: httpx.Client, stats: Stats) -> int:
+def collect(seed: int, client: httpx.Client, stats: Stats,
+            point_source: str) -> int:
     """Один сценарий: генератор, /table и накопление статистики."""
     problem = generate_problem(
         seed, N_ORDERS, N_COURIERS, PLAN_DATE,
-        window_width=WINDOW_WIDTH, n_offices=N_OFFICES)
+        window_width=WINDOW_WIDTH, n_offices=N_OFFICES,
+        point_source=point_source)
     pts = points_of(problem)
     payload = fetch_table(client, pts)
 
@@ -247,15 +258,24 @@ def print_verdict(stats: Stats, elapsed_s: float) -> None:
 
 
 def main() -> int:
+    parser = argparse.ArgumentParser(
+        description="Покрытие вырезки OSRM точками генератора")
+    parser.add_argument("--point-source", choices=(POINT_SOURCE_ROADS,
+                                                   POINT_SOURCE_RANDOM),
+                        default=POINT_SOURCE,
+                        help="источник точек генератора (по умолчанию "
+                             f"{POINT_SOURCE_ROADS})")
+    args = parser.parse_args()
+
     stats = Stats()
     started = time.monotonic()
     print(f"OSRM: {OSRM_URL}, seeds {min(SEEDS)}..{max(SEEDS)}, "
           f"{N_ORDERS} заявок x {N_COURIERS} курьеров, офисов {N_OFFICES}, "
-          f"окна {WINDOW_WIDTH}")
+          f"окна {WINDOW_WIDTH}, точки: {args.point_source}")
     try:
         with httpx.Client(timeout=TIMEOUT_S) as client:
             for seed in SEEDS:
-                collect(seed, client, stats)
+                collect(seed, client, stats, args.point_source)
                 print(f"  seed {seed:>2}: точек накоплено {stats.n_points}, "
                       f"пар {stats.n_pairs}")
     except httpx.HTTPError as exc:

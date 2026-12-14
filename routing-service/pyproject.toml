@@ -36,6 +36,11 @@ build-backend = "setuptools.build_meta"
 [tool.setuptools.packages.find]
 include = ["app*"]
 
+# Пул точек на дорогах — данные внутри пакета: в образе Docker приложение
+# импортируется из site-packages, и без этой строки JSON в колесо не попадёт.
+[tool.setuptools.package-data]
+"app.generator.data" = ["*.json"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]
