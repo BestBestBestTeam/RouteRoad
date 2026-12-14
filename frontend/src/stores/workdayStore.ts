@@ -10,12 +10,38 @@ interface WorkdayUiState {
   setNotice: (value: string | null) => void;
   resetUi: () => void;
 }
-export const useWorkdayStore = create<WorkdayUiState>((set) => ({
-  selectedRepresentativeId: 'all',
-  searchQuery: '',
-  notice: null,
-  selectRepresentative: (id) => set({ selectedRepresentativeId: id }),
-  setSearchQuery: (searchQuery) => set({ searchQuery }),
-  setNotice: (notice) => set({ notice }),
-  resetUi: () => set({ selectedRepresentativeId: 'all', searchQuery: '', notice: null }),
-}));
+
+const NOTICE_DURATION_MS = 5_000;
+
+export const useWorkdayStore = create<WorkdayUiState>((set) => {
+  let noticeTimeout: ReturnType<typeof setTimeout> | undefined;
+
+  function clearNoticeTimeout() {
+    clearTimeout(noticeTimeout);
+    noticeTimeout = undefined;
+  }
+
+  return {
+    selectedRepresentativeId: 'all',
+    searchQuery: '',
+    notice: null,
+    selectRepresentative: (id) => set({ selectedRepresentativeId: id }),
+    setSearchQuery: (searchQuery) => set({ searchQuery }),
+    setNotice: (notice) => {
+      clearNoticeTimeout();
+
+      if (notice !== null) {
+        noticeTimeout = setTimeout(() => {
+          noticeTimeout = undefined;
+          set({ notice: null });
+        }, NOTICE_DURATION_MS);
+      }
+
+      set({ notice });
+    },
+    resetUi: () => {
+      clearNoticeTimeout();
+      set({ selectedRepresentativeId: 'all', searchQuery: '', notice: null });
+    },
+  };
+});

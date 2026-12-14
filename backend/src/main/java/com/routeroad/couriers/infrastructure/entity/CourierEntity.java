@@ -79,6 +79,10 @@ public class CourierEntity {
         return name;
     }
 
+    public void rename(String name) {
+        this.name = name;
+    }
+
     public UUID getOfficeId() {
         return officeId;
     }

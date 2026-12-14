@@ -14,7 +14,7 @@ export function AlertOrderPreview({ id, onOpen }: { id: string; onOpen: (id: str
       {visit && (
         <>
           <p className="text-sm font-semibold">
-            #{visit.number} · {visit.address}
+            {visit.number} · {visit.address}
           </p>
           <p className="mt-2 text-xs text-muted">
             {visit.client} · {visit.time}–{visit.endTime} ·{' '}

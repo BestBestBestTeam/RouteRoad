@@ -50,7 +50,7 @@ export function RouteStops({ stops, visits, offices }: Props) {
                       {visit.address}
                     </h3>
                     <p className="mt-1 wrap-break-word text-xs text-muted">
-                      Встреча №{visit.number} · {visit.client}
+                      Встреча {visit.number} · {visit.client}
                     </p>
                     <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">
                       {time}

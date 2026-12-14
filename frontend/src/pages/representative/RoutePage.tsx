@@ -40,11 +40,6 @@ export default function RoutePage() {
                     className="h-[280px] md:h-[440px]"
                     label="Карта моего маршрута"
                   />
-                  {data.route.geometry && data.route.geometryKind === 'straight' && (
-                    <p className="mt-2 text-xs text-muted">
-                      Линии соединяют остановки по порядку. Дорожная геометрия не рассчитана.
-                    </p>
-                  )}
                 </div>
               )}
               <RouteStops stops={data.route.stops} visits={data.visits} offices={data.offices} />

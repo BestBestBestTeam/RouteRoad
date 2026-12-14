@@ -4,6 +4,7 @@ import { MapContainer, Polyline, ZoomControl } from 'react-leaflet';
 import { mapConfig } from '@/config/map';
 import { Icon } from '@/components/ui/Icon';
 import type { Office, RoutePlan, MapVisit } from '@/types/workday';
+import { getRouteColor } from '@/utils/routeColors';
 import { MapViewport } from './MapViewport';
 import { fitMapViewport } from './viewport';
 import { MapTiles } from './MapTiles';
@@ -12,6 +13,7 @@ import { OfficeMapMarker, VisitMapMarker } from './MapMarkers';
 interface WorkdayMapProps {
   visits: MapVisit[];
   routes?: RoutePlan[];
+  routeColors?: ReadonlyMap<string, string>;
   office?: Office | null;
   offices?: Office[];
   selectedRepresentativeId?: string;
@@ -22,12 +24,11 @@ interface WorkdayMapProps {
   label?: string;
 }
 
-const routeColors = ['#c6a900', '#9c83cb', '#3c9c83', '#d17a53', '#5793bd', '#858a96'];
-
 /** Геометрия приходит через props; карта не знает об источнике данных и не строит маршруты. */
 export function WorkdayMap({
   visits,
   routes = [],
+  routeColors,
   office = null,
   offices,
   selectedRepresentativeId,
@@ -117,7 +118,9 @@ export function WorkdayMap({
                 key={route.id}
                 positions={route.geometry.coordinates.map(([lon, lat]) => [lat, lon])}
                 pathOptions={{
-                  color: routeColors[routes.indexOf(route) % routeColors.length],
+                  color:
+                    routeColors?.get(route.representativeId) ??
+                    getRouteColor(routes.indexOf(route)),
                   weight: 4,
                   opacity: 0.85,
                 }}

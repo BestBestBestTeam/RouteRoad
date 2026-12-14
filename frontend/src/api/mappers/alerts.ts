@@ -1,5 +1,6 @@
 import type { AlertDto } from '../dto/alertDto';
 import type { WorkdayAlert } from '@/types/workday';
+import { formatVisitReferences } from '@/utils/visitNumber';
 
 /** Решение по группе и решения по отдельным заявкам отображаются независимо. */
 export function mapAlert(alert: AlertDto): WorkdayAlert {
@@ -13,7 +14,7 @@ export function mapAlert(alert: AlertDto): WorkdayAlert {
         ? {
             resolvedAt: alertOrder.resolution.at,
             actor: alertOrder.resolution.actor,
-            reason: alertOrder.resolution.reason,
+            reason: formatVisitReferences(alertOrder.resolution.reason),
           }
         : null,
     })),
@@ -22,17 +23,17 @@ export function mapAlert(alert: AlertDto): WorkdayAlert {
     kind: alert.kind,
     severity: alert.severity,
     status: alert.status,
-    title: alert.title,
+    title: formatVisitReferences(alert.title),
     reasonCode: alert.reason_code,
-    reasonText: alert.reason_text,
-    impact: alert.impact,
+    reasonText: formatVisitReferences(alert.reason_text),
+    impact: alert.impact.map(formatVisitReferences),
     createdAt: alert.created_at,
     deadlineAt: alert.deadline_at,
     resolution: alert.resolution
       ? {
           resolvedAt: alert.resolution.at,
           actor: alert.resolution.actor,
-          reason: alert.resolution.reason,
+          reason: formatVisitReferences(alert.resolution.reason),
         }
       : null,
   };

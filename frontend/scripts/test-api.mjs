@@ -290,10 +290,22 @@ try {
   await auth.login({ login: 'representative', password: 'demo' });
   releaseProfile();
   await rejectedProfile;
-  assert.equal((await auth.updateProfile('Александр Смирнов')).role, 'representative');
+  const renamed = await auth.updateProfile('Александр Новиков');
+  assert.equal(renamed.role, 'representative');
+  assert.equal(renamed.name, 'Александр Новиков');
   server.resetHandlers();
   await auth.logout();
   await auth.login({ login: 'dispatcher', password: 'demo' });
+  const renamedResults = await api.listRepresentatives({ search: 'Новиков' });
+  assert.equal(renamedResults.total, 1);
+  assert.equal(renamedResults.items[0].id, renamed.representativeId);
+  assert.equal(renamedResults.items[0].name, renamed.name);
+  assert.equal((await api.listRepresentatives({ search: 'Александр Смирнов' })).total, 0);
+  const renamedMap = await api.getMap();
+  assert.equal(
+    renamedMap.representatives.find(({ id }) => id === renamed.representativeId)?.name,
+    renamed.name,
+  );
   await api.getWorkday();
   const cancelled = new AbortController();
   const building = api.buildRoutes('2026-10-26', 'greedy', command(), cancelled.signal);

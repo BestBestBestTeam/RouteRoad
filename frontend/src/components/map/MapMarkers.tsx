@@ -13,7 +13,7 @@ interface VisitMapMarkerProps {
 
 export function VisitMapMarker({ visit, number, selected, hasAlert, onOpen }: VisitMapMarkerProps) {
   const marker = useRef<LeafletMarker>(null);
-  const label = `Заявка #${visit.number}: ${visit.address}${hasAlert ? ', есть открытый алерт' : ''}`;
+  const label = `Заявка ${visit.number}: ${visit.address}${hasAlert ? ', есть открытый алерт' : ''}`;
   const icon = useMemo(
     () =>
       divIcon({
@@ -45,7 +45,7 @@ export function VisitMapMarker({ visit, number, selected, hasAlert, onOpen }: Vi
     >
       <Popup minWidth={180} maxWidth={260} maxHeight={180}>
         <div className="flex min-w-36 flex-col gap-1.5 font-sans text-xs text-ink">
-          <strong className="text-sm">Встреча #{visit.number}</strong>
+          <strong className="text-sm">Встреча {visit.number}</strong>
           <p className="m-0!">{visit.address}</p>
           <p className="m-0!">{visit.client}</p>
           {hasAlert && (

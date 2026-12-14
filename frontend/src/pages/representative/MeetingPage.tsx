@@ -76,7 +76,7 @@ export default function MeetingPage() {
           <Icon name="back" />
         </Link>
         <h1 id="visit-heading" className="text-[20px] font-semibold tracking-[-0.3px]">
-          Встреча #{visit.number}
+          Встреча {visit.number}
         </h1>
       </header>
 
