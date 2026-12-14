@@ -155,6 +155,102 @@ docker run --rm -p 8000:8000 \
   routeroad-routing
 ```
 
+## Матрицы времени и расстояний через OSRM
+
+По умолчанию время и расстояние считаются прямой формулой (haversine).
+`ROUTEROAD_MATRIX=osrm` переключает расчётчик на реальные дороги — сервер OSRM
+с графом по Новосибирску. Сервер поднимается отдельным профилем compose, граф
+готовит скрипт; в репозитории лежат только скрипты и настройки compose, данные
+и образы скачиваются при первой подготовке. Код, который читает
+`ROUTEROAD_MATRIX`, подключается следующим шагом — сейчас переменная только
+проброшена в контейнер.
+
+### Что скачивается и сколько места нужно
+
+| Что | Откуда | Размер |
+| --- | --- | --- |
+| выгрузка OSM «Сибирский федеральный округ» | `download.geofabrik.de/.../siberian-fed-district-latest.osm.pbf` | 565,1 МиБ |
+| образ OSRM (закреплён дайджестом, это v5.26.0) | `osrm/osrm-backend@sha256:af5d4a83…` | 151 МБ образа, 38,3 МиБ скачиваемого |
+| локальный образ `osmium-tool` (строит сам скрипт) | `debian:bookworm-20261123-slim` + apt-пакет `osmium-tool` | 26,9 МиБ скачиваемого, 120 МБ образа |
+| `osrm-data/novosibirsk.osm.pbf` — вырезанная рамка | osmium | 11,4 МиБ |
+| `osrm-data/novosibirsk.osrm*` — граф (27 файлов) | osrm-extract / partition / customize | 53,7 МиБ |
+
+Всё это попадает в `osrm-data/` в корне репозитория (в `.gitignore`, у нас
+630,1 МиБ). Из них 565,1 МиБ — исходная выгрузка: после сборки графа её можно
+удалить, но тогда следующая пересборка рамки (`--force`) скачает её заново.
+Закладывайте на диск ≈1 ГиБ.
+
+### Подготовка
+
+Нужен только Docker (на компьютер ничего не ставится — osmium и osrm-*
+работают контейнерами) и доступ в сеть при первой подготовке.
+
+```bash
+# Windows PowerShell
+powershell -ExecutionPolicy Bypass -File routing-service\scripts\osrm_prepare.ps1
+# Linux, macOS, Git Bash
+routing-service/scripts/osrm_prepare.sh
+```
+
+Скрипт идемпотентен: каждый этап пропускается, если его файл уже есть
+(повторный запуск — 0 с, скачивание не повторяется). Флаги: `--force` /
+`-Force` — пересобрать рамку и граф, `--refresh` / `-Refresh` — перескачать
+выгрузку, `--yes` / `-Yes` — не спрашивать перед скачиванием (без этих флагов
+скрипт сначала печатает размер файла и ждёт ответа). Переменные `OSRM_BBOX`,
+`OSRM_DATA_DIR`, `OSRM_PBF_URL`, `OSRM_IMAGE`, `OSMIUM_IMAGE`,
+`OSMIUM_BASE_IMAGE` меняют рамку, каталог, источник и образы.
+
+Рамка вырезки — `82.62,54.87,83.22,55.19`: генератор даёт точки в радиусе 12 км
+от 55.030, 82.920 (`app/generator/scenario.py`), здесь 17 км — радиус плюс
+запас 5 км — он покрывает и привязку OSRM к дорогам у края рамки. Готовой
+городской выгрузки Новосибирска нет ни у BBBike, ни у Geofabrik, поэтому
+берётся Сибирский ФО и вырезается рамка (`osmium extract
+--strategy=complete_ways`, чтобы way не рвался на границе).
+
+Замеренное время подготовки (Docker Desktop, рамка 17 км): выкачка 565,1 МиБ —
+≈8 мин (оценка по метке времени файла); `osmium extract` — 43,8 с; `osrm-extract`
++ `osrm-partition` + `osrm-customize` — 16,1 с всего. Пик RAM у контейнеров:
+`osrm-extract` 234 МиБ, `osrm-partition` 89 МиБ, `osrm-customize` 49 МиБ.
+Повторный запуск скрипта на уже готовых данных — 0 с.
+
+### Запуск и проверка
+
+```bash
+docker compose --profile osrm up -d --wait osrm   # 127.0.0.1:${OSRM_PORT:-5000}
+docker compose ps                                 # osrm должен быть healthy
+curl -s "http://127.0.0.1:5000/table/v1/driving/82.920,55.030;82.979,55.033?annotations=duration,distance"
+```
+
+`/table` отвечает `{"code":"Ok", ...}` с матрицами `durations` (секунды) и
+`distances` (метры); в `sources`/`destinations` лежат координаты и расстояния
+привязки точек к дорогам (на проверке: 8–190 м). Эндпоинт `/status` в
+osrm-backend v5.26.0 не работает (400 `InvalidUrl`), поэтому healthcheck в
+`compose.yaml` дёргает `/table` на двух точках — заодно проверяется, что граф
+загружен. В образе OSRM нет ни `wget`, ни `curl`, ни `nc` (база Debian 9), так
+что healthcheck сделан на `bash` и `/dev/tcp`.
+
+Без `--profile osrm` сервис не стартует и ничего не занимает; `docker compose
+down` останавливает его наравне с остальными, тома osrm не трогает (данные —
+обычная папка `osrm-data/`).
+
+### Версии
+
+Граф OSRM читает только та версия, которая его собрала, поэтому образ
+закреплён дайджестом и в `compose.yaml`, и в скриптах:
+`osrm/osrm-backend@sha256:af5d4a83fb90086a43b1ae2ca22872e6768766ad5fcbb07a29ff90ec644ee409`
+— это v5.26.0 (версионного тега `v5.26.0` на Docker Hub нет, новейший
+версионный тег там v5.25.0, а `latest` сейчас указывает на v5.26.0). Образ
+`osmium-tool` строится из закреплённого `debian:bookworm-20261123-slim`
+(дайджест `sha256:e67eeead736f…`).
+
+### Переменные
+
+| Переменная | По умолчанию | Назначение |
+| --- | --- | --- |
+| `ROUTEROAD_MATRIX` | `haversine` | `haversine` — прямая формула, `osrm` — реальные дороги |
+| `ROUTEROAD_OSRM_URL` | `http://osrm:5000` | адрес OSRM; внутри compose так и есть, локально — `http://localhost:5000` |
+| `OSRM_PORT` | `5000` | порт OSRM на хосте (слушает только `127.0.0.1`) |
+
 ## Структура
 
 ```
@@ -187,6 +283,8 @@ docs/
 scripts/
     demo.py            — демо обоих алгоритмов в консоли
     scenario_stats.py  — статистика сложности случайных сценариев
+    osrm_prepare.sh    — подготовка графа OSRM (bash; Linux/macOS/Git Bash)
+    osrm_prepare.ps1   — то же для Windows PowerShell
 tests/
     factories.py        — фабрики модели
     random_problems.py  — тонкая обёртка над app.generator.scenario

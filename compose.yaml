@@ -72,6 +72,9 @@ services:
       ROUTEROAD_CALLBACK_MODE: ${ROUTEROAD_CALLBACK_MODE:-after_response}
       ROUTEROAD_LOG_LEVEL: ${ROUTEROAD_LOG_LEVEL:-INFO}
       ROUTEROAD_DB_POOL_TIMEOUT_S: ${ROUTEROAD_DB_POOL_TIMEOUT_S:-5}
+      # Матрица времени/расстояний: haversine (по умолчанию) или osrm.
+      ROUTEROAD_MATRIX: ${ROUTEROAD_MATRIX:-haversine}
+      ROUTEROAD_OSRM_URL: ${ROUTEROAD_OSRM_URL:-http://osrm:5000}
       PYTHONUNBUFFERED: "1"
     ports:
       - "127.0.0.1:${ROUTING_PORT:-8000}:8000"
@@ -82,6 +85,40 @@ services:
       timeout: 3s
       start_period: 10s
       retries: 5
+
+  # Карты для матриц времени и расстояний (ROUTEROAD_MATRIX=osrm). Граф
+  # готовит routing-service/scripts/osrm_prepare.(sh|ps1) в osrm-data/.
+  # Профиль osrm: docker compose --profile osrm up -d osrm
+  osrm:
+    # Образ закреплён дайджестом: на Hub у osrm-backend нет тега v5.26.0 (новейший
+    # версионный тег — v5.25.0), а latest сейчас = v5.26.0. Дайджест ниже —
+    # тот образ, на котором собран и проверен наш граф; граф OSRM привязан к
+    # версии программы, поэтому v5.25.0 сюда ставить нельзя.
+    image: osrm/osrm-backend@sha256:af5d4a83fb90086a43b1ae2ca22872e6768766ad5fcbb07a29ff90ec644ee409
+    profiles: ["osrm"]
+    # Entrypoint указываем явно: у образа он osrm-routed, и command из одной
+    # строки превратился бы в «osrm-routed osrm-routed ...».
+    entrypoint: ["osrm-routed"]
+    command: ["--algorithm", "mld", "--max-table-size", "500", "/data/novosibirsk.osrm"]
+    volumes:
+      - ./osrm-data:/data:ro
+    ports:
+      - "127.0.0.1:${OSRM_PORT:-5000}:5000"
+    healthcheck:
+      # В образе osrm нет ни wget, ни curl, ни nc (база Debian 9), а bash
+      # умеет /dev/tcp — проверяем им HTTP-ответ. /status в osrm-backend
+      # v5.26.0 отвечает 400 (эндпоинта нет), поэтому зовём /table на двух
+      # точках: это проверяет и HTTP-сервер, и загруженный граф.
+      test:
+        - CMD
+        - bash
+        - -c
+        - 'exec 3<>/dev/tcp/127.0.0.1/5000 && printf "GET /table/v1/driving/82.920,55.030;82.979,55.033?annotations=duration HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n" >&3 && head -1 <&3 | grep -q "200 OK"'
+      interval: 10s
+      timeout: 3s
+      start_period: 60s
+      retries: 12
+    restart: unless-stopped
 
   postgres:
     image: postgres:18.6
