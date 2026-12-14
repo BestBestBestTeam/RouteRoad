@@ -42,9 +42,10 @@ pythonpath = ["."]
 markers = [
     "slow: долгие прогоны (полная матрица случайных сценариев)",
     "db: тесты с настоящим PostgreSQL (нужен Docker с образом postgres:18.6)",
+    "osrm: тесты с настоящим OSRM (нужен docker compose --profile osrm up -d)",
 ]
-# Обычный pytest -q — только быстрые тесты; pytest -m slow, pytest -m db.
-addopts = "-m 'not slow and not db'"
+# Обычный pytest -q — только быстрые тесты; pytest -m slow, pytest -m db, -m osrm.
+addopts = "-m 'not slow and not db and not osrm'"
 
 [tool.mypy]
 python_version = "3.11"

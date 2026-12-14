@@ -161,9 +161,7 @@ docker run --rm -p 8000:8000 \
 `ROUTEROAD_MATRIX=osrm` переключает расчётчик на реальные дороги — сервер OSRM
 с графом по Новосибирску. Сервер поднимается отдельным профилем compose, граф
 готовит скрипт; в репозитории лежат только скрипты и настройки compose, данные
-и образы скачиваются при первой подготовке. Код, который читает
-`ROUTEROAD_MATRIX`, подключается следующим шагом — сейчас переменная только
-проброшена в контейнер.
+и образы скачиваются при первой подготовке.
 
 ### Что скачивается и сколько места нужно
 
@@ -243,13 +241,62 @@ down` останавливает его наравне с остальными, 
 `osmium-tool` строится из закреплённого `debian:bookworm-20261123-slim`
 (дайджест `sha256:e67eeead736f…`).
 
-### Переменные
+### Переменные расчётчика
 
 | Переменная | По умолчанию | Назначение |
 | --- | --- | --- |
 | `ROUTEROAD_MATRIX` | `haversine` | `haversine` — прямая формула, `osrm` — реальные дороги |
-| `ROUTEROAD_OSRM_URL` | `http://osrm:5000` | адрес OSRM; внутри compose так и есть, локально — `http://localhost:5000` |
+| `ROUTEROAD_OSRM_URL` | `http://osrm:5000` | адрес OSRM; внутри compose так и есть, локально и в `pytest -m osrm` — `http://localhost:5000` |
+| `ROUTEROAD_OSRM_TIMEOUT_S` | `10` | таймаут одного запроса `/table`; в контейнере действует, только если добавить переменную в блок `routing` в `compose.yaml` |
 | `OSRM_PORT` | `5000` | порт OSRM на хосте (слушает только `127.0.0.1`) |
+
+Запуск всей системы с дорогами (профиль `osrm` плюс та же переменная в `.env`
+или в окружении команды):
+
+```bash
+ROUTEROAD_MATRIX=osrm docker compose --profile osrm up -d --build
+# PowerShell: $env:ROUTEROAD_MATRIX='osrm'; docker compose --profile osrm up -d --build
+```
+
+### Как расчётчик считает по дорогам
+
+`app/osrm/client.py` (HTTP) и `app/osrm/matrix.py` (матрица `TravelTimeMatrix`).
+Один `/table` на задачу: таблица строится по всем точкам снимка (офисы и заявки)
+до расчёта, дальше из неё только читают — солвер, `validate_solution` и
+`check_plan` видят одни и те же числа и в OSRM повторно не ходят. Точек больше
+500 (лимит `--max-table-size`) — таблица собирается блоками 250×250.
+
+Правила, о которых стоит помнить при чтении логов и метрик:
+
+* время округляется вверх до целых секунд, расстояние — до целых метров;
+* матрица **асимметрична**: туда и обратно разные числа, симметрию никто не
+  предполагает;
+* нулевое время между разными точками (обе привязались к одному узлу дороги) —
+  нормально, не ошибка;
+* пары без пути (`null` в ответе OSRM) дают 21600 с и 500000 м плюс `WARNING`
+  в лог: расчёт работает дальше и считает такую поездку заведомо плохой;
+* OSRM недоступен или ответил ошибкой — `POST /assign` отвечает
+  `503 UNAVAILABLE`, и **прямой формулой отказ не подменяется**;
+* `ROUTEROAD_MATRIX` с неизвестным значением — предупреждение в лог и работа по
+  умолчанию (`haversine`).
+
+При `ROUTEROAD_MATRIX=osrm` в логе `/assign` появляется одна строка INFO про
+матрицу: число точек, время запроса, худшая привязка к дорогам, число привязок
+дальше 300 м и число пар без пути:
+
+```
+матрица osrm: точек=21 привязка_макс=293.9м >100м=1 >300м=0 запрос=0.11 с пар_без_пути=0
+```
+
+### Тесты с настоящим OSRM
+
+```bash
+docker compose --profile osrm up -d --wait osrm
+ROUTEROAD_OSRM_URL=http://localhost:5000 python -m pytest -m osrm
+```
+
+Без контейнера эти тесты пропускаются; обычный `pytest -q` их не запускает
+(маркер `osrm`). Остальные тесты ходят в `httpx.MockTransport`.
 
 ## Структура
 
@@ -270,6 +317,9 @@ app/db/
     reading.py         — снимок задачи из БД и сохранённый план (идемпотентность)
     plan_check.py      — проверка решения правилами Java до записи
     writing.py         — транзакция записи плана (advisory lock, guards)
+app/osrm/
+    client.py          — HTTP /table: блоки по 500 точек, повторы, OsrmUnavailable
+    matrix.py          — OsrmMatrix (TravelTimeMatrix): округление, null-пары, привязки
 app/logging_setup.py   — логи app.* (ROUTEROAD_LOG_LEVEL) и фильтр upgrade-шума
 app/callback.py        — POST /plans/ready на Java (повторы, режимы)
 app/api/
@@ -285,6 +335,7 @@ scripts/
     scenario_stats.py  — статистика сложности случайных сценариев
     osrm_prepare.sh    — подготовка графа OSRM (bash; Linux/macOS/Git Bash)
     osrm_prepare.ps1   — то же для Windows PowerShell
+    osrm_coverage_check.py — покрытие вырезки OSRM точками генератора (отчёт числами)
 tests/
     factories.py        — фабрики модели
     random_problems.py  — тонкая обёртка над app.generator.scenario
@@ -301,5 +352,8 @@ tests/
     test_logging_setup.py — уровень логов app.* и фильтр upgrade-шума
     test_api_assign.py, test_db_api_assign.py,
     test_callback.py    — /assign и callback (MockTransport)
+    test_osrm_client.py, test_osrm_matrix.py,
+    test_osrm_solvers.py — OSRM: запрос и блоки, матрица, солверы (MockTransport)
+    test_osrm_container.py — солверы на настоящем контейнере (маркер osrm)
 Dockerfile              — образ API-сервиса (python:3.12-slim, не от root)
 ```
