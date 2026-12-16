@@ -99,6 +99,16 @@ class _FakePool:
         yield object()
 
 
+@pytest.fixture()
+def replay_ok(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Сверка содержания повтора (P02) смотрит в БД, а соединение здесь
+    фальшивое (_FakePool отдаёт object()). Проверка покрыта
+    tests/test_assign_integration_guards.py; здесь важен только короткий путь
+    /assign к сохранённому плану."""
+    monkeypatch.setattr(assign, "ensure_replay_matches_command",
+                        lambda conn, request: None)
+
+
 @pytest.fixture(autouse=True)
 def fresh_state(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(assign, "state", assign.AssignState())
@@ -306,7 +316,8 @@ def test_third_parallel_calculation_gets_503(
     assert all(w[0].status_code == 200 for w in workers)
 
 
-def test_stored_plan_short_circuits(fake_db, monkeypatch) -> None:
+def test_stored_plan_short_circuits(fake_db, monkeypatch,
+                                    replay_ok) -> None:
     """Записанный план возвращается без расчёта (find_stored_plan -> hit)."""
     from app.db.reading import StoredPlan, StoredUnassigned
     order_id = uuid4()
@@ -332,8 +343,8 @@ def test_stored_plan_short_circuits(fake_db, monkeypatch) -> None:
     assert data["unassigned"][0]["reason_code"] == "NO_CAPACITY"
 
 
-def test_stored_plan_resends_callback(fake_db, monkeypatch,
-                                      spy_callback) -> None:
+def test_stored_plan_resends_callback(fake_db, monkeypatch, spy_callback,
+                                      replay_ok) -> None:
     """Повтор request_id (план уже в БД) снова зовёт Java — apply идемпотентен."""
     from app.db.reading import StoredPlan
     monkeypatch.setattr(assign, "find_stored_plan", lambda conn, rid: (
@@ -465,7 +476,7 @@ def test_assign_logs_info_without_secrets(
     assert hs["X-Execution-Token"] not in caplog.text
 
 
-def test_stored_plan_logs_info(fake_db, monkeypatch,
+def test_stored_plan_logs_info(fake_db, monkeypatch, replay_ok,
                                caplog: pytest.LogCaptureFixture) -> None:
     """Повтор того же request_id тоже оставляет строку INFO."""
     from app.db.reading import StoredPlan
@@ -481,6 +492,35 @@ def test_stored_plan_logs_info(fake_db, monkeypatch,
         response = client.post("/assign", json=doc, headers=headers())
     assert response.status_code == 200, response.text
     assert f"request_id={doc['request_id']}" in _info_text(caplog)
+
+
+def test_stored_plan_replay_mismatch_is_conflict(fake_db,
+                                                 monkeypatch) -> None:
+    """Тот же request_id с другим по смыслу телом — 409 с reason, плана нет.
+
+    Само сравнение (P02) живёт в app.db.writing и покрыто db-тестами; здесь
+    форма HTTP-ответа: код, cause-код и details.reason для Java.
+    """
+    from app.db.reading import StoredPlan
+
+    monkeypatch.setattr(assign, "find_stored_plan", lambda conn, rid: (
+        StoredPlan(plan_version=7,
+                   metrics={"total_distance_m": 1, "violated_windows": 0,
+                            "unassigned_count": 0, "solve_time_ms": 2},
+                   routes_count=1, assignments_count=1, unassigned=[])
+    ))
+    def reject(conn: Any, request: Any) -> None:
+        raise PlanWriteError(
+            "CONFLICT", "запрос расходится с resolved.calculation команды",
+            reason="request_mismatch",
+        )
+
+    monkeypatch.setattr(assign, "ensure_replay_matches_command", reject)
+    response = client.post("/assign", json=body(), headers=headers())
+    assert response.status_code == 409, response.text
+    error = response.json()["error"]
+    assert error["code"] == "CONFLICT"
+    assert error["details"] == {"reason": "request_mismatch"}
 
 
 # --- выбор матрицы: haversine (по умолчанию) или OSRM ----------------------

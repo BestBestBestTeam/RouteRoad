@@ -197,12 +197,45 @@ def future_lease() -> datetime:
 def insert_command(
     conn: psycopg.Connection, *, scenario_id: UUID, request_id: UUID,
     token: UUID, lease_until: datetime, order_versions: dict[UUID, int],
-    status: str = "RUNNING",
-) -> None:
-    """Команда INITIAL_PLANNING как пишет Java: снимок в request jsonb."""
+    status: str = "RUNNING", algorithm: str = "greedy", now: datetime = NOW,
+    plan_date: date = PLAN_DATE, speed_kmh: float = 30.0,
+    window_mode: str = "soft", role: str = "DISPATCHER", enabled: bool = True,
+    actor_id: UUID | None = None,
+) -> UUID:
+    """Команда INITIAL_PLANNING как пишет Java: снимок и полномочия в request.
+
+    resolved.calculation — весь AssignRequest (InitialPlanningOperation.resolve),
+    а автор команды — активный пользователь с ролью DISPATCHER (то же требует
+    Java в authorize). Writer сверяет с этим тело запроса, поколение сценария и
+    полномочия автора (P02/P03), поэтому фикстура обязана нести и расчёт, и
+    автора: команда без них отдала бы тестам то, что в реальности отказало бы.
+
+    Значения по умолчанию совпадают с телом, которое шлют db-тесты
+    (greedy, NOW, PLAN_DATE, 30.0, soft) — повтор того же запроса проходит
+    сверку, а намеренно ломают её сами тесты.
+
+    Актор создаётся сам (роль и включённость — из параметров); если передан
+    actor_id, считается, что пользователя созывал вызывающий код.
+    """
+    if actor_id is None:
+        actor_id = uuid4()
+        conn.execute(
+            """insert into app_user (id, login, password_hash, name, role,
+                   enabled)
+               values (%s, %s, 'test-only-hash', 'Test dispatcher', %s, %s)""",
+            (actor_id, f"dispatcher-{actor_id}", role, enabled),
+        )
     request_doc = {
         "resolved": {
-            "calculation": {"request_id": str(request_id)},
+            "calculation": {
+                "request_id": str(request_id),
+                "now": now.isoformat(),
+                "algorithm": algorithm,
+                "scope": {"date": str(plan_date)},
+                "config": {"speed_kmh": speed_kmh,
+                           "window_mode": window_mode},
+            },
+            "calculation_attempt": 1,
             "order_versions": {str(oid): str(version)
                                for oid, version in order_versions.items()},
         },
@@ -215,11 +248,12 @@ def insert_command(
         """insert into api_command (id, scenario_id, actor_id,
                idempotency_key, type, request_hash, request, status,
                created_at, updated_at)
-           values (%s, %s, null, %s, 'INITIAL_PLANNING', 'hash', %s::jsonb,
+           values (%s, %s, %s, %s, 'INITIAL_PLANNING', 'hash', %s::jsonb,
                    %s, %s, %s)""",
-        (uuid4(), scenario_id, uuid4(), Jsonb(request_doc), status,
+        (uuid4(), scenario_id, actor_id, uuid4(), Jsonb(request_doc), status,
          datetime.now(timezone.utc), datetime.now(timezone.utc)),
     )
+    return actor_id
 
 
 @contextmanager
