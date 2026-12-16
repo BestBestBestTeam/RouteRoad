@@ -46,6 +46,7 @@ def test_scenario_json_matches_contract() -> None:
     assert data["seed"] == 2
     assert set(data["config"]) == {
         "n_orders", "n_couriers", "window_width", "n_offices", "speed_kmh",
+        "point_source",  # источник точек: roads (по умолчанию) или random
     }
     assert set(data["offices"][0]) == {"id", "name", "address", "lat", "lon"}
     assert set(data["couriers"][0]) == {

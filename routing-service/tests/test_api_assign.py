@@ -18,7 +18,10 @@ from app.api.main import app
 from app.callback import MODE_AFTER_RESPONSE, MODE_BEFORE_RESPONSE, CallbackSettings
 from app.db.reading import Snapshot
 from app.db.writing import PlanWriteError, PlanWriteResult, UnassignedItem
+from app.osrm.client import OsrmUnavailable
+from app.osrm.matrix import OsrmMatrix
 from tests.factories import build_scenario
+from tests.test_osrm_solvers import osrm_like_table
 
 client = TestClient(app)
 
@@ -478,3 +481,139 @@ def test_stored_plan_logs_info(fake_db, monkeypatch,
         response = client.post("/assign", json=doc, headers=headers())
     assert response.status_code == 200, response.text
     assert f"request_id={doc['request_id']}" in _info_text(caplog)
+
+
+# --- выбор матрицы: haversine (по умолчанию) или OSRM ----------------------
+
+
+class FakeOsrm:
+    """Замена OsrmClient: считает обращения и отвечает готовой таблицей."""
+
+    def __init__(self, failing: bool = False) -> None:
+        self.table_calls = 0
+        self.points_asked: list[Any] = []
+        self._failing = failing
+
+    def __enter__(self) -> "FakeOsrm":
+        return self
+
+    def __exit__(self, *_exc: object) -> None:
+        return None
+
+    def table(self, points: Any) -> Any:
+        self.table_calls += 1
+        self.points_asked = list(points)
+        if self._failing:
+            raise OsrmUnavailable("контейнер остановлен")
+        return osrm_like_table(points)
+
+
+@pytest.fixture()
+def fake_osrm(monkeypatch: pytest.MonkeyPatch,
+              ) -> dict[str, Any]:
+    """Клиент OSRM подменён; registry["created"] — кого создавали и звали."""
+    registry: dict[str, Any] = {"created": [], "failing": False}
+
+    class _Client(FakeOsrm):
+        @classmethod
+        def from_env(cls) -> FakeOsrm:
+            client = cls(failing=registry["failing"])
+            registry["created"].append(client)
+            return client
+
+    monkeypatch.setenv("ROUTEROAD_OSRM_URL", "http://osrm.test:5000")
+    monkeypatch.setattr(assign, "OsrmClient", _Client)  # type: ignore[arg-type]
+    return registry
+
+
+def test_matrix_is_haversine_by_default(
+        fake_db: dict[str, Any], fake_osrm: dict[str, Any],
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("ROUTEROAD_MATRIX", raising=False)
+    response = client.post("/assign", json=body(), headers=headers())
+    assert response.status_code == 200, response.text
+    assert fake_osrm["created"] == [], "без ROUTEROAD_MATRIX в OSRM не ходим"
+
+
+def test_osrm_matrix_built_once_and_logged(
+        fake_db: dict[str, Any], fake_osrm: dict[str, Any],
+        monkeypatch: pytest.MonkeyPatch,
+        caplog: pytest.LogCaptureFixture) -> None:
+    monkeypatch.setenv("ROUTEROAD_MATRIX", "osrm")
+    with caplog.at_level(logging.INFO, logger="app.api.assign"):
+        response = client.post("/assign", json=body(), headers=headers())
+    assert response.status_code == 200, response.text
+
+    created = fake_osrm["created"]
+    assert len(created) == 1, "на расчёт — один клиент OSRM"
+    # check_plan и validate_solution читают готовую матрицу, а не просят её заново.
+    assert created[0].table_calls == 1, "таблица строится ровно один раз"
+    assert len(created[0].points_asked) == 5, "офис и четыре заявки снимка"
+
+    info = _info_text(caplog)
+    assert "матрица osrm:" in info
+    assert "точек=5" in info and "привязка_макс=" in info
+    assert ">300м=" in info
+    assert response.json()["metrics"]["total_distance_m"] > 0
+
+
+def test_osrm_matrix_reaches_the_written_plan(
+        fake_db: dict[str, Any], fake_osrm: dict[str, Any],
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    """План считается по OSRM-числам: метрики не равны плану по прямой."""
+    monkeypatch.setenv("ROUTEROAD_MATRIX", "osrm")
+    osrm_response = client.post("/assign", json=body(), headers=headers())
+    assert osrm_response.status_code == 200, osrm_response.text
+    osrm_distance = osrm_response.json()["metrics"]["total_distance_m"]
+
+    monkeypatch.delenv("ROUTEROAD_MATRIX", raising=False)
+    assign.state = assign.AssignState()
+    haversine_response = client.post("/assign", json=body(), headers=headers())
+    assert haversine_response.status_code == 200, haversine_response.text
+    assert osrm_distance != haversine_response.json()["metrics"][
+        "total_distance_m"]
+
+
+def test_osrm_unavailable_is_503_and_plan_not_written(
+        fake_db: dict[str, Any], fake_osrm: dict[str, Any],
+        monkeypatch: pytest.MonkeyPatch,
+        caplog: pytest.LogCaptureFixture) -> None:
+    fake_osrm["failing"] = True
+    monkeypatch.setenv("ROUTEROAD_MATRIX", "osrm")
+    with caplog.at_level(logging.INFO, logger="app.api.assign"):
+        response = client.post("/assign", json=body(), headers=headers())
+    assert_error(response, 503, "UNAVAILABLE")
+    assert "OSRM" in response.json()["error"]["message"]
+    assert "request" not in fake_db, "при отказе OSRM план в БД не уходит"
+    assert "OSRM недоступен" in _info_text(caplog)
+
+
+def _matrix_for_osrm(problem: Any, monkeypatch: pytest.MonkeyPatch
+                     ) -> tuple[Any, FakeOsrm]:
+    """Один вызов assign._matrix_for при ROUTEROAD_MATRIX=osrm."""
+    holder: dict[str, FakeOsrm] = {}
+
+    class _Client(FakeOsrm):
+        @classmethod
+        def from_env(cls) -> FakeOsrm:
+            holder["client"] = cls()
+            return holder["client"]
+
+    monkeypatch.setenv("ROUTEROAD_MATRIX", "osrm")
+    monkeypatch.setattr(assign, "OsrmClient", _Client)  # type: ignore[arg-type]
+    return assign._matrix_for(problem), holder["client"]
+
+
+def test_matrix_for_returns_osrm_matrix_without_network(
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    """Матрица — OsrmMatrix, и после постройки запросов в OSRM больше нет."""
+    problem = build_scenario().problem
+    matrix, client = _matrix_for_osrm(problem, monkeypatch)
+    assert isinstance(matrix, OsrmMatrix)
+    assert client.table_calls == 1
+    # Солвер и валидатор обращаются к матрице многократно — сеть молчит.
+    for order_a in problem.orders:
+        for order_b in problem.orders:
+            matrix.travel_time_s(order_a, order_b)
+            matrix.distance_m(order_a, problem.offices[0])
+    assert client.table_calls == 1

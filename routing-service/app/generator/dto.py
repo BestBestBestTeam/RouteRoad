@@ -44,6 +44,9 @@ class ScenarioConfig(BaseModel):
     window_width: Literal["tight", "medium", "loose"] = "medium"
     n_offices: int = Field(default=1, ge=1, le=10)
     speed_kmh: float = Field(default=30.0, gt=0, le=120)
+    # roads — точки заявок и офисов на реальных дорогах (пул из
+    # app/generator/data/road_points.json), random — прежние случайные точки.
+    point_source: Literal["roads", "random"] = "roads"
 
 
 class ScenarioGenerationRequest(BaseModel):
@@ -112,6 +115,7 @@ def generate_scenario(request: ScenarioGenerationRequest) -> GeneratedScenario:
     problem = generate_problem(
         request.seed, cfg.n_orders, cfg.n_couriers, request.date,
         cfg.window_width, cfg.n_offices, speed_kmh=cfg.speed_kmh,
+        point_source=cfg.point_source,
     )
     # Адреса офисов ядро не хранит; отдельный поток случайности на том же seed.
     addresses = random.Random(f"{request.seed}:office-addresses")

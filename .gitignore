@@ -9,3 +9,6 @@
 .env
 .env.*
 !.env.example
+
+# Данные OSRM (scripts/osrm_prepare.sh): выгрузка OSM и собранный граф
+osrm-data/
