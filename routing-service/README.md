@@ -8,9 +8,8 @@
 Два алгоритма на одной модели: `greedy` (дешёвая вставка заявка за заявкой)
 и `ortools` (VRPTW через OR-Tools RoutingModel). Числа обоих пересчитывает
 общий код (`app/core/common.py`), поэтому остановки, ETA, расстояния и
-нарушения окон сходятся с валидатором. Контракт модели и правил —
-[docs/contract-python.md](docs/contract-python.md).
-Общие документы проекта находятся в корне. Границы Java и Python описаны в
+нарушения окон сходятся с валидатором. Модель, правила расчёта и коды причин описаны в
+общих документах проекта в корне репозитория. Границы Java и Python — в
 [docs/backend-python.md](../docs/backend-python.md), актуальный HTTP-контракт браузера и Java —
 в [docs/backend-frontend.md](../docs/backend-frontend.md).
 
@@ -180,10 +179,10 @@ app/api/
     main.py            — FastAPI: /generate-scenario, /health, формат ошибок
     assign.py          — POST /assign: расчёт, запись, callback
 docs/
-    contract-python.md — контракт ядра (модель, правила, reason codes)
-    contract-api.md    — снимок контракта API для разработки ядра
-    assign-request.md  — AssignRequest/AssignResponse между Java и расчётчиком
     e2e-check.md       — сквозная проверка Java + PostgreSQL + Python для команды
+Контракты (модель, таблицы, правила расчёта, коды причин, HTTP-ручки) лежат в
+корневом [`../docs/`](../docs): backend-python.md, backend-frontend.md,
+status-sync.md, decisions.md.
 scripts/
     demo.py            — демо обоих алгоритмов в консоли
     scenario_stats.py  — статистика сложности случайных сценариев

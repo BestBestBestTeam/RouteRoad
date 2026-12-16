@@ -21,7 +21,8 @@ from app.generator.scenario import TZ
 
 PLAN_DATE = date(2026, 11, 9)
 
-# Поля service_order кроме number (его присваивает Java) — contract-api.md, 1.2.
+# Поля service_order кроме number (его присваивает Java) —
+# docs/backend-frontend.md в корне репозитория, 1.2.
 ORDER_FIELDS = {
     "id", "client_name", "address", "district", "product", "lat", "lon",
     "window_from", "window_to", "service_duration_s", "status",

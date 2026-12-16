@@ -1,8 +1,9 @@
 """HTTP API: POST /generate-scenario, POST /assign и GET /health.
 
 Ошибки — единым форматом {"error": {"code", "message", "details"}}
-(contract-python.md, раздел 10): валидация запроса даёт 400
-VALIDATION_ERROR вместо стандартного 422 FastAPI, необработанная ошибка —
+(контракт — docs/backend-python.md в корне репозитория, раздел «Ошибки»):
+валидация запроса даёт 400 VALIDATION_ERROR вместо стандартного 422 FastAPI,
+необработанная ошибка —
 500 INTERNAL_ERROR без стека в ответе (стек только в лог сервера).
 
 Пул БД для /assign создаётся на старте из ROUTEROAD_DB_*; без них сервис

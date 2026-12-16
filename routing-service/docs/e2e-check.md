@@ -213,7 +213,8 @@ select plan_version, run_type, algorithm, metrics
   from planning_run order by plan_version;"
 ```
 
-Полезные проверки (`docs/assign-request.md`, раздел про запись). Учитывайте:
+Полезные проверки — «Запись и активация плана» в `../../docs/backend-python.md`.
+Учитывайте:
 `algorithm` и `run_type` в БД после миграции V4 **заглавными** (`GREEDY`),
 а активный маршрут помечен `is_active`, не `status`:
 

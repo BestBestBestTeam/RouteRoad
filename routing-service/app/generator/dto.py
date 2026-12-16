@@ -1,4 +1,5 @@
-"""DTO генератора: контракт Java ↔ Python (contract-api.md, 1.2-1.4, 8).
+"""DTO генератора: контракт Java ↔ Python (docs/backend-frontend.md в корне
+репозитория: 1.2-1.4 и внутренний вызов `POST /generate-scenario`).
 
 Номер number заявка получает от Java, здесь его нет. Версии — Long: в JSON
 десятичной строкой ("1"), внутри модели int. Офисы и представители —
