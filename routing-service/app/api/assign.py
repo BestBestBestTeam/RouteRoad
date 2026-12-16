@@ -16,6 +16,7 @@ import logging
 import os
 import threading
 import time
+from contextlib import nullcontext
 from datetime import date, datetime
 from typing import Literal, Optional
 from uuid import UUID
@@ -30,7 +31,7 @@ from app.callback import (
     MODE_BEFORE_RESPONSE, CallbackSettings, send_plan_ready,
 )
 from app.core.greedy import GreedySolver
-from app.core.model import Problem
+from app.core.model import Problem, Solution
 from app.core.ortools_solver import OrToolsSolver
 from app.core.time_matrix import TravelTimeMatrix, matrix_for
 from app.core.validator import validate_solution
@@ -42,6 +43,7 @@ from app.db.writing import (
     PlanHeaders, PlanRequest, PlanWriteError, PlanWriteResult, write_plan,
 )
 from app.osrm.client import OsrmClient, OsrmUnavailable
+from app.osrm.geometry import route_coordinates
 from app.osrm.matrix import build_osrm_matrix, osrm_matrix_enabled
 
 router = APIRouter()
@@ -175,19 +177,11 @@ def _ortools_time_limit_s() -> int:
         return ORTOOLS_TIME_LIMIT_DEFAULT_S
 
 
-def _matrix_for(problem: Problem) -> TravelTimeMatrix:
-    """Матрица времени и расстояний: haversine (по умолчанию) или OSRM.
-
-    ROUTEROAD_MATRIX=osrm — таблица на все точки снимка, один раз на расчёт:
-    её же получают солвер и validate_solution (check_plan матрицу не читает и
-    в OSRM не ходит). OsrmMatrix строится и закрывает соединение до расчёта,
-    так что сеть во время солвера не дёргается вовсе. OsrmUnavailable наружу:
-    503, прямой формулой отказ OSRM не подменяется.
-    """
-    if not osrm_matrix_enabled():
+def _matrix_for(problem: Problem, client: OsrmClient | None) -> TravelTimeMatrix:
+    """Солвер и валидатор читают одну готовую матрицу без сетевых вызовов."""
+    if client is None:
         return matrix_for(problem)
-    with OsrmClient.from_env() as client:
-        matrix = build_osrm_matrix(problem, client)
+    matrix = build_osrm_matrix(problem, client)
     logger.info(
         "матрица osrm: %s запрос=%.2f с пар_без_пути=%d",
         matrix.snap_stats.summary(), matrix.request_time_s,
@@ -264,20 +258,7 @@ def _schedule_callback(
                                   sleep=callback_sleep)
 
 
-def _compute_and_write(
-    pool: ConnectionPool[psycopg.Connection],
-    body: AssignBody,
-    scenario_id: UUID,
-    execution_token: UUID,
-) -> PlanWriteResult:
-    """Снимок (соединение сразу возвращается пулу) -> расчёт -> запись."""
-    with pool.connection() as conn:
-        snapshot = load_snapshot(conn, body.scope.date, body.now,
-                                 body.algorithm, body.config.speed_kmh)
-
-    problem = snapshot.problem
-    # Одна матрица на весь расчёт: её же видят солвер и validate_solution.
-    matrix = _matrix_for(problem)
+def _solve(problem: Problem, matrix: TravelTimeMatrix, body: AssignBody) -> Solution:
     if body.algorithm == "ortools":
         solution = OrToolsSolver(
             time_limit_s=_ortools_time_limit_s()).solve(problem, matrix)
@@ -293,8 +274,27 @@ def _compute_and_write(
         )
         raise InvalidSolution("решение не прошло validate_solution")
 
-    # Проверка правил Java до записи: не прошло — 500, БД не тронута.
-    check_plan(snapshot, solution, body.now, body.algorithm)
+    return solution
+
+
+def _compute_and_write(
+    pool: ConnectionPool[psycopg.Connection],
+    body: AssignBody,
+    scenario_id: UUID,
+    execution_token: UUID,
+) -> PlanWriteResult:
+    """Снимок (соединение сразу возвращается пулу) -> расчёт -> запись."""
+    with pool.connection() as conn:
+        snapshot = load_snapshot(conn, body.scope.date, body.now,
+                                 body.algorithm, body.config.speed_kmh)
+
+    problem = snapshot.problem
+    with (OsrmClient.from_env() if osrm_matrix_enabled() else nullcontext()) as client:
+        matrix = _matrix_for(problem, client)
+        solution = _solve(problem, matrix, body)
+        check_plan(snapshot, solution, body.now, body.algorithm)
+        lines = route_coordinates(problem, solution, client) if client else {}
+
     result = write_plan(
         pool,
         PlanRequest(request_id=body.request_id, now=body.now,
@@ -303,6 +303,7 @@ def _compute_and_write(
                     execution_token=execution_token),
         snapshot,
         solution,
+        road_coordinates=lines,
     )
     # request_id — UUID расчёта, не секрет; заголовки и секреты в лог не идут.
     logger.info(

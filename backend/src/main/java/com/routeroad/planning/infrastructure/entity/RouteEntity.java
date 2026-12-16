@@ -14,6 +14,7 @@ import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.List;
 import java.util.UUID;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
@@ -60,6 +61,10 @@ public class RouteEntity {
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "road_coordinates", columnDefinition = "jsonb", updatable = false)
+    private List<List<Double>> roadCoordinates;
+
     protected RouteEntity() {}
 
     public UUID getId() {
@@ -100,5 +105,9 @@ public class RouteEntity {
 
     public Instant getCreatedAt() {
         return createdAt;
+    }
+
+    public List<List<Double>> getRoadCoordinates() {
+        return roadCoordinates;
     }
 }

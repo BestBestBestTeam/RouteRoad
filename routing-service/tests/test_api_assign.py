@@ -141,9 +141,11 @@ def fake_db(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
 
     def fake_write(pool: Any, request: Any, req_headers: Any,
                    snapshot: Any, solution: Any,
-                   lock_timeout: str = "5s") -> PlanWriteResult:
+                   *, road_coordinates: Any) -> PlanWriteResult:
         captured["request"] = request
         captured["headers"] = req_headers
+        captured["routes"] = solution.routes
+        captured["lines"] = road_coordinates
         return PlanWriteResult(
             plan_version="42",
             routes_written=len(solution.routes),
@@ -491,6 +493,7 @@ class FakeOsrm:
 
     def __init__(self, failing: bool = False) -> None:
         self.table_calls = 0
+        self.route_calls: list[list[Any]] = []
         self.points_asked: list[Any] = []
         self._failing = failing
 
@@ -506,6 +509,10 @@ class FakeOsrm:
         if self._failing:
             raise OsrmUnavailable("контейнер остановлен")
         return osrm_like_table(points)
+
+    def route(self, points: Any) -> Any:
+        self.route_calls.append(points)
+        return [(p.lon, p.lat) for p in points]
 
 
 @pytest.fixture()
@@ -533,6 +540,7 @@ def test_matrix_is_haversine_by_default(
     response = client.post("/assign", json=body(), headers=headers())
     assert response.status_code == 200, response.text
     assert fake_osrm["created"] == [], "без ROUTEROAD_MATRIX в OSRM не ходим"
+    assert fake_db["lines"] == {}
 
 
 def test_osrm_matrix_built_once_and_logged(
@@ -549,6 +557,12 @@ def test_osrm_matrix_built_once_and_logged(
     # check_plan и validate_solution читают готовую матрицу, а не просят её заново.
     assert created[0].table_calls == 1, "таблица строится ровно один раз"
     assert len(created[0].points_asked) == 5, "офис и четыре заявки снимка"
+    routes = fake_db["routes"]
+    assert len(created[0].route_calls) == len(routes) > 0
+    for route, points in zip(routes, created[0].route_calls, strict=True):
+        assert [p.id for p in points] == [
+            s.office_id or s.order_id for s in route.stops]
+        assert fake_db["lines"][route.id] == [(p.lon, p.lat) for p in points]
 
     info = _info_text(caplog)
     assert "матрица osrm:" in info
@@ -588,27 +602,25 @@ def test_osrm_unavailable_is_503_and_plan_not_written(
     assert "OSRM недоступен" in _info_text(caplog)
 
 
-def _matrix_for_osrm(problem: Any, monkeypatch: pytest.MonkeyPatch
-                     ) -> tuple[Any, FakeOsrm]:
-    """Один вызов assign._matrix_for при ROUTEROAD_MATRIX=osrm."""
-    holder: dict[str, FakeOsrm] = {}
+def test_route_failure_does_not_write_partial_plan(
+        fake_db, fake_osrm, spy_callback, monkeypatch) -> None:
+    def fail(self, points):
+        raise OsrmUnavailable("NoRoute")
 
-    class _Client(FakeOsrm):
-        @classmethod
-        def from_env(cls) -> FakeOsrm:
-            holder["client"] = cls()
-            return holder["client"]
-
+    spy = spy_callback()
+    monkeypatch.setattr(FakeOsrm, "route", fail)
     monkeypatch.setenv("ROUTEROAD_MATRIX", "osrm")
-    monkeypatch.setattr(assign, "OsrmClient", _Client)  # type: ignore[arg-type]
-    return assign._matrix_for(problem), holder["client"]
+    assert_error(client.post("/assign", json=body(), headers=headers()),
+                 503, "UNAVAILABLE")
+    assert "request" not in fake_db
+    assert not spy.requests
 
 
-def test_matrix_for_returns_osrm_matrix_without_network(
-        monkeypatch: pytest.MonkeyPatch) -> None:
+def test_matrix_for_returns_osrm_matrix_without_network() -> None:
     """Матрица — OsrmMatrix, и после постройки запросов в OSRM больше нет."""
     problem = build_scenario().problem
-    matrix, client = _matrix_for_osrm(problem, monkeypatch)
+    client = FakeOsrm()
+    matrix = assign._matrix_for(problem, client)
     assert isinstance(matrix, OsrmMatrix)
     assert client.table_calls == 1
     # Солвер и валидатор обращаются к матрице многократно — сеть молчит.

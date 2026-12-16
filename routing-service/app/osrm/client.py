@@ -1,4 +1,4 @@
-"""HTTP-клиент OSRM /table: время и расстояния по реальным дорогам.
+"""HTTP-клиент OSRM: матрица /table и геометрия /route по реальным дорогам.
 
 Один вызов table() — одна таблица «все против всех» для списка точек: пока
 точек не больше MAX_TABLE_LOCATIONS, это один запрос, больше — блоки
@@ -18,9 +18,10 @@ import logging
 import os
 import time
 from dataclasses import dataclass
-from typing import Any, Optional, Sequence
+from typing import Annotated, Any, Literal, Optional, Sequence
 
 import httpx
+from pydantic import BaseModel, Field, ValidationError
 
 from app.core.time_matrix import SupportsLatLon
 
@@ -32,6 +33,8 @@ OSRM_TIMEOUT_ENV = "ROUTEROAD_OSRM_TIMEOUT_S"
 OSRM_TIMEOUT_DEFAULT_S = 10.0
 # Совпадает с --max-table-size 500 в compose.yaml.
 MAX_TABLE_LOCATIONS = 500
+# Отдельный лимит osrm-routed для /route.
+MAX_ROUTE_LOCATIONS = 100
 # В блочном запросе источников + получателей не больше лимита: запрос не должен
 # выглядеть как «обычная» таблица из большего числа точек, чем разрешает сервер.
 BLOCK_SIDE = MAX_TABLE_LOCATIONS // 2
@@ -43,7 +46,15 @@ PointKey = tuple[float, float]
 
 
 class OsrmUnavailable(Exception):
-    """OSRM не ответил рабочей таблицей: сервер недоступен или отказал."""
+    """OSRM недоступен или вернул некорректный результат."""
+
+
+class _LineString(BaseModel):
+    type: Literal["LineString"]
+    coordinates: list[tuple[
+        Annotated[float, Field(strict=True, ge=-180, le=180)],
+        Annotated[float, Field(strict=True, ge=-90, le=90)],
+    ]] = Field(min_length=2)
 
 
 def point_key(point: SupportsLatLon) -> PointKey:
@@ -105,7 +116,7 @@ def _timeout_from_env() -> float:
 
 
 class OsrmClient:
-    """Один httpx.Client на серию запросов таблицы; закрывается вместе с ним."""
+    """Один httpx.Client на расчёт; закрывается вместе с ним."""
 
     def __init__(self, base_url: str = OSRM_URL_DEFAULT, *,
                  timeout_s: float = OSRM_TIMEOUT_DEFAULT_S,
@@ -143,6 +154,31 @@ class OsrmClient:
                         snap_m)
         return OsrmTable(durations=durations, distances=distances,
                          snap_m=snap_m, request_time_s=elapsed_s)
+
+    def route(self, points: Sequence[SupportsLatLon]) -> list[tuple[float, float]]:
+        """Полная линия [lon, lat] через остановки в порядке решения."""
+        if len(points) < 2:
+            raise ValueError("для линии нужны минимум две остановки")
+        # У соседних запросов одна общая остановка. Разворот на ней разрешён,
+        # как и при независимом расчёте переездов в /table.
+        result: list[tuple[float, float]] = []
+        for start in range(0, len(points) - 1, MAX_ROUTE_LOCATIONS - 1):
+            block = points[start:start + MAX_ROUTE_LOCATIONS]
+            path = "/route/v1/driving/" + ";".join(
+                f"{p.lon:.6f},{p.lat:.6f}" for p in block)
+            payload = self._json(self._get(path, {
+                "geometries": "geojson", "overview": "full",
+                "continue_straight": "false",
+            }))
+            try:
+                geometry = payload["routes"][0]["geometry"]
+                line = _LineString.model_validate(geometry).coordinates
+            except (KeyError, IndexError, TypeError, ValidationError) as exc:
+                raise OsrmUnavailable("OSRM не вернул линию маршрута") from exc
+            if result and result[-1] != line[0]:
+                raise OsrmUnavailable("разрыв между участками маршрута OSRM")
+            result.extend(line[1:] if result else line)
+        return result
 
     def close(self) -> None:
         if self._owns_client and self._client is not None:
@@ -218,6 +254,8 @@ class OsrmClient:
         except ValueError as exc:
             raise OsrmUnavailable(
                 f"OSRM прислал не JSON: {response.text[:200]}") from exc
+        if not isinstance(payload, dict):
+            raise OsrmUnavailable("OSRM вернул неожиданный формат ответа")
         if payload.get("code") != "Ok":
             raise OsrmUnavailable(
                 f"OSRM вернул code={payload.get('code')!r}: "

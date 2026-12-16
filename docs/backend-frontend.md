@@ -151,6 +151,9 @@ unassigned_count: int, solve_time_ms: int}` — метрики результа�
 - `algorithm: greedy|ortools` — алгоритм построения.
 - `total_distance_m: int` — суммарное расстояние, не меньше нуля.
 - `violated_windows: int` — число нарушенных окон, не меньше нуля.
+- `road_coordinates: jsonb|null` — внутренний массив из двух и более пар
+  `[lon, lat]` WGS84. Python сохраняет полную линию OSRM вместе с маршрутом.
+  В браузер передаётся только внутри `geometry`.
 - `created_at: timestamp` — модельное время построения.
 
 Уникальность активного маршрута: `(courier_id, plan_date) WHERE is_active`.
@@ -466,10 +469,12 @@ Java запускает автоматическое решение оставш
   также есть `login?: string` из `app_user.login`. Счётчики относятся к дню сценария,
   доступность берётся из `courier.is_available`.
 - `OfficeView`: публичные поля `office`.
-- `RouteView`: поля `route`, `stops: RouteStop[]` из `route_stop`,
-  `geometry: Geometry|null`, `geometry_kind: straight|road`. Java строит прямую линию
-  по координатам остановок, дорожную геометрию предоставляет подключённый источник.
-  При `null` интерфейс показывает остановки без линии маршрута.
+- `RouteView`: поля `route` кроме `road_coordinates`, `stops: RouteStop[]` из `route_stop`,
+  `geometry: Geometry|null`, `geometry_kind: straight|road`. Для `road` Java возвращает
+  сохранённую линию OSRM текущего маршрута, включая промежуточные точки дороги.
+  Для планов без неё (`straight`) Java соединяет остановки по порядку.
+  При менее чем двух корректных точках остановок возвращаются `geometry=null` и
+  `geometry_kind=straight`. Интерфейс показывает остановки без линии.
 - `RouteStop`: публичные поля `route_stop` с указанными выше типами; координаты
   точки берутся из связанной заявки или офиса, дублировать их в БД не требуется.
 - `AlertView`: поля `alert` плюс `order_ids: UUID[]`,
@@ -512,7 +517,11 @@ routes: MapRoute[], alerts: MapAlert[], clock: Clock}` — общий срез �
 metrics: PlanningMetrics}` — версия, представители маршрутов этого запуска
   и сохранённые метрики `planning_run` после активации Java.
 - `ScenarioGenerationRequest = {date: date, seed: int, config: object}` —
-  внутренний запрос Java к Python-генератору; параметры задаёт Java.
+  внутренний запрос Java к Python-генератору. Java передаёт `n_orders`, `n_couriers`,
+  `window_width`, `n_offices`, `speed_kmh` и `point_source`. Источник координат
+  `roads` (по умолчанию) выбирает точки из дорожного пула, `random` — случайные
+  координаты. Источник точек и режим расчёта матрицы выбираются независимо.
+  Генератор возвращает те же параметры в `GeneratedScenario.config`.
 - `GeneratedOrder` — поля `service_order`, кроме `number`, который присваивает Java
   при сохранении. Генератор задаёт согласованный UUID, клиентские сведения,
   обязательный `address`, координаты, окно и длительность; исходно `status=NEW`,
