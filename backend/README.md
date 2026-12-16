@@ -172,7 +172,10 @@ Hibernate проверяет соответствие JPA-сущностей с�
 src/main/resources/db/migration/
 ├── V1__create_initial_schema.sql
 ├── V2__extend_schema_for_final_api_contract.sql
-└── V3__allow_offline_action_conflict.sql
+├── V3__allow_offline_action_conflict.sql
+├── V4__normalize_enum_values.sql
+├── V5__prepare_scenario_lifecycle.sql
+└── V6__store_route_road_coordinates.sql
 ```
 
 V1 создаёт семь предметных таблиц:
@@ -218,6 +221,13 @@ Live HTTP-тест читает `GET /api/history?type=sync_conflict` через
 `V4__normalize_enum_values.sql` приводит девять enum-колонок к именам Java-констант и обновляет связанные CHECK, DEFAULT и индекс открытых алертов по дедлайну. Java использует `@Enumerated(EnumType.STRING)`. Публичные JSON-значения, параметры запроса и документы JSONB сохраняют контрактный формат.
 
 Для общей БД адаптер Python должен записывать и читать `GREEDY` / `ORTOOLS` в `planning_run.algorithm` и `route.algorithm`. В Python-модели, HTTP и конфигурации сценария остаются `greedy` / `ortools`. Версию писателей нужно согласовать до применения V4 в общей среде.
+
+### Миграция V6 — геометрия маршрута
+
+После подготовки жизненного цикла сценария в V5 миграция V6 добавляет
+необязательные координаты дороги в `route`. Старые планы сохраняются.
+Java читает линию из той же строки, что и версию маршрута, без обращений к OSRM.
+Перед расчётом новой версией Python запустите Java для применения миграции.
 
 ### Порядок применения
 
@@ -495,7 +505,7 @@ CouriersHttpTests и CouriersPostgresTests проверяют полный JSON,
 
 `OrderReader.findSchedule` использует `ConfirmedOrderSnapshotSql.COURIER_SNAPSHOT`: кандидаты ограничиваются выбранной датой и назначениями данного представителя **до** разрешения текущего решения. Само разрешение переиспользует общий SQL списков/карточки/сводки: только `PLAN_ACTIVATED`, членство заявки в `payload.order_ids`, последняя активация по `business_event.activation_seq`, включая явное неназначенное решение. Затем исключаются заявки, актуально назначенные другому представителю или никому. Равное модельное время не влияет на порядок подтверждения, заданный activation_seq. Refusal-флаги читаются в том же SQL-запросе, без запроса на каждую заявку. `OrderView` и `AssignmentView`, включая автора подтверждения, формируются общим mapper. Массив заявок стабильно сортируется по `number/id`; порядок посещения задаётся исключительно `route.stops`.
 
-`RouteStopRepository.findById_RouteIdOrderById_SequenceAsc` читает существующие составные ключи `(route_id, sequence)` и сохраняет рассчитанные Python порядок, ETA, расстояния и нарушения окон. Новый `RouteStop` содержит ровно девять полей контракта, без дополнительных координат. `RouteView` содержит девять полей `route`, `stops`, `geometry`, `geometry_kind`. Java строит `LineString` по связанным `OrderView`/`OfficeView` в порядке остановок; пары — `[lon, lat]`, `geometry_kind=straight`. Время сериализуется с зоной UTC (`Z`), все Long-версии — JSON-строками. Дорожный источник не подключается.
+`RouteStopRepository.findById_RouteIdOrderById_SequenceAsc` читает существующие составные ключи `(route_id, sequence)` и сохраняет рассчитанные Python порядок, ETA, расстояния и нарушения окон. `RouteStop` содержит девять полей контракта, без дополнительных координат. `RouteView` содержит девять публичных полей `route`, `stops`, `geometry`, `geometry_kind`. Дорожная линия из `road_coordinates` получает вид `road`. При её отсутствии Java соединяет связанные `OrderView`/`OfficeView` в порядке остановок (`straight`). Время сериализуется с зоной UTC (`Z`), все Long-версии — JSON-строками.
 
 Офисы загружаются одним `findAllById`: домашний офис представителя и все OFFICE-остановки, без посторонних офисов; порядок — `name/id`. `CourierView` переиспользуется целиком: счётчики назначений/завершений согласованы с `GET /orders` и `GET /couriers` выбранного дня, доступность относится к текущему сценарию. Открытые алерты считаются только по собственным `courier_id/date`; сами алерты не входят в ответ.
 
@@ -525,7 +535,7 @@ MapView {
       arrival_eta, departure_eta, distance_from_prev_m, window_violation_s
     },
     geometry: {type: "LineString", coordinates: [lon, lat][]}|null,
-    geometry_kind: "straight"
+    geometry_kind: "straight" | "road"
   },
   alerts: MapAlert[] {id, order_ids: UUID[], courier_id: UUID|null},
   clock: Clock {scenario_id, now, speed, revision: string}
@@ -745,7 +755,7 @@ Java возвращает 202 с `{operation_id,clock}`. Worker обращает
 
 ### HTTP-интеграция генератора
 
-`ScenarioGeneratorClient` реализует `scenario.infrastructure.client.HttpScenarioGeneratorClient` на Spring `RestClient` и JDK HTTP client. Адаптер выполняет только `POST /generate-scenario` с `{date,seed,config}` (пять параметров генерации без algorithm) и возвращает настоящий десериализованный `GeneratedScenario`. Он не пишет в БД, не заменяет config ответа config запроса и не вызывает планировщик.
+`ScenarioGeneratorClient` реализует `scenario.infrastructure.client.HttpScenarioGeneratorClient` на Spring `RestClient` и JDK HTTP client. Адаптер выполняет только `POST /generate-scenario` с `{date,seed,config}` и возвращает десериализованный `GeneratedScenario`. Он не пишет в БД, не заменяет config ответа config запроса и не вызывает планировщик.
 
 | Настройка | Переменная окружения | По умолчанию |
 |---|---|---|
@@ -779,8 +789,9 @@ ROUTEROAD_GENERATOR_READ_TIMEOUT=PT15S \
 | `window_width` | `medium` | `tight`, `medium`, `loose` |
 | `n_offices` | `1` | ровно 1 для Java MVP |
 | `speed_kmh` | `30.0` | >0 и ≤120 |
+| `point_source` | `roads` | `roads` из дорожного пула или `random` |
 
-Например: `--routeroad.demo.generator-config='{"n_orders":40}'`. Java разрешает все пять параметров генерации до сохранения PENDING-команды. Неизвестные/некорректные настройки дают 400 VALIDATION_ERROR до HTTP-вызова. Числа нормализуются по типам полей, поэтому 30 и 30.0 эквивалентны. Пропущенные или дополнительные поля ответа при сравнении не скрываются; algorithm не входит ни в запрос генератору, ни в ожидаемую config ответа. Проверяются точные количества офисов, представителей и заявок. Общие лимиты и возможность пустого импорта через другие клиенты не сужаются до ограничений Python.
+Для генерации 40 заявок задайте `--routeroad.demo.generator-config='{"n_orders":40}'`. Java заполняет все шесть параметров генерации до сохранения PENDING-команды. Неизвестные/некорректные настройки дают 400 VALIDATION_ERROR до HTTP-вызова. Числа нормализуются по типам полей, поэтому 30 и 30.0 эквивалентны. Пропущенные или дополнительные поля ответа при сравнении не скрываются. Проверяются точные количества офисов, представителей и заявок. Общие лимиты и возможность пустого импорта через другие клиенты не сужаются до ограничений Python.
 
 Дата, выбранный seed, эффективная config генерации и отдельный initial_algorithm сохраняются в `request.resolved` один раз. Worker вызывает HTTP вне транзакции и барьера, затем повторно проверяет поколение/token и атомарно сохраняет объекты, нормализованную проверенную config, часы, DATA_LOADED и SUCCEEDED. Номера формирует Java, начальная версия заявки — `"1"`.
 
@@ -795,7 +806,7 @@ ROUTEROAD_GENERATOR_READ_TIMEOUT=PT15S \
 
 При принятой команде ошибки читаются через обычный HTTP 200 `GET /api/operations/{id}` в поле error. Таймаут не означает, что Python не вычислил ответ; повтор безопасен для генератора без записи в БД. Retry сохраняет параметры, а терминальные команды не запускаются повторно. Старый execution token не может применить повторно доставленный результат.
 
-**Генерация и планирование разделены.** `ScenarioGeneratorConfig` содержит только n_orders, n_couriers, window_width, n_offices и speed_kmh. Java сохраняет их в request.resolved.config и сравнивает с ответом генератора. Никакого временного дописывания algorithm в ответ Python больше нет. Ответ с пятью полями уже соответствует этой границе; изменение Python DTO не требуется.
+**Генерация и планирование разделены.** Java сохраняет параметры генерации в `request.resolved.config` и сравнивает их с ответом Python. Для ранее принятых команд без `point_source` Java передаёт `roads`. Дорожная матрица и геометрия включаются независимо через `ROUTEROAD_MATRIX=osrm`.
 
 Начальный выбор algorithm — метаданные Java, отдельно сохранённые в request.resolved.initial_algorithm (по умолчанию greedy). Для совместимости с ранее введённой серверной настройкой ключ algorithm внутри routeroad.demo.generator-config ещё принимается, но извлекается до построения запроса Python. При импорте ScenarioWriter получает этот выбор отдельным аргументом и сохраняет в scenario_state.config рядом с проверенными параметрами генерации. Конфигурация сценария в БД — совокупность настроек, а не тело единственного Python endpoint. Уже принятые команды со старым расположением algorithm в resolved.config также исполняются без передачи этого поля генератору.
 

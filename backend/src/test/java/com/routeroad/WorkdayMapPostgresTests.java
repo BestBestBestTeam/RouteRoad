@@ -134,6 +134,22 @@ class WorkdayMapPostgresTests {
                 List.of(82.05,55.05),List.of(82.04,55.04),List.of(82.06,55.06),List.of(83.0,56.0));
     }
 
+    @Test void roadLineIsSharedWithTheScheduleAndBelongsOnlyToItsRoute() {
+        var courier = id(0x200, 1);
+        assertThat(jdbc.update("""
+                update route set road_coordinates = '[[82,55],[82.123456,55.01],[82.5,55.5],[83,56]]'
+                where courier_id = ? and is_active and plan_date = ?
+                """, courier, DATE)).isOne();
+        var schedule = schedules.get(courier, DATE, "repo-dispatcher").route();
+        assertThat(schedule.geometryKind()).isEqualTo("road");
+        assertThat(schedule.geometry().coordinates()).containsExactly(
+                List.of(82.0,55.0), List.of(82.123456,55.01), List.of(82.5,55.5), List.of(83.0,56.0));
+        var routes = map().routes();
+        assertThat(routes).extracting(MapRoute::geometryKind).containsExactly("road", "straight");
+        assertThat(routes.getFirst().geometry()).isEqualTo(schedule.geometry());
+        assertThat(routes.getFirst().stops()).isEqualTo(schedule.stops()).hasSize(6);
+    }
+
     @Test void mapAndOtherReadsUseTheSameOrdersCouriersOfficesAndClock() {
         var result=map();
         var orderList=orders.get(DATE,null,null,null,null,1,100);

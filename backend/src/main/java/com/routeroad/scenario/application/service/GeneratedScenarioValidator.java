@@ -90,7 +90,7 @@ public class GeneratedScenarioValidator {
     }
 
     private static void count(Map<String, Object> config, String field, int actual) {
-        // Генератор получает все пять параметров. Другие источники импорта могут их опустить.
+        // Другие источники импорта могут опустить параметры количества.
         if (config.containsKey(field)) {
             require(
                     ((Number) ScenarioGeneratorConfig.normalizeNumbers(config).get(field))

@@ -93,6 +93,15 @@ try {
   assert.equal(map.visits.length, 18, 'map is independent of list pagination');
   assert.equal(map.routes[0].stops[0].type, 'OFFICE');
   const mapUrl = 'http://routeroad.test/api/workday/map';
+  const roadMap = await interceptedFetch(mapUrl).then((response) => response.json());
+  const roadRoute = roadMap.routes[0];
+  roadRoute.geometry_kind = 'road';
+  roadRoute.geometry.coordinates.splice(1, 0, [82.916234, 55.030412], [82.918412, 55.031743]);
+  server.use(http.get(mapUrl, () => HttpResponse.json(roadMap), { once: true }));
+  const mappedRoad = (await api.getMap()).routes[0];
+  assert.equal(mappedRoad.geometryKind, 'road');
+  assert.deepEqual(mappedRoad.geometry, roadRoute.geometry);
+  assert.deepEqual(mappedRoad.stops, map.routes[0].stops);
   const mapWithoutGeometry = await interceptedFetch(mapUrl).then((response) => response.json());
   mapWithoutGeometry.routes[0].geometry = null;
   server.use(http.get(mapUrl, () => HttpResponse.json(mapWithoutGeometry), { once: true }));
@@ -164,6 +173,14 @@ try {
   assert.equal(await offline.readRepresentativeSnapshot(), null);
 
   const scheduleUrl = `http://routeroad.test/api/couriers/${rep.representativeId}/schedule`;
+  const roadSchedule = structuredClone(confirmedSchedule);
+  assert.equal(roadSchedule.route.id, roadRoute.id);
+  roadSchedule.route.geometry_kind = 'road';
+  roadSchedule.route.geometry = roadRoute.geometry;
+  server.use(http.get(scheduleUrl, () => HttpResponse.json(roadSchedule), { once: true }));
+  const scheduledRoad = (await api.getSchedule(rep.representativeId)).route;
+  assert.equal(scheduledRoad.geometryKind, 'road');
+  assert.deepEqual(scheduledRoad.geometry, mappedRoad.geometry);
   const scheduleWithoutGeometry = await interceptedFetch(scheduleUrl).then((response) =>
     response.json(),
   );

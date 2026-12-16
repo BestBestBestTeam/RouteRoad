@@ -1,6 +1,6 @@
 import type { RoutePlan } from '@/types/workday';
 
-const palette = ['#c6a900', '#9c83cb', '#3c9c83', '#d17a53', '#5793bd', '#858a96'];
+const palette = ['#2563eb', '#803bc1', '#00836b', '#d95b16', '#c02675', '#087d9c'];
 
 export function getRouteColor(index: number): string {
   return palette[index] ?? `hsl(${(index * 137.508) % 360} 58% 42%)`;

@@ -6,7 +6,7 @@ import type { Office, MapVisit, VisitStatus } from '@/types/workday';
 
 interface VisitMapMarkerProps {
   visit: MapVisit;
-  number?: number;
+  routePosition?: number;
   refused: boolean;
   selected: boolean;
   hasAlert: boolean;
@@ -27,33 +27,52 @@ const markerColors: Record<VisitStatus, string> = {
 
 export function VisitMapMarker({
   visit,
-  number,
+  routePosition,
   selected,
   hasAlert,
   refused,
   onOpen,
 }: VisitMapMarkerProps) {
   const marker = useRef<LeafletMarker>(null);
-  const heading = number === undefined ? 'Встреча' : `Встреча ${number} по маршруту`;
+  const heading = `Заявка ${visit.number}`;
+  const positionLabel = routePosition === undefined ? '' : `Встреча ${routePosition} по маршруту`;
   const status = refused ? 'Отказ принят' : getVisitStatusLabel(visit);
-  const label = `${heading}, ${status}, ${visit.address}${hasAlert ? ', есть открытый алерт' : ''}`;
+  const label = [
+    heading,
+    positionLabel,
+    status,
+    visit.address,
+    hasAlert ? 'есть открытый алерт' : '',
+  ]
+    .filter(Boolean)
+    .join(', ');
+  const markerNumber = routePosition?.toString() ?? visit.number;
   const color = refused ? 'bg-danger text-white' : markerColors[visit.status];
   const ring = hasAlert ? 'ring-2 ring-danger' : selected ? 'ring-2 ring-ink' : '';
-  const icon = useMemo(
-    () =>
-      divIcon({
-        className: hasAlert ? 'route-map-marker route-map-marker-alert' : 'route-map-marker',
-        // В HTML попадает только числовой индекс; внешние строки экранирует React.
-        html: `<span class="flex size-8 items-center justify-center rounded-full border-2 border-white text-xs font-bold shadow-md ${color} ${ring}">${number ?? '•'}</span>`,
-        iconSize: [32, 32],
-        iconAnchor: [16, 16],
-        popupAnchor: [0, -18],
-      }),
-    [number, color, ring, hasAlert],
-  );
+  const icon = useMemo(() => {
+    const badge = document.createElement('span');
+
+    badge.className = `flex h-8 min-w-8 items-center justify-center whitespace-nowrap rounded-full border-2 border-white px-1 text-xs font-bold shadow-md ${color} ${ring}`;
+    badge.textContent = markerNumber;
+    const width = Math.max(32, markerNumber.length * 8 + 12);
+
+    return divIcon({
+      className: hasAlert ? 'route-map-marker route-map-marker-alert' : 'route-map-marker',
+      html: badge,
+      iconSize: [width, 32],
+      iconAnchor: [width / 2, 16],
+      popupAnchor: [0, -18],
+    });
+  }, [markerNumber, color, ring, hasAlert]);
 
   useEffect(() => {
-    marker.current?.getElement()?.setAttribute('aria-label', label);
+    // Leaflet оставляет исходный title после назначения встреч уже видимым маркерам.
+    const element = marker.current?.getElement();
+
+    if (element) {
+      element.title = label;
+      element.setAttribute('aria-label', label);
+    }
   }, [label, icon]);
 
   return (
@@ -71,6 +90,7 @@ export function VisitMapMarker({
       <Popup minWidth={180} maxWidth={260} maxHeight={180}>
         <div className="flex min-w-36 flex-col gap-1.5 font-sans text-xs text-ink">
           <strong className="text-sm">{heading}</strong>
+          {positionLabel && <p className="m-0! text-muted">{positionLabel}</p>}
           <p className="m-0! font-medium">{status}</p>
           <p className="m-0!">{visit.address}</p>
           <p className="m-0!">{visit.client}</p>

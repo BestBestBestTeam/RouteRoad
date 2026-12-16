@@ -321,7 +321,7 @@ class ScenarioGeneratorHttpPostgresTests {
         assertThat(load(key, generation, null, 202)).isEqualTo(id);
         assertThat(CALLS.get()).isEqualTo(1);
         var sent = REQUESTS.getFirst();
-        assertThat(sent.config()).isEqualTo(config).hasSize(5).doesNotContainKey("algorithm");
+        assertThat(sent.config()).isEqualTo(config).hasSize(6).doesNotContainKey("algorithm");
         var resolved = documents.section(store.find(id).orElseThrow().request(), "resolved");
         assertThat(resolved.get("config")).isEqualTo(config);
         assertThat(resolved.get("initial_algorithm")).isEqualTo(algorithm);
@@ -452,6 +452,7 @@ class ScenarioGeneratorHttpPostgresTests {
         var id = load(UUID.randomUUID(), generation, 42, 202);
         var config = new LinkedHashMap<>(settings.generatorConfig());
         config.put("algorithm", "ortools");
+        config.remove("point_source");
         // Воссоздаём старый формат записи с тем же содержанием команды и хешем идемпотентности.
         jdbc.update(
                 "update api_command set request=jsonb_set(request,'{resolved,config}',cast(? as jsonb)) #- '{resolved,initial_algorithm}' where id=?",
@@ -459,7 +460,9 @@ class ScenarioGeneratorHttpPostgresTests {
                 id);
         executeLoad();
         assertThat(operation(id).get("status").asString()).isEqualTo("succeeded");
-        assertThat(REQUESTS.getFirst().config()).doesNotContainKey("algorithm").hasSize(5);
+        assertThat(REQUESTS.getFirst().config()).doesNotContainKey("algorithm")
+                .hasSize(6).containsEntry("point_source", "roads");
+        config.put("point_source", "roads");
         assertThat(
                         JSON.readTree(
                                 jdbc.queryForObject(

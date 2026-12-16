@@ -28,6 +28,9 @@ from app.db.reading import Snapshot, StoredPlan, find_stored_plan
 # Тот же ключ advisory lock, что у Java (PostgresScenarioMutationGuard).
 LOCK_KEY = 0x524F555445524F41
 
+# Ключ — id маршрута в решении, до выдачи UUID строки route.
+RoadCoordinates = dict[UUID, list[tuple[float, float]]]
+
 # lock_timeout подставляется в SET LOCAL литералом (bind-параметры там
 # запрещены), так что принимаем только «N s/ms».
 _TIMEOUT_RE = re.compile(r"\d+(?:ms|s)")
@@ -101,6 +104,8 @@ def write_plan(
     snapshot: Snapshot,
     solution: Solution,
     lock_timeout: str = "5s",
+    *,
+    road_coordinates: RoadCoordinates | None = None,
 ) -> PlanWriteResult:
     """Пишет план; бросает PlanWriteError/PlanCheckError, ничего не записывая.
 
@@ -115,7 +120,7 @@ def write_plan(
     try:
         with pool.connection() as conn:
             return _write_in_tx(conn, request, headers, snapshot, solution,
-                                lock_timeout)
+                                lock_timeout, road_coordinates or {})
     except LockNotAvailable as error:
         # Java держит тот же замок в своих мутациях дня — уходим на 503.
         raise PlanWriteError(
@@ -141,6 +146,7 @@ def _write_in_tx(
     snapshot: Snapshot,
     solution: Solution,
     lock_timeout: str,
+    road_coordinates: RoadCoordinates,
 ) -> PlanWriteResult:
     conn.execute(f"SET LOCAL lock_timeout = '{lock_timeout}'")
     conn.execute("select pg_advisory_xact_lock(%s)", (LOCK_KEY,))
@@ -154,7 +160,7 @@ def _write_in_tx(
         # этим же соединением (find_stored_plan открывает свою транзакцию,
         # здесь это запрещено).
         return _summarize_in_tx(conn, int(run[0]), dict(run[1]))
-    return _write_new(conn, request, headers, snapshot, solution)
+    return _write_new(conn, request, headers, snapshot, solution, road_coordinates)
 
 
 def _summarize_in_tx(
@@ -195,6 +201,7 @@ def _write_new(
     headers: PlanHeaders,
     snapshot: Snapshot,
     solution: Solution,
+    road_coordinates: RoadCoordinates,
 ) -> PlanWriteResult:
     _guard_generation(conn, request, headers, snapshot)
     _guard_versions_and_refusals(conn, request, snapshot)
@@ -222,12 +229,13 @@ def _write_new(
             cur.executemany(
                 """insert into route (id, courier_id, plan_date,
                        plan_version, is_active, algorithm,
-                       total_distance_m, violated_windows, created_at)
-                   values (%s, %s, %s, %s, false, %s, %s, %s, %s)""",
+                       total_distance_m, violated_windows, created_at, road_coordinates)
+                   values (%s, %s, %s, %s, false, %s, %s, %s, %s, %s)""",
                 [(route_ids[route.id], route.courier_id,
                   request.plan_date, plan_version, algorithm,
                   route.total_distance_m, route.violated_windows,
-                  request.now) for route in routes],
+                  request.now, Jsonb(road_coordinates[route.id])
+                  if route.id in road_coordinates else None) for route in routes],
             )
             stop_rows: list[tuple] = []
             for route in routes:

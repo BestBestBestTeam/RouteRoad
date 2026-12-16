@@ -126,8 +126,10 @@ class CourierSchedulePostgresTests {
             assertThat(order.get("district").isNull()).isTrue();
             for (var action : order.get("available_actions")) assertThat(action.asString()).isEqualTo("REASSIGN");
         }
-        assertThat(root.get("orders").get(1).get("version").asString()).isEqualTo("9007199254740993");
-        assertThat(root.get("orders").get(1).get("assignment").get("actor").get("role").asString()).isEqualTo("dispatcher");
+        var thirdOrder = root.get("orders").get(2);
+        assertThat(thirdOrder.get("id").asString()).isEqualTo(id(0x300,4).toString());
+        assertThat(thirdOrder.get("version").asString()).isEqualTo("9007199254740993");
+        assertThat(thirdOrder.get("assignment").get("actor").get("role").asString()).isEqualTo("dispatcher");
         assertThat(response.getResponse().getContentAsString()).doesNotContain(hash, password, "password_hash", "availability_date");
     }
 
@@ -229,8 +231,9 @@ class CourierSchedulePostgresTests {
     @Test void representativeActionsHonorSingleOrderAndWorkdayRefusal() {
         var initial = service.get(id(0x200,1), DATE, "repo-representative");
         assertThat(initial.orders().get(0).availableActions()).isEmpty(); // отказ от одной заявки
-        assertThat(initial.orders().get(1).availableActions()).containsExactly("COMPLETED", "REPORT_DELAY");
-        assertThat(initial.orders().get(2).availableActions()).containsExactly("EN_ROUTE", "REPORT_DELAY", "REFUSE_ORDER");
+        assertThat(initial.orders().get(1).availableActions()).containsExactly("EN_ROUTE", "REPORT_DELAY", "REFUSE_ORDER");
+        // До отказа от дня предыдущая незакрытая остановка блокирует смену статуса.
+        assertThat(initial.orders().get(2).availableActions()).containsExactly("REPORT_DELAY");
         assertThat(initial.courier().availableActions()).containsExactly("REFUSE_WORKDAY");
         jdbc.update("update courier set is_available=false where id=?", id(0x200,1));
         jdbc.update("insert into business_event(id,type,service_date,courier_id,occurred_at,created_at,reason,payload) values(?,'COURIER_REFUSED',?,?,'2099-11-09T09:10:00Z','2099-11-09T09:10:00Z','Отказ','{}')", id(0x700,31), DATE, id(0x200,1));
@@ -238,8 +241,8 @@ class CourierSchedulePostgresTests {
         var refused = service.get(id(0x200,1), DATE, "repo-representative");
         assertThat(refused.courier().available()).isFalse();
         assertThat(refused.courier().availableActions()).isEmpty();
-        assertThat(refused.orders().get(1).availableActions()).containsExactly("COMPLETED", "REPORT_DELAY");
-        assertThat(refused.orders().get(2).availableActions()).isEmpty();
+        assertThat(refused.orders().get(1).availableActions()).isEmpty();
+        assertThat(refused.orders().get(2).availableActions()).containsExactly("COMPLETED", "REPORT_DELAY");
     }
 
     @Test void systemActorComesFromConfirmedActivationInsteadOfAssignmentDecidedBy() {
@@ -259,7 +262,12 @@ class CourierSchedulePostgresTests {
             var courierId = id(0x200,n);
             var schedule = schedule(n);
             var list = orders.get(DATE,null,null,id(0x200,n),true,1,100).items();
-            assertThat(schedule.orders()).isEqualTo(list);
+            assertThat(schedule.orders()).containsExactlyInAnyOrderElementsOf(list);
+            if (schedule.route() != null) {
+                var sequence = schedule.route().stops().stream().map(RouteStop::orderId)
+                        .filter(Objects::nonNull).toList();
+                assertThat(schedule.orders()).extracting(OrderView::id).containsExactlyElementsOf(sequence);
+            }
             var courier = couriers.get(DATE,null,null,null,null,1,100).items().stream()
                     .filter(c -> c.id().equals(courierId)).findFirst().orElseThrow();
             assertThat(schedule.courier()).isEqualTo(courier);

@@ -23,6 +23,7 @@ from app.core.ortools_solver import OrToolsSolver
 from app.core.validator import validate_solution
 from app.generator.scenario import generate_problem
 from app.osrm.client import OSRM_URL_ENV, OsrmClient, OsrmUnavailable
+from app.osrm.geometry import route_coordinates
 from app.osrm.matrix import OsrmMatrix, build_osrm_matrix, problem_points
 
 pytestmark = pytest.mark.osrm
@@ -84,6 +85,12 @@ def test_greedy_on_real_matrix_passes_validator(
     violations = validate_solution(problem, solution, matrix)
     assert [f"{v.code}: {v.message}" for v in violations] == []
     assert solution.metrics.total_distance_m > 0
+    with OsrmClient(os.environ.get(OSRM_URL_ENV, LOCAL_OSRM_URL)) as client:
+        lines = route_coordinates(problem, solution, client)
+    for route in solution.routes:
+        assert len(lines[route.id]) > len(route.stops)
+        lon, lat = lines[route.id][0]
+        assert 82 < lon < 84 and 54 < lat < 56
 
 
 def test_ortools_on_real_matrix_passes_validator(

@@ -8,13 +8,12 @@ import { PageHeader } from '@/components/ui/PageHeader';
 import { QueryFeedback } from '@/components/ui/QueryControls';
 import { WorkdayFeedback } from '@/components/dispatcher/WorkdayFeedback';
 import { RepresentativeCards } from '@/components/dispatcher/RepresentativeCards';
-import { UpcomingVisits } from '@/components/dispatcher/UpcomingVisits';
 import { VisitAssignment } from '@/components/dispatcher/VisitAssignment';
 import { WorkdayToolbar } from '@/components/dispatcher/WorkdayToolbar';
 import { useWorkdayStore } from '@/stores/workdayStore';
 import { useSchedule, useWorkdayMap, useWorkdaySummary } from '@/hooks/useWorkdayQueries';
 import { usePagedQuery } from '@/hooks/usePagedQuery';
-import { DEFAULT_REQUEST_QUERY, DEFAULT_REPRESENTATIVE_QUERY } from '@/utils/workdayQuery';
+import { DEFAULT_REPRESENTATIVE_QUERY } from '@/utils/workdayQuery';
 import { getRouteColors } from '@/utils/routeColors';
 
 export default function DashboardPage() {
@@ -23,9 +22,6 @@ export default function DashboardPage() {
   const map = useWorkdayMap();
   const selected = useWorkdayStore((s) => s.selectedRepresentativeId);
   const select = useWorkdayStore((s) => s.selectRepresentative);
-  const search = useWorkdayStore((s) => s.searchQuery);
-  const setSearch = useWorkdayStore((s) => s.setSearchQuery);
-  const requests = usePagedQuery(workdayApi.listRequests, { ...DEFAULT_REQUEST_QUERY, search });
   const reps = usePagedQuery(workdayApi.listRepresentatives, DEFAULT_REPRESENTATIVE_QUERY);
   const schedule = useSchedule(selected === 'all' ? null : selected);
   const representatives = (map.data?.representatives ?? []).map((r) =>
@@ -48,51 +44,32 @@ export default function DashboardPage() {
       )}
       <VisitAssignment>
         {(openVisit) => (
-          <div className="grid gap-5 xl:grid-cols-[minmax(0,1.9fr)_minmax(320px,1fr)]">
-            <div className="space-y-3">
-              <QueryFeedback
-                loading={map.isLoading}
-                error={errorMessage(map.error)}
-                retry={() => void map.refetch()}
+          <div className="space-y-3">
+            <QueryFeedback
+              loading={map.isLoading}
+              error={errorMessage(map.error)}
+              retry={() => void map.refetch()}
+            />
+            {map.data && (
+              <DispatcherMap
+                visits={map.data.visits}
+                representatives={representatives}
+                routes={map.data.routes}
+                routeColors={routeColors}
+                offices={map.data.offices}
+                selectedRepresentativeId={selected}
+                alertVisitIds={map.data.alerts.flatMap((a) => a.orderIds)}
+                onOpenVisit={openVisit}
+                onSelect={select}
+                attentionCount={summary.data?.counts.attention ?? 0}
+                onOpenAlerts={() => navigate('/dispatcher/alerts')}
               />
-              {map.data && (
-                <DispatcherMap
-                  visits={map.data.visits}
-                  representatives={representatives}
-                  routes={map.data.routes}
-                  routeColors={routeColors}
-                  offices={map.data.offices}
-                  selectedRepresentativeId={selected}
-                  alertVisitIds={map.data.alerts.flatMap((a) => a.orderIds)}
-                  onOpenVisit={openVisit}
-                  onSelect={select}
-                  attentionCount={summary.data?.counts.attention ?? 0}
-                  onOpenAlerts={() => navigate('/dispatcher/alerts')}
-                />
-              )}
-              <QueryFeedback
-                loading={schedule.isLoading}
-                error={errorMessage(schedule.error)}
-                retry={() => void schedule.refetch()}
-              />
-            </div>
-            <div>
-              <QueryFeedback
-                loading={requests.loading}
-                error={requests.error}
-                retry={requests.refetch}
-              />
-              {requests.data && (
-                <UpcomingVisits
-                  visits={requests.data.items}
-                  representatives={[]}
-                  query={search}
-                  onQueryChange={setSearch}
-                  onSelectVisit={openVisit}
-                  title="Заявки на сегодня"
-                />
-              )}
-            </div>
+            )}
+            <QueryFeedback
+              loading={schedule.isLoading}
+              error={errorMessage(schedule.error)}
+              retry={() => void schedule.refetch()}
+            />
           </div>
         )}
       </VisitAssignment>

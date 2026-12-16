@@ -5,9 +5,21 @@ import java.util.*;
 
 /** Полностью разрешённые параметры Python-генератора; ограничения импорта сценария независимы. */
 public record ScenarioGeneratorConfig(
-        int orders, int couriers, String windowWidth, int offices, double speedKmh) {
+        int orders,
+        int couriers,
+        String windowWidth,
+        int offices,
+        double speedKmh,
+        String pointSource) {
+    public static final String DEFAULT_POINT_SOURCE = "roads";
     private static final Set<String> KEYS =
-            Set.of("n_orders", "n_couriers", "window_width", "n_offices", "speed_kmh");
+            Set.of(
+                    "n_orders",
+                    "n_couriers",
+                    "window_width",
+                    "n_offices",
+                    "speed_kmh",
+                    "point_source");
 
     public ScenarioGeneratorConfig {
         if (orders < 1
@@ -15,6 +27,7 @@ public record ScenarioGeneratorConfig(
                 || couriers < 1
                 || couriers > 50
                 || !Set.of("tight", "medium", "loose").contains(windowWidth)
+                || !Set.of("roads", "random").contains(pointSource)
                 || offices != 1
                 || !Double.isFinite(speedKmh)
                 || speedKmh <= 0
@@ -32,7 +45,8 @@ public record ScenarioGeneratorConfig(
                 integer(input.getOrDefault("n_couriers", 5)),
                 text(input.getOrDefault("window_width", "medium")),
                 integer(input.getOrDefault("n_offices", 1)),
-                number(input.getOrDefault("speed_kmh", 30.0)));
+                number(input.getOrDefault("speed_kmh", 30.0)),
+                text(input.getOrDefault("point_source", DEFAULT_POINT_SOURCE)));
     }
 
     public Map<String, Object> asMap() {
@@ -46,7 +60,9 @@ public record ScenarioGeneratorConfig(
                 "n_offices",
                 offices,
                 "speed_kmh",
-                speedKmh);
+                speedKmh,
+                "point_source",
+                pointSource);
     }
 
     /** Не заполняет пропуски ответа и не удаляет неизвестные поля: они должны нарушить сравнение. */
