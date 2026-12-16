@@ -1,30 +1,55 @@
 import { useEffect, useMemo, useRef } from 'react';
 import { divIcon, type Marker as LeafletMarker } from 'leaflet';
 import { Marker, Popup } from 'react-leaflet';
-import type { Office, MapVisit } from '@/types/workday';
+import { getVisitStatusLabel } from '@/utils/workday';
+import type { Office, MapVisit, VisitStatus } from '@/types/workday';
 
 interface VisitMapMarkerProps {
   visit: MapVisit;
-  number: number;
+  number?: number;
+  refused: boolean;
   selected: boolean;
   hasAlert: boolean;
   onOpen?: (id: string) => void;
 }
 
-export function VisitMapMarker({ visit, number, selected, hasAlert, onOpen }: VisitMapMarkerProps) {
+const markerColors: Record<VisitStatus, string> = {
+  new: 'bg-white text-ink',
+  unassigned: 'bg-white text-ink',
+  assigned: 'bg-accent text-ink',
+  'en-route': 'bg-blue-700 text-white',
+  arrived: 'bg-violet-700 text-white',
+  'in-progress': 'bg-emerald-700 text-white',
+  completed: 'bg-gray-500 text-white',
+  cancelled: 'bg-gray-500 text-white',
+  rescheduled: 'bg-gray-500 text-white',
+};
+
+export function VisitMapMarker({
+  visit,
+  number,
+  selected,
+  hasAlert,
+  refused,
+  onOpen,
+}: VisitMapMarkerProps) {
   const marker = useRef<LeafletMarker>(null);
-  const label = `Заявка #${visit.number}: ${visit.address}${hasAlert ? ', есть открытый алерт' : ''}`;
+  const heading = number === undefined ? 'Встреча' : `Встреча ${number} по маршруту`;
+  const status = refused ? 'Отказ принят' : getVisitStatusLabel(visit);
+  const label = `${heading}, ${status}, ${visit.address}${hasAlert ? ', есть открытый алерт' : ''}`;
+  const color = refused ? 'bg-danger text-white' : markerColors[visit.status];
+  const ring = hasAlert ? 'ring-2 ring-danger' : selected ? 'ring-2 ring-ink' : '';
   const icon = useMemo(
     () =>
       divIcon({
         className: hasAlert ? 'route-map-marker route-map-marker-alert' : 'route-map-marker',
         // В HTML попадает только числовой индекс; внешние строки экранирует React.
-        html: `<span class="flex size-8 items-center justify-center rounded-full border-2 border-white text-xs font-bold shadow-md ${hasAlert ? 'bg-danger text-white' : selected ? 'bg-accent text-ink' : 'bg-ink text-white'} ${selected ? 'ring-2 ring-ink' : ''}">${number}</span>`,
+        html: `<span class="flex size-8 items-center justify-center rounded-full border-2 border-white text-xs font-bold shadow-md ${color} ${ring}">${number ?? '•'}</span>`,
         iconSize: [32, 32],
         iconAnchor: [16, 16],
         popupAnchor: [0, -18],
       }),
-    [number, selected, hasAlert],
+    [number, color, ring, hasAlert],
   );
 
   useEffect(() => {
@@ -45,7 +70,8 @@ export function VisitMapMarker({ visit, number, selected, hasAlert, onOpen }: Vi
     >
       <Popup minWidth={180} maxWidth={260} maxHeight={180}>
         <div className="flex min-w-36 flex-col gap-1.5 font-sans text-xs text-ink">
-          <strong className="text-sm">Встреча #{visit.number}</strong>
+          <strong className="text-sm">{heading}</strong>
+          <p className="m-0! font-medium">{status}</p>
           <p className="m-0!">{visit.address}</p>
           <p className="m-0!">{visit.client}</p>
           {hasAlert && (

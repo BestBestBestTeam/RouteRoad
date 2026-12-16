@@ -174,7 +174,17 @@ try {
   const scheduleRouteWithoutGeometry = (await api.getSchedule(rep.representativeId)).route;
   assert.equal(scheduleRouteWithoutGeometry.geometry, null);
   assert.deepEqual(scheduleRouteWithoutGeometry.stops, schedule.route.stops);
+  assert.deepEqual(
+    schedule.visits.map((visit) => visit.id),
+    schedule.route.visitIds,
+  );
   const ownVisit = schedule.visits[0];
+  const laterVisit = schedule.visits[1];
+  assert.deepEqual(laterVisit.availableActions, ['REPORT_DELAY', 'REFUSE_ORDER']);
+  await expectCode(
+    () => api.setVisitStatus(laterVisit, 'EN_ROUTE', command()),
+    'INVALID_STATUS_TRANSITION',
+  );
   assert(ownVisit.availableActions.includes('EN_ROUTE'));
   const action = command();
   assert.equal((await api.setVisitStatus(ownVisit, 'EN_ROUTE', action)).result, 'APPLIED');
@@ -215,15 +225,32 @@ try {
   await auth.logout();
   await auth.login({ login: 'representative', password: 'demo' });
   const rest = await api.getSchedule(rep.representativeId);
-  await api.reportDelay(rest.visits[0], 10, command());
+  const delay = await api.reportDelay(rest.visits[0], 10, command());
+  assert.deepEqual(delay.result, { alert_id: null, eta_recalculated: false });
+  const first = (await api.getVisitDetails(rest.visits[0].id)).visit;
+  const single = await api.refuseVisit(first, 'Отказ от отдельной заявки', command());
+  let started = rest.visits[1];
+  for (const step of ['EN_ROUTE', 'ARRIVED', 'IN_PROGRESS']) {
+    await api.setVisitStatus(started, step, command());
+    started = (await api.getVisitDetails(started.id)).visit;
+  }
+  assert(started.availableActions.includes('REPORT_DELAY'));
   await api.refuseDay(rep.representativeId, rest.date, 'Не могу продолжать смену', command());
   assert.equal((await api.getSchedule(rep.representativeId)).representative.isAvailable, false);
+  await api.setVisitStatus(started, 'COMPLETED', command());
+  assert.equal((await api.getVisitDetails(started.id)).visit.status, 'completed');
   await auth.logout();
   await auth.login({ login: 'dispatcher', password: 'demo' });
   const grouped = await api.listAlerts({ status: 'open' });
-  assert.equal(grouped.items.length, 1, 'day refusal consolidates overlapping alerts');
-  assert.equal(grouped.items[0].orderIds.length, 3);
-  await api.autoReassign(grouped.items[0].id, command());
+  assert.equal(grouped.items.length, 2);
+  assert.equal(
+    grouped.items.find((a) => a.id === single.alert.id).deadlineAt,
+    single.alert.deadline_at,
+  );
+  assert.equal(grouped.items.find((a) => a.id !== single.alert.id).orderIds.length, 1);
+  for (const alert of grouped.items) {
+    await api.autoReassign(alert.id, command());
+  }
   assert.equal((await api.listAlerts({ status: 'open' })).total, 0);
 
   setCsrfToken('invalid');
@@ -290,10 +317,22 @@ try {
   await auth.login({ login: 'representative', password: 'demo' });
   releaseProfile();
   await rejectedProfile;
-  assert.equal((await auth.updateProfile('Александр Смирнов')).role, 'representative');
+  const renamed = await auth.updateProfile('Александр Новиков');
+  assert.equal(renamed.role, 'representative');
+  assert.equal(renamed.name, 'Александр Новиков');
   server.resetHandlers();
   await auth.logout();
   await auth.login({ login: 'dispatcher', password: 'demo' });
+  const renamedResults = await api.listRepresentatives({ search: 'Новиков' });
+  assert.equal(renamedResults.total, 1);
+  assert.equal(renamedResults.items[0].id, renamed.representativeId);
+  assert.equal(renamedResults.items[0].name, renamed.name);
+  assert.equal((await api.listRepresentatives({ search: 'Александр Смирнов' })).total, 0);
+  const renamedMap = await api.getMap();
+  assert.equal(
+    renamedMap.representatives.find(({ id }) => id === renamed.representativeId)?.name,
+    renamed.name,
+  );
   await api.getWorkday();
   const cancelled = new AbortController();
   const building = api.buildRoutes('2026-10-26', 'greedy', command(), cancelled.signal);

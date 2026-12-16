@@ -16,6 +16,9 @@ import org.springframework.stereotype.Component;
  */
 @Component
 public class AlertViewAssembler {
+    @org.springframework.beans.factory.annotation.Value("${routeroad.reassignment.enabled:false}")
+    private boolean manualEnabled = true;
+
     public List<AlertView> assemble(
             List<OrderAlertRow> rows, boolean allowActions, Instant modelNow) {
         var groups = new LinkedHashMap<UUID, List<OrderAlertRow>>();
@@ -46,6 +49,7 @@ public class AlertViewAssembler {
         long pending = entries.stream().filter(entry -> entry.status().equals("pending")).count();
         boolean hasEligiblePending =
                 allowActions
+                        && manualEnabled
                         && header.getStatus().equals("OPEN")
                         && rows.stream()
                                 .anyMatch(

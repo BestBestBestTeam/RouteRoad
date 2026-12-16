@@ -51,7 +51,7 @@ export function ReassignDrawer({
   const candidate = candidates.find((representative) => representative.id === selected);
 
   return (
-    <Dialog drawer title={`Заявка #${visit.number}`} onClose={onClose}>
+    <Dialog drawer title={`Заявка ${visit.number}`} onClose={onClose}>
       <VisitStatusBadge visit={visit} />
       <h3 className="mt-4 text-lg font-semibold">{visit.address}</h3>
       <p className="mt-2 text-sm text-muted">
@@ -159,8 +159,13 @@ export function ReassignDrawer({
       )}
       {!canReassign && (
         <p className="mt-5 text-sm text-muted">
-          Переназначение сейчас недоступно. Передавать можно только заявки с открытым алертом и
-          разрешённым действием.
+          {alerts.some(
+            (a) =>
+              a.status === 'open' &&
+              a.orders.some((item) => item.orderId === visit.id && item.status === 'pending'),
+          )
+            ? 'Переназначение по этому алерту сейчас недоступно.'
+            : 'Передать заявку можно только при наличии открытого алерта без решения.'}
         </p>
       )}
       <section className="mt-6">

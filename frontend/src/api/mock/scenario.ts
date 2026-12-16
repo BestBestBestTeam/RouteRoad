@@ -1,4 +1,4 @@
-import { mockState, fixture, uuid, office } from './state';
+import { accounts, mockState, fixture, uuid, office } from './state';
 import { appendHistoryEvent, getModelNow, getMockActor, incrementOrderVersion } from './model';
 import type { OrderDto, CourierDto, RouteDto } from '../dto';
 
@@ -7,19 +7,24 @@ export function generateScenario(date: string) {
   mockState.serviceDate = date;
   mockState.origin = Date.now();
   mockState.loaded = true;
-  mockState.couriers = fixture.representatives.map((c) => ({
-    id: uuid(c.id),
-    name: c.name,
-    office_id: office.id,
-    shift_start: `${date}T09:00:00+07:00`,
-    shift_end: `${date}T18:00:00+07:00`,
-    position: null,
-    is_available: true,
-    total_orders: 0,
-    completed_orders: 0,
-    open_alert_count: 0,
-    available_actions: [],
-  }));
+  mockState.couriers = fixture.representatives.map((c) => {
+    const id = uuid(c.id);
+    const account = accounts.find((item) => item.courier_id === id);
+
+    return {
+      id,
+      name: account?.name ?? c.name,
+      office_id: office.id,
+      shift_start: `${date}T09:00:00+07:00`,
+      shift_end: `${date}T18:00:00+07:00`,
+      position: null,
+      is_available: true,
+      total_orders: 0,
+      completed_orders: 0,
+      open_alert_count: 0,
+      available_actions: [],
+    };
+  });
   mockState.orders = fixture.visits.map((o) => ({
     id: uuid(o.id),
     number: o.number,

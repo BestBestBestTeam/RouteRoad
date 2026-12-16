@@ -1,6 +1,4 @@
-import { useMemo, useState } from 'react';
-import { workdayApi } from '@/api/workdayApi';
-import { usePagedQuery } from '@/hooks/usePagedQuery';
+import { useState } from 'react';
 import { VisitAssignment } from '@/components/dispatcher/VisitAssignment';
 import { VisitsTable } from '@/components/dispatcher/VisitsTable';
 import { FilterField, inputClass, Pagination, QueryFeedback } from '@/components/ui/QueryControls';
@@ -13,11 +11,15 @@ export function RepresentativeSchedule({ id }: { id: string }) {
   const representatives = schedule.data ? [schedule.data.representative] : [];
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState('');
-  const query = useMemo(
-    () => ({ ...DEFAULT_REQUEST_QUERY, representativeId: id, search, page }),
-    [id, search, page],
+  const term = search.trim().toLocaleLowerCase('ru');
+  const matches = (schedule.data?.visits ?? []).filter((visit) =>
+    [visit.number, visit.address, visit.client, visit.district, visit.product].some((value) =>
+      value.toLocaleLowerCase('ru').includes(term),
+    ),
   );
-  const result = usePagedQuery(workdayApi.listRequests, query);
+  const pageSize = DEFAULT_REQUEST_QUERY.pageSize;
+  const currentPage = Math.min(page, Math.max(1, Math.ceil(matches.length / pageSize)));
+  const visits = matches.slice((currentPage - 1) * pageSize, currentPage * pageSize);
 
   return (
     <section
@@ -41,19 +43,23 @@ export function RepresentativeSchedule({ id }: { id: string }) {
           className={inputClass}
         />
       </FilterField>
-      <QueryFeedback loading={result.loading} error={result.error} retry={result.refetch} />
-      {result.data && (
+      {schedule.data && (
         <>
           <VisitAssignment>
             {(openVisit) => (
               <VisitsTable
-                visits={result.data?.items ?? []}
+                visits={visits}
                 representatives={representatives}
                 onSelectVisit={openVisit}
               />
             )}
           </VisitAssignment>
-          <Pagination {...result.data} onPage={setPage} />
+          <Pagination
+            total={matches.length}
+            page={currentPage}
+            pageSize={pageSize}
+            onPage={setPage}
+          />
         </>
       )}
     </section>

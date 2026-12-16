@@ -108,7 +108,8 @@ public class OrderQueryService {
                                     currentDate.equals(context.scenarioDate()),
                                     restrictions.orderRefused(),
                                     restrictions.dayRefused(),
-                                    restrictions.awaitingDecision()));
+                                    restrictions.awaitingDecision(),
+                                    restrictions.blockedByPrevious()));
         }
 
         return new OrderDetailView(

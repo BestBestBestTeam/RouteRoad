@@ -70,7 +70,9 @@ export function useLogout() {
         await clearRepresentativeSnapshot();
       }
 
-      client.clear();
+      // Оставляем активную подписку на сессию, чтобы маршрутизатор увидел выход.
+      client.removeQueries({ predicate: (query) => query.queryKey[0] !== sessionKey[0] });
+      client.getMutationCache().clear();
       clearApiContext();
       useWorkdayStore.getState().resetUi();
       client.setQueryData(sessionKey, null);

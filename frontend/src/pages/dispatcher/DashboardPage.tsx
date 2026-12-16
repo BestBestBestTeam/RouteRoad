@@ -15,7 +15,7 @@ import { useWorkdayStore } from '@/stores/workdayStore';
 import { useSchedule, useWorkdayMap, useWorkdaySummary } from '@/hooks/useWorkdayQueries';
 import { usePagedQuery } from '@/hooks/usePagedQuery';
 import { DEFAULT_REQUEST_QUERY, DEFAULT_REPRESENTATIVE_QUERY } from '@/utils/workdayQuery';
-import { apiConfig } from '@/config/api';
+import { getRouteColors } from '@/utils/routeColors';
 
 export default function DashboardPage() {
   const navigate = useNavigate();
@@ -31,17 +31,11 @@ export default function DashboardPage() {
   const representatives = (map.data?.representatives ?? []).map((r) =>
     schedule.data?.representative.id === r.id ? schedule.data.representative : r,
   );
+  const routeColors = getRouteColors(map.data?.routes ?? []);
 
   return (
     <div className="space-y-6 p-4 md:p-6">
-      <PageHeader
-        title="Рабочий день"
-        description={
-          apiConfig.mocking
-            ? 'Загрузите заявки и постройте маршруты на сегодня'
-            : 'Заявки и представители учебного дня'
-        }
-      >
+      <PageHeader title="Рабочий день" description="Заявки, представители и маршруты на сегодня">
         <WorkdayToolbar />
       </PageHeader>
       <WorkdayFeedback />
@@ -49,11 +43,7 @@ export default function DashboardPage() {
       {summary.data?.counts.total === 0 && (
         <EmptyState
           title="Рабочий день ещё не подготовлен"
-          description={
-            apiConfig.mocking
-              ? 'Начните с загрузки заявок. Затем постройте маршруты.'
-              : 'Загрузите заявки, чтобы увидеть встречи и представителей.'
-          }
+          description="Начните с загрузки заявок. Затем постройте маршруты."
         />
       )}
       <VisitAssignment>
@@ -70,6 +60,7 @@ export default function DashboardPage() {
                   visits={map.data.visits}
                   representatives={representatives}
                   routes={map.data.routes}
+                  routeColors={routeColors}
                   offices={map.data.offices}
                   selectedRepresentativeId={selected}
                   alertVisitIds={map.data.alerts.flatMap((a) => a.orderIds)}
@@ -109,6 +100,7 @@ export default function DashboardPage() {
       {reps.data && reps.data.items.length > 0 && (
         <RepresentativeCards
           representatives={reps.data.items}
+          routeColors={routeColors}
           countLabel={`Показано ${reps.data.items.length} из ${reps.data.total}`}
           selectedId={selected}
           onSelect={select}

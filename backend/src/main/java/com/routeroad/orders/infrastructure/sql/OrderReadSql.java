@@ -24,7 +24,7 @@ public final class OrderReadSql {
                 count(*) FILTER (WHERE service_date = :date AND status = 'COMPLETED') AS "ordersCompleted"
             FROM order_snapshot
             """;
-    private static final String COLUMNS =
+    private static final String BASE_COLUMNS =
             """
             SELECT s.id, s.number, s.client_name AS "clientName", s.address, s.district, s.product, s.lat, s.lon,
                 s.window_from AS "windowFrom", s.window_to AS "windowTo", s.service_duration_s AS "serviceDurationS",
@@ -35,6 +35,10 @@ public final class OrderReadSql {
                 s.decision_created_at AS "decisionCreatedAt", s.courier_name AS "courierName",
                 s.actor_id AS "actorId", s.actor_name AS "actorName", s.actor_role AS "actorRole",
                 s.can_reassign AS "canReassign", s.reassign_deadline AS "reassignDeadline",
+            """;
+    private static final String COLUMNS =
+            BASE_COLUMNS
+                    + """
                 (s.reassign_deadline IS NOT NULL) AS "awaitingDecision"
             """;
     public static final String ROWS =
@@ -42,16 +46,55 @@ public final class OrderReadSql {
     public static final String DAY =
             SNAPSHOT + COLUMNS + " FROM order_snapshot s ORDER BY s.number, s.id";
     public static final String DETAIL = DETAIL_SNAPSHOT + COLUMNS + " FROM order_snapshot s";
-    public static final String SCHEDULE =
+    private static final String SCHEDULE_POSITIONS =
             com.routeroad.planning.infrastructure.sql.ConfirmedOrderSnapshotSql.COURIER_SNAPSHOT
-                    + COLUMNS
                     + """
-            , EXISTS (SELECT 1 FROM business_event e WHERE e.type = 'ORDER_REFUSED'
-                AND e.order_id = s.id AND e.courier_id = :courierId) AS "orderRefused",
-              EXISTS (SELECT 1 FROM business_event e WHERE e.type = 'COURIER_REFUSED'
-                AND e.courier_id = :courierId AND e.service_date = :date) AS "dayRefused"
-            FROM order_snapshot s WHERE s.is_assigned AND s.decision_courier_id = :courierId
-            ORDER BY s.number, s.id
+            , scheduled_orders AS (
+                SELECT s.*, rs.sequence AS route_sequence,
+                    EXISTS (SELECT 1 FROM business_event e WHERE e.type = 'ORDER_REFUSED'
+                        AND e.order_id = s.id AND e.courier_id = :courierId) AS order_refused,
+                    EXISTS (SELECT 1 FROM business_event e WHERE e.type = 'COURIER_REFUSED'
+                        AND e.courier_id = :courierId AND e.service_date = :date) AS day_refused
+                FROM order_snapshot s
+                LEFT JOIN route_stop rs ON rs.route_id = s.decision_route_id AND rs.order_id = s.id
+                WHERE s.is_assigned AND s.decision_courier_id = :courierId
+            ), ordered_schedule AS (
+                SELECT s.*, s.route_sequence IS NOT NULL AND COALESCE(
+                    bool_or(s.status = 'IN_PROGRESS' OR (
+                        s.status IN ('ASSIGNED','EN_ROUTE','ARRIVED') AND NOT s.order_refused AND NOT s.day_refused
+                    )) OVER (PARTITION BY s.decision_route_id ORDER BY s.route_sequence, s.id
+                        ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING), false
+                ) AS blocked_by_previous
+                FROM scheduled_orders s
+            )
             """;
+
+    public static final String SCHEDULE =
+            SCHEDULE_POSITIONS
+                    + BASE_COLUMNS
+                    + " (s.reassign_deadline IS NOT NULL OR "
+                    + com.routeroad.execution.infrastructure.sql.ReassignmentReadSql.DELAY_PENDING
+                    + ") AS \"awaitingDecision\""
+                    + """
+            , s.order_refused AS "orderRefused", s.day_refused AS "dayRefused",
+              s.blocked_by_previous AS "blockedByPrevious"
+            FROM ordered_schedule s
+            ORDER BY s.route_sequence NULLS LAST, s.number, s.id
+            """;
+
+    public static final String ACTION_CONTEXT =
+            SCHEDULE_POSITIONS
+                    + """
+            SELECT EXISTS (SELECT 1 FROM business_event e WHERE e.type = 'ORDER_REFUSED'
+                    AND e.order_id = :orderId AND e.courier_id = :courierId) AS "orderRefused",
+                EXISTS (SELECT 1 FROM business_event e WHERE e.type = 'COURIER_REFUSED'
+                    AND e.courier_id = :courierId AND e.service_date = :date) AS "dayRefused",
+                COALESCE((SELECT blocked_by_previous FROM ordered_schedule WHERE id = :orderId), false)
+                    AS "blockedByPrevious",
+            """
+                    + com.routeroad.execution.infrastructure.sql.ReassignmentReadSql
+                            .AWAITING_DECISION
+                    + " AS \"awaitingDecision\"";
+
     public static final String TOTAL = SNAPSHOT + "SELECT count(*) " + FILTER;
 }

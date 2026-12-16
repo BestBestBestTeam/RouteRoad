@@ -20,6 +20,7 @@ import java.util.*;
 import static org.assertj.core.api.Assertions.*;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
+@org.springframework.test.context.TestPropertySource(properties="routeroad.reassignment.enabled=true")
 @SpringBootTest
 @ActiveProfiles("local")
 @EnabledIfEnvironmentVariable(named="ROUTEROAD_REPOSITORY_TESTS",matches="true")

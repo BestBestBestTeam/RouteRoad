@@ -85,15 +85,7 @@ public class BusinessCommandService {
                     var existing = store.find(actorId, key);
                     if (existing.isPresent()) {
                         var c = existing.get();
-                        if (!c.requestHash().equals(hash)
-                                || !documents
-                                        .tree(documents.section(c.request(), "logical"))
-                                        .equals(documents.tree(logical))) {
-                            throw new CommandException(
-                                    409,
-                                    "IDEMPOTENCY_KEY_REUSED",
-                                    "Ключ уже использован для другой команды");
-                        }
+                        checkReplay(c, hash, logical);
                         handler(c.type()).authorize(actor);
                         return new OperationAccepted(c.id(), savedClock(c));
                     }
@@ -104,7 +96,7 @@ public class BusinessCommandService {
                     }
                     var handler = handler(input.type());
                     handler.authorize(actor);
-                    var resolved = handler.resolve(input, context.clock());
+                    var resolved = handler.resolve(input, context.clock(), actor);
 
                     var execution = new LinkedHashMap<String, Object>();
                     execution.put("accepted_clock", documents.object(context.clock()));
@@ -128,6 +120,74 @@ public class BusinessCommandService {
                                     context.clock().now());
                     store.save(c);
                     return new OperationAccepted(c.id(), context.clock());
+                });
+    }
+
+    private void checkReplay(CommandRecord c, String hash, Map<String, Object> logical) {
+        if (!c.requestHash().equals(hash)
+                || !documents
+                        .tree(documents.section(c.request(), "logical"))
+                        .equals(documents.tree(logical))) {
+            throw new CommandException(
+                    409, "IDEMPOTENCY_KEY_REUSED", "Ключ уже использован для другой команды");
+        }
+    }
+
+    @FunctionalInterface
+    public interface ImmediateAction {
+        Object apply(Actor actor, Clock clock, UUID commandId);
+    }
+
+    /** Короткая команда и её квитанция фиксируются в одной транзакции, без передачи worker. */
+    public tools.jackson.databind.JsonNode immediate(
+            UUID actorId, UUID key, LogicalCommand input, ImmediateAction action) {
+        return transaction(
+                () -> {
+                    guard.lock();
+                    var actor = actor(actorId);
+                    if (actor.role() != Actor.Role.REPRESENTATIVE) {
+                        throw new CommandException(
+                                403, "FORBIDDEN", "Действие доступно представителю");
+                    }
+                    var logical = hasher.logical(input);
+                    var hash = hasher.hash(logical);
+                    var saved = store.find(actorId, key);
+                    if (saved.isPresent()) {
+                        var c = saved.get();
+                        checkReplay(c, hash, logical);
+                        if (c.type().equals("ORDER_STATUS")) {
+                            var result = documents.object(c.result());
+                            result.put("result", "DUPLICATE");
+                            return documents.tree(result);
+                        }
+                        return c.result();
+                    }
+                    var clock =
+                            scenario.get(null).orElseThrow(BusinessCommandService::reset).clock();
+                    if (!clock.scenarioId().equals(input.scenarioId())) {
+                        throw reset();
+                    }
+                    var id = UUID.randomUUID();
+                    var result = documents.tree(action.apply(actor, clock, id));
+                    store.save(
+                            new CommandRecord(
+                                    id,
+                                    input.scenarioId(),
+                                    actorId,
+                                    key,
+                                    input.type(),
+                                    hash,
+                                    Map.of(
+                                            "logical",
+                                            logical,
+                                            "execution",
+                                            Map.of("response_clock", documents.object(clock))),
+                                    ApiCommandStatus.SUCCEEDED,
+                                    result,
+                                    null,
+                                    clock.now(),
+                                    clock.now()));
+                    return result;
                 });
     }
 

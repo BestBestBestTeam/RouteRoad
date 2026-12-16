@@ -58,7 +58,7 @@ export function UpcomingVisits({
                 className={`w-full rounded-xl px-2 py-2 text-left transition-colors hover:bg-canvas ${visit.status === 'en-route' ? 'bg-accent-soft/45' : ''}`}
               >
                 <div className="flex items-center gap-2">
-                  <span className="text-[10px] text-muted">#{visit.number}</span>
+                  <span className="text-[10px] text-muted">{visit.number}</span>
                   <span className="flex-1 truncate text-xs font-semibold">{visit.client}</span>
                   <VisitStatusBadge visit={visit} className="min-w-20 text-[10px]" />
                 </div>

@@ -38,7 +38,7 @@ export function handleCommand(
   const key =
     request.headers.get('Idempotency-Key') ?? fail(400, 'KEY_REQUIRED', 'Нужен Idempotency-Key.');
   const receiptKey = `${current.id}:${key}`;
-  const hash = JSON.stringify([path, raw]);
+  const hash = JSON.stringify([request.headers.get('X-Scenario-ID'), path, raw]);
   const receipt = mockState.receipts.get(receiptKey);
 
   if (receipt) {
@@ -196,7 +196,7 @@ export function handleCommand(
         requireOwnOrder(o);
         const input = z
           .object({
-            delay_s: z.number().int().positive(),
+            delay_s: z.number().int().min(60).max(14400),
             occurred_at: z.iso.datetime({ offset: true }),
             base_version: z.string(),
           })
@@ -210,14 +210,14 @@ export function handleCommand(
         body = startMockOperation(() => {
           requireOrderVersion(o, input.base_version);
           incrementOrderVersion(o);
-          const a = createAlert(
-            [o],
-            'delay',
-            `Задержка на ${input.delay_s / 60} минут.`,
-            o.assignment?.courier_id ?? '',
+          appendHistoryEvent(
+            'status_changed',
+            'Представитель сообщил о задержке',
+            `Задержка на ${input.delay_s / 60} мин.`,
+            o,
           );
 
-          return { alert_id: a.id };
+          return { alert_id: null, eta_recalculated: false };
         });
         status = 202;
       } else {
@@ -297,6 +297,10 @@ export function handleCommand(
           .parse(raw);
         const c = findCourier(dayId);
 
+        if (input.date !== mockState.serviceDate) {
+          fail(400, 'INVALID_REQUEST', 'Выберите текущий рабочий день.');
+        }
+
         if (!c.is_available) {
           fail(409, 'REFUSAL_ALREADY_ACCEPTED', 'Отказ на день уже принят.');
         }
@@ -312,21 +316,23 @@ export function handleCommand(
           incrementOrderVersion(o);
         }
 
-        const existing = mockState.alerts.filter(
-          (a) => a.status === 'open' && a.order_ids.some((id) => affected.some((o) => o.id === id)),
+        const uncovered = affected.filter(
+          (o) =>
+            !mockState.alerts.some(
+              (a) =>
+                a.kind === 'refusal' &&
+                a.courier_id === dayId &&
+                a.status === 'open' &&
+                a.orders.some((item) => item.order_id === o.id && item.status === 'pending'),
+            ),
         );
-
-        for (const a of existing) {
-          for (const id of a.order_ids) {
-            if (affected.some((o) => o.id === id)) {
-              resolveAlertOrder(a, id, 'Включено в общий отказ на день.');
-            }
-          }
-        }
-
-        const a = affected.length
-          ? createAlert(affected, 'refusal', input.reason, c.id, 'courier_day')
+        const a = uncovered.length
+          ? createAlert(uncovered, 'refusal', input.reason, c.id, 'courier_day')
           : null;
+
+        if (!a) {
+          appendHistoryEvent('alert_created', 'Отказ от встреч на день', input.reason);
+        }
 
         body = {
           courier: toCourierView(c),

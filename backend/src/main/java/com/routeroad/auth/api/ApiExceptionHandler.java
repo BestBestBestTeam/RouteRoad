@@ -23,7 +23,12 @@ public class ApiExceptionHandler {
     ResponseEntity<ApiError> command(
             com.routeroad.shared.application.exception.CommandException exception) {
         return ResponseEntity.status(exception.status())
-                .body(ApiError.of(exception.code(), exception.getMessage()));
+                .body(
+                        new ApiError(
+                                new ApiError.Error(
+                                        exception.code(),
+                                        exception.getMessage(),
+                                        exception.details())));
     }
 
     @ExceptionHandler(AccountException.class)

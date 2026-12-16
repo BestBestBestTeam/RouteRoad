@@ -60,11 +60,7 @@ public interface ServiceOrderRepository extends JpaRepository<ServiceOrderEntity
     @Query(value = OrderReadSql.DETAIL, nativeQuery = true)
     Optional<OrderListRow> findOrderDetail(@Param("id") UUID id, @Param("date") LocalDate date);
 
-    interface ScheduleOrderRow extends OrderListRow {
-        boolean getOrderRefused();
-
-        boolean getDayRefused();
-    }
+    interface ScheduleOrderRow extends OrderListRow, ActionState {}
 
     @Query(value = OrderReadSql.SCHEDULE, nativeQuery = true)
     java.util.List<ScheduleOrderRow> findSchedule(
@@ -76,22 +72,11 @@ public interface ServiceOrderRepository extends JpaRepository<ServiceOrderEntity
         boolean getOrderRefused();
 
         boolean getDayRefused();
+
+        boolean getBlockedByPrevious();
     }
 
-    @Query(
-            value =
-                    """
-            SELECT EXISTS (SELECT 1 FROM business_event e WHERE e.type = 'ORDER_REFUSED'
-                    AND e.order_id = :orderId AND e.courier_id = :courierId) AS "orderRefused",
-                EXISTS (SELECT 1 FROM business_event e WHERE e.type = 'COURIER_REFUSED'
-                    AND e.courier_id = :courierId AND e.service_date = :date) AS "dayRefused",
-            """
-                            + com.routeroad.execution.infrastructure.sql.ReassignmentReadSql
-                                    .AWAITING_DECISION
-                            + """
-            AS "awaitingDecision"
-            """,
-            nativeQuery = true)
+    @Query(value = OrderReadSql.ACTION_CONTEXT, nativeQuery = true)
     ActionState findActionContext(
             @Param("orderId") UUID orderId,
             @Param("courierId") UUID courierId,
