@@ -13,7 +13,7 @@ from typing import Optional, Sequence
 from uuid import UUID, uuid4
 
 from app.core.common import (
-    WINDOW_PENALTY_K, available as _available,
+    WINDOW_PENALTY_K, FrozenStop, available as _available,
     earliest_arrival as _earliest_arrival, infeasible_text as _infeasible_text,
     no_candidates_text as _no_candidates_text, shift_full_text as _shift_full_text,
 )
@@ -43,9 +43,10 @@ def _totals(
     matrix: TravelTimeMatrix,
     start: datetime,
     shift_end: datetime,
+    frozen: Sequence[FrozenStop] = (),
 ) -> Optional[tuple[int, int, list[RouteStop]]]:
     """(длительность, сумма нарушений, остановки) либо None вне смены."""
-    stops = _build_stops(office, orders, matrix, start, shift_end)
+    stops = _build_stops(office, orders, matrix, start, shift_end, frozen)
     if stops is None:
         return None
     duration = int((stops[-1].departure_eta - start).total_seconds())
@@ -59,6 +60,7 @@ def try_insert_order(
     current: Sequence[Order],
     matrix: TravelTimeMatrix,
     now: datetime,
+    frozen: Sequence[FrozenStop] = (),
 ) -> Optional[Insert]:
     """Вставить заявку в маршрут дешевле всего.
 
@@ -68,15 +70,22 @@ def try_insert_order(
     длительности + штраф новых нарушений окон (WINDOW_PENALTY_K). При
     равенстве берётся первая позиция (детерминированность).
     None, если не влезает никуда.
+
+    frozen — копируемое начало маршрута (/reassign): позиции перебираются
+    только в хвосте, старт хвоста — max(now, отъезд последней неизменяемой
+    остановки), место старта — эта остановка.
     """
     start = max(courier.shift_start, now)
-    base = _totals(office, current, matrix, start, courier.shift_end)
+    if frozen:
+        start = max(start, frozen[-1][0].departure_eta)
+    base = _totals(office, current, matrix, start, courier.shift_end, frozen)
     if base is None:
         return None  # текущий маршрут уже вне смены — вставлять некуда
     best: Optional[Insert] = None
     for index in range(len(current) + 1):
         candidate = [*current[:index], order, *current[index:]]
-        totals = _totals(office, candidate, matrix, start, courier.shift_end)
+        totals = _totals(office, candidate, matrix, start, courier.shift_end,
+                         frozen)
         if totals is None:
             continue
         duration, violation, stops = totals

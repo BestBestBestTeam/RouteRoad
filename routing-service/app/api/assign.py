@@ -9,7 +9,10 @@ write_plan. Расчёт идёт вне транзакций и без соед
 
 Ошибки — формат {"error": {"code", "message", "details"}} из app.api.main;
 STALE отдаётся кодом CONFLICT с details {"stale": true} (так согласовано с
-Java). Ответ — ровно поля контракта, без ничего лишнего.
+Java). Тот же request_id с другим по смыслу телом (algorithm, scope.date, now,
+config) — 409 CONFLICT с details {"reason": "request_mismatch"}: сохранённый
+план отдаётся только настоящему повтору. Ответ — ровно поля контракта, без
+ничего лишнего.
 """
 from __future__ import annotations
 
@@ -40,7 +43,8 @@ from app.db.reading import (
     SnapshotError, StoredPlan, find_stored_plan, load_snapshot,
 )
 from app.db.writing import (
-    PlanHeaders, PlanRequest, PlanWriteError, PlanWriteResult, write_plan,
+    PlanHeaders, PlanRequest, PlanWriteError, PlanWriteResult,
+    ensure_replay_matches_command, write_plan,
 )
 from app.osrm.client import OsrmClient, OsrmUnavailable
 from app.osrm.matrix import build_osrm_matrix, osrm_matrix_enabled
@@ -150,10 +154,16 @@ def _error(status_code: int, code: str, message: str,
     )
 
 
-def _map_error(code: str, message: str) -> JSONResponse:
-    """Коды SnapshotError/PlanWriteError -> HTTP (п. 3 задания)."""
+def _map_error(code: str, message: str,
+               reason: str | None = None) -> JSONResponse:
+    """Коды SnapshotError/PlanWriteError -> HTTP (п. 3 задания).
+
+    reason — машинная причина из PlanWriteError (например request_mismatch):
+    Java различает по ней отказ «приказ устарел» и отказ «тело не то».
+    """
     if code == "CONFLICT":
-        return _error(409, "CONFLICT", message)
+        return _error(409, "CONFLICT", message,
+                      {"reason": reason} if reason else None)
     if code == "STALE":
         # Java по details.stale понимает, что нужен новый снимок.
         return _error(409, "CONFLICT", message, {"stale": True})
@@ -265,6 +275,19 @@ def _schedule_callback(
                                   sleep=callback_sleep)
 
 
+def _plan_request(body: AssignBody) -> PlanRequest:
+    """PlanRequest из тела: config входит целиком — по нему сверяется
+    resolved.calculation команды (P02/P03)."""
+    return PlanRequest(
+        request_id=body.request_id,
+        now=body.now,
+        algorithm=body.algorithm,
+        plan_date=body.scope.date,
+        speed_kmh=body.config.speed_kmh,
+        window_mode=body.config.window_mode,
+    )
+
+
 def _compute_and_write(
     pool: ConnectionPool[psycopg.Connection],
     body: AssignBody,
@@ -298,8 +321,7 @@ def _compute_and_write(
     check_plan(snapshot, solution, body.now, body.algorithm)
     result = write_plan(
         pool,
-        PlanRequest(request_id=body.request_id, now=body.now,
-                    algorithm=body.algorithm, plan_date=body.scope.date),
+        _plan_request(body),
         PlanHeaders(scenario_id=scenario_id,
                     execution_token=execution_token),
         snapshot,
@@ -342,10 +364,17 @@ def post_assign(
             "(ROUTEROAD_PLANNING_CALLBACK_TOKEN, не менее 32 символов)",
         )
 
-    # а) уже записанный план — сразу сохранённый ответ.
+    # а) уже записанный план — сразу сохранённый ответ, но только настоящему
+    # повтору: тот же request_id с другим по смыслу телом — 409 (P02).
     try:
         with pool.connection() as conn:
             stored = find_stored_plan(conn, body.request_id)
+            if stored is not None:
+                ensure_replay_matches_command(conn, _plan_request(body))
+    except PlanWriteError as exc:
+        logger.error("/assign: request_id=%s повтор отвергнут (%s): %s",
+                     body.request_id, exc.code, exc)
+        return _map_error(exc.code, str(exc), exc.reason)
     except psycopg.Error:
         logger.exception("БД недоступна (поиск сохранённого плана)")
         return _error(503, "UNAVAILABLE", "база данных недоступна")
@@ -378,7 +407,7 @@ def post_assign(
         return _map_error(exc.code, str(exc))
     except PlanWriteError as exc:
         logger.error("write_plan отказал (%s): %s", exc.code, exc)
-        return _map_error(exc.code, str(exc))
+        return _map_error(exc.code, str(exc), exc.reason)
     except PlanCheckError as exc:
         logger.error("check_plan отказал (%s): %s", exc.code, exc)
         return _error(500, "INTERNAL_ERROR",

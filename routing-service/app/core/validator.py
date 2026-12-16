@@ -12,7 +12,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from enum import Enum
-from typing import Optional
+from typing import Collection, Optional
 from uuid import UUID
 
 from app.core.model import (
@@ -25,6 +25,7 @@ from app.core.model import (
     Solution,
     StopType,
 )
+from app.core.reassign import frozen_prefix_len
 from app.core.time_matrix import SupportsLatLon, TravelTimeMatrix
 
 
@@ -79,6 +80,7 @@ def _validate_route(
     orders: dict[UUID, Order],
     matrix: TravelTimeMatrix,
     add,
+    frozen_len: int = 0,
 ) -> None:
     if courier is not None and route.stops[0].arrival_eta < courier.shift_start:
         add(
@@ -89,6 +91,10 @@ def _validate_route(
         )
 
     for index, stop in enumerate(route.stops[1:], start=1):
+        # Внутри копируемого начала (/reassign) дорогу не сверяем: времена
+        # взяты из активированного плана и могли считаться другой матрицей.
+        if index < frozen_len:
+            continue
         prev = route.stops[index - 1]
         prev_point = _stop_point(prev, offices, orders)
         point = _stop_point(stop, offices, orders)
@@ -144,8 +150,17 @@ def _validate_route(
 
 
 def validate_solution(
-    problem: Problem, solution: Solution, matrix: TravelTimeMatrix
+    problem: Problem,
+    solution: Solution,
+    matrix: TravelTimeMatrix,
+    *,
+    must_cover: Optional[Collection[UUID]] = None,
 ) -> list[Violation]:
+    """must_cover — заявки, обязанные иметь решение в этом ответе.
+
+    Для /assign это все заявки дня (None). Для /reassign — зона пересчёта:
+    у неизменяемых и незатронутых заявок решения этого прогона нет намеренно.
+    """
     violations: list[Violation] = []
 
     def add(code: ViolationCode, message: str, **refs: object) -> None:
@@ -165,13 +180,34 @@ def validate_solution(
                 f"route built for unavailable courier {route.courier_id}",
                 route_id=route.id,
             )
-        _validate_route(route, courier, offices, orders, matrix, add)
+        _validate_route(route, courier, offices, orders, matrix, add,
+                        frozen_prefix_len(route.stops, problem.order_statuses))
         for stop in route.stops:
             if stop.type == StopType.ORDER and stop.order_id is not None:
                 stopped_orders.setdefault(stop.order_id, route.id)
 
     _validate_assignments(problem, solution, stopped_orders, routes_by_id, orders, add)
+    _check_coverage(problem, solution, must_cover, add)
     return violations
+
+
+def _check_coverage(
+    problem: Problem,
+    solution: Solution,
+    must_cover: Optional[Collection[UUID]],
+    add,
+) -> None:
+    decided = {a.order_id for a in solution.assignments
+               if a.order_id in {order.id for order in problem.orders}}
+    scope = ({order.id for order in problem.orders}
+             if must_cover is None else set(must_cover))
+    for order in problem.orders:
+        if order.id in scope and order.id not in decided:
+            add(
+                ViolationCode.MISSING_ASSIGNMENT,
+                f"order {order.id} has no decision in the solution",
+                order_id=order.id,
+            )
 
 
 def _validate_assignments(
@@ -225,12 +261,4 @@ def _validate_assignments(
                 "assignment breaks a pair excluded after ORDER_REFUSED",
                 route_id=assignment.route_id,
                 order_id=assignment.order_id,
-            )
-
-    for order in problem.orders:
-        if order.id not in decided:
-            add(
-                ViolationCode.MISSING_ASSIGNMENT,
-                f"order {order.id} has no decision in the solution",
-                order_id=order.id,
             )

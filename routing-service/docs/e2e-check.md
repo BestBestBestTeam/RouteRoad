@@ -219,6 +219,34 @@ curl -s -b $CJ -X POST "$BASE/api/planning-jobs" \
   новый расчёт не запускается;
 - тот же `request_id` с **новым** ключом → `409 PLAN_ALREADY_ACTIVE`.
 
+## 6а. Частичный перерасчёт: `/reassign` (сквозной прогон пока недоступен)
+
+`POST /reassign` перестраивает остаток дня по одному событию. Тело — те же поля,
+что у `/assign` (`request_id`, `now`, `algorithm`, `scope.date`,
+`config.speed_kmh`, `config.window_mode`), плюс `event`: `type`, `courier_id`,
+`order_ids`, для `MANUAL_REASSIGN` — `target_courier_id`, для задержки —
+необязательные `delay_s` и `by_timeout`. Заголовки `X-Scenario-ID` и
+`X-Execution-Token`, формат ошибок и callback `/plans/ready` — те же, что у
+`/assign`; идемпотентность — по `request_id`. Ответ: `request_id`,
+`plan_version`, `changed_couriers`, `assignments_written`, `unassigned`,
+`metrics`. Из шести типов события расчёт пока делает два — `CLIENT_CANCELLED` и
+`MANUAL_REASSIGN`; на остальные четыре отвечает `501 NOT_IMPLEMENTED`, ничего не
+записывая. `algorithm` принимается любой, перерасчёт всегда greedy: в БД уходит
+`GREEDY`, а в логе Python — строка «использован greedy».
+
+Сквозной прогон через браузерный API невозможен: Java `/reassign` ещё не
+вызывает, команды `REASSIGNMENT` в `api_command` не создаёт и
+`InitialPlanValidator` принимает планы только с `run_type = ASSIGN`. Без
+действующей команды `REASSIGNMENT` (статус `RUNNING`, токен и аренда живы)
+Python правомерно отвечает `409 CONFLICT` с `details.stale`. Когда Java это
+доделает, проверять здесь: `planning_run.run_type = 'REASSIGN'` и
+`event_type`, `decided_by = 'DISPATCHER'` на переназначенных заявках
+(`SYSTEM` — на отмене клиентом), неизменное начало маршрута совпадает с
+прочитанным, новые маршруты только у `changed_couriers`, а чужие активные
+маршруты не тронуты. Сейчас это закрыто тестами `tests/test_db_reassign.py`
+(`pytest -m db`) — там роль Java играют фикстуры, которые пишут активный план и
+`PLAN_ACTIVATED` событие.
+
 ## 7. Логи и таблицы
 
 Python:

@@ -8,12 +8,24 @@ planning_run -> route -> route_stop -> assignment с коммитом в сам�
 Все проверки (снимок vs текущие строки БД) делаются ПОД замком: конкурентная
 команда Java пишет те же таблицы только с тем же замком, поэтому между
 проверкой и вставкой мир не меняется.
+
+Три гарантии записи, которые проверяет tests/test_assign_integration_guards.py:
+ - P01 — аренда команды протухает по факту (clock_timestamp), а не по началу
+   нашей транзакции, и проверяется после взятия замка;
+ - P02 — повтор того же request_id обязан совпадать с resolved.calculation
+   команды по логическому содержанию (для /reassign — вместе с event), иначе
+   409 request_mismatch;
+ - P03 — пишем только приказ активного диспетчера своего поколения сценария.
+Для REASSIGN под тем же замком сверяется ещё и прочитанный активный план:
+чужие маршруты и затронутые заявки обязаны остаться такими, какими их видел
+снимок.
 """
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
-from datetime import date, datetime
+from dataclasses import dataclass, field
+from datetime import date, datetime, timezone
+from typing import Any
 from uuid import UUID, uuid4
 
 import psycopg
@@ -21,12 +33,19 @@ import psycopg_pool
 from psycopg.errors import LockNotAvailable, UniqueViolation
 from psycopg.types.json import Jsonb
 
-from app.core.model import Solution
+from app.core.model import ActiveRoute, Solution
+from app.core.reassign import ReassignEvent
 from app.db.plan_check import check_plan
-from app.db.reading import Snapshot, StoredPlan, find_stored_plan
+from app.db.reading import (
+    Snapshot, StoredPlan, find_stored_plan, read_active_routes,
+)
 
 # Тот же ключ advisory lock, что у Java (PostgresScenarioMutationGuard).
 LOCK_KEY = 0x524F555445524F41
+
+# Роль, чей приказ мы пишем: Java в authorize требует DISPATCHER (после
+# V4__normalize_enum_values.sql роли в api-сценарии хранятся заглавными).
+ROLE_DISPATCHER = "DISPATCHER"
 
 # lock_timeout подставляется в SET LOCAL литералом (bind-параметры там
 # запрещены), так что принимаем только «N s/ms».
@@ -34,22 +53,42 @@ _TIMEOUT_RE = re.compile(r"\d+(?:ms|s)")
 
 
 class PlanWriteError(Exception):
-    """План не записан; code — стабильный код (STALE/CONFLICT/UNAVAILABLE)."""
+    """План не записан; code — стабильный код (STALE/CONFLICT/UNAVAILABLE),
+    reason — машинная причина для details HTTP-ответа (например
+    request_mismatch), если её надо передавать наружу."""
 
-    def __init__(self, code: str, message: str) -> None:
+    def __init__(self, code: str, message: str,
+                 reason: str | None = None) -> None:
         super().__init__(message)
         self.code = code
+        self.reason = reason
 
 
 @dataclass(frozen=True)
 class PlanRequest:
-    """Тело AssignRequest (backend-python.md): request_id и now обязательны
-    для записи, now == model_now побитово."""
+    """Тело AssignRequest/ReassignRequest (backend-python.md): request_id и now
+    обязательны для записи, now == model_now побитово.
+
+    speed_kmh и window_mode приходят из config тела: по ним сверяется
+    resolved.calculation команды Java (P02/P03). Вызывающий код, который их
+    не передаёт (старые вызовы из тестов), получает сравнение по остальным
+    полям — отсутствующее поле не считается расхождением.
+
+    run_type/event/decided_by/command_type отличают прогон /reassign от
+    /assign: в planning_run идут run_type и event_type, заявки пишутся с
+    decided_by события, команда ищется по своему типу.
+    """
 
     request_id: UUID
     now: datetime
     algorithm: str
     plan_date: date
+    speed_kmh: float | None = None
+    window_mode: str | None = None
+    run_type: str = "ASSIGN"
+    event: ReassignEvent | None = None
+    decided_by: str = "SYSTEM"
+    command_type: str = "INITIAL_PLANNING"
 
 
 @dataclass(frozen=True)
@@ -70,7 +109,8 @@ class UnassignedItem:
 @dataclass(frozen=True)
 class PlanWriteResult:
     """Ответ write_plan: plan_version строкой, счётчики записанного, тот же
-    список unassigned и метрики; reused — план был в БД до нас."""
+    список unassigned и метрики; reused — план был в БД до нас;
+    changed_couriers — представители, получившие маршруты прогона."""
 
     plan_version: str
     routes_written: int
@@ -78,6 +118,7 @@ class PlanWriteResult:
     unassigned: list[UnassignedItem]
     metrics: dict[str, int]
     reused: bool = False
+    changed_couriers: list[UUID] = field(default_factory=list)
 
 
 def _stored_result(stored: StoredPlan) -> PlanWriteResult:
@@ -91,7 +132,39 @@ def _stored_result(stored: StoredPlan) -> PlanWriteResult:
         ],
         metrics=dict(stored.metrics),
         reused=True,
+        changed_couriers=list(stored.changed_couriers),
     )
+
+
+def _event_dict(event: ReassignEvent | None) -> dict[str, Any] | None:
+    """Событие каноническим словарём: порядок order_ids не важен."""
+    if event is None:
+        return None
+    return {
+        "type": event.type.value,
+        "courier_id": str(event.courier_id) if event.courier_id else None,
+        "order_ids": sorted(str(oid) for oid in event.order_ids),
+        "target_courier_id": (str(event.target_courier_id)
+                              if event.target_courier_id else None),
+        "delay_s": event.delay_s,
+        "by_timeout": event.by_timeout,
+    }
+
+
+def _event_from_json(raw: object) -> dict[str, Any] | None:
+    """То же для события, прочитанного из resolved.calculation команды."""
+    if not isinstance(raw, dict):
+        return None
+    order_ids = raw.get("order_ids") or []
+    return {
+        "type": raw.get("type"),
+        "courier_id": str(raw["courier_id"]) if raw.get("courier_id") else None,
+        "order_ids": sorted(str(oid) for oid in order_ids),
+        "target_courier_id": (str(raw["target_courier_id"])
+                              if raw.get("target_courier_id") else None),
+        "delay_s": raw.get("delay_s"),
+        "by_timeout": raw.get("by_timeout"),
+    }
 
 
 def write_plan(
@@ -111,7 +184,8 @@ def write_plan(
     if _TIMEOUT_RE.fullmatch(lock_timeout) is None:
         raise ValueError(f"некорректный lock_timeout: {lock_timeout!r}")
     # Правило 14 Java: пустых маршрутов не пишем — и в проверке, и в фильтре.
-    check_plan(snapshot, solution, request.now, request.algorithm)
+    check_plan(snapshot, solution, request.now, request.algorithm,
+               run_type=request.run_type, event=request.event)
     try:
         with pool.connection() as conn:
             return _write_in_tx(conn, request, headers, snapshot, solution,
@@ -134,6 +208,67 @@ def write_plan(
         return _stored_result(stored)
 
 
+def ensure_replay_matches_command(conn: psycopg.Connection,
+                                  request: PlanRequest) -> None:
+    """P02 для случая «план уже есть, пересчитывать нечего».
+
+    /assign и /reassign коротким путём отдают сохранённый план до всякого
+    замка, поэтому сверить содержание нужно здесь, иначе тот же request_id с
+    другим телом (для /reassign — с другим event) молча получил бы чужой план.
+
+    Первым делом сравниваем resolved.calculation команды — её создал тот же
+    request_id, и в ней лежит весь запрос вместе с event. Если команды нет
+    (план записан без команды: так стоят некоторые тесты), сравниваем с тем,
+    что мы записали сами в planning_run; config и событие там не хранятся,
+    поэтому в этом случае они не проверяются.
+    """
+    row = conn.execute(
+        """select request#>'{resolved,calculation}' from api_command
+           where type = %s
+             and request#>>'{resolved,calculation,request_id}' = %s""",
+        (request.command_type, str(request.request_id)),
+    ).fetchone()
+    if row is not None:
+        _guard_calculation(row[0], request, where="повтор")
+        return
+
+    run = conn.execute(
+        """select algorithm, plan_date, model_now, run_type, event_type
+           from planning_run where request_id = %s""",
+        (request.request_id,),
+    ).fetchone()
+    if run is None:
+        # Ни плана, ни команды: это не повтор, разбираться будет write_plan.
+        return
+    stored_now = run[2] if isinstance(run[2], datetime) else _as_instant(run[2])
+    stored_date = run[1] if isinstance(run[1], date) else _as_date(run[1])
+    stored_algorithm = str(run[0] or "").upper()
+    mismatched: list[str] = []
+    # /reassign всегда пишет фактический GREEDY, запрос мог прийти с ortools.
+    want_algorithm = request.algorithm.upper()
+    if request.run_type == "REASSIGN":
+        want_algorithm = "GREEDY"
+    if stored_algorithm != want_algorithm:
+        mismatched.append("algorithm")
+    if str(run[3] or "ASSIGN") != request.run_type:
+        mismatched.append("run_type")
+    if stored_date != request.plan_date:
+        mismatched.append("scope.date")
+    if stored_now is None or stored_now != request.now:
+        mismatched.append("now")
+    stored_event = str(run[4]) if run[4] is not None else None
+    want_event = request.event.type.value if request.event else None
+    if stored_event != want_event:
+        mismatched.append("event.type")
+    if mismatched:
+        raise PlanWriteError(
+            "CONFLICT",
+            "повтор расходится с записанным planning_run "
+            f"({', '.join(mismatched)})",
+            reason="request_mismatch",
+        )
+
+
 def _write_in_tx(
     conn: psycopg.Connection,
     request: PlanRequest,
@@ -150,9 +285,11 @@ def _write_in_tx(
         (request.request_id,),
     ).fetchone()
     if run is not None:
-        # Идемпотентный повтор: план уже записан — отдаём его суммы, читая
-        # этим же соединением (find_stored_plan открывает свою транзакцию,
-        # здесь это запрещено).
+        # Идемпотентный повтор: тот же request_id обязан означать то же
+        # расчётное задание, иначе это не повтор, а другой расчёт (P02).
+        _compare_with_command(conn, request, where="повтор")
+        # План уже записан — отдаём его суммы, читая этим же соединением
+        # (find_stored_plan открывает свою транзакцию, здесь это запрещено).
         return _summarize_in_tx(conn, int(run[0]), dict(run[1]))
     return _write_new(conn, request, headers, snapshot, solution)
 
@@ -166,6 +303,13 @@ def _summarize_in_tx(
         "select count(*) from route where plan_version = %s",
         (plan_version,),
     ).fetchone() or (0,))[0])
+    changed_couriers = [
+        row[0] for row in conn.execute(
+            """select distinct courier_id from route
+               where plan_version = %s order by courier_id""",
+            (plan_version,),
+        ).fetchall()
+    ]
     assignments_count = int((conn.execute(
         "select count(*) from assignment where plan_version = %s",
         (plan_version,),
@@ -186,6 +330,7 @@ def _summarize_in_tx(
         unassigned=unassigned,
         metrics=metrics,
         reused=True,
+        changed_couriers=changed_couriers,
     )
 
 
@@ -196,19 +341,27 @@ def _write_new(
     snapshot: Snapshot,
     solution: Solution,
 ) -> PlanWriteResult:
-    _guard_generation(conn, request, headers, snapshot)
-    _guard_versions_and_refusals(conn, request, snapshot)
+    _guard_command(conn, request, headers, snapshot)
+    _guard_versions_and_refusals(conn, request, snapshot,
+                                 _touched_order_ids(request, solution)
+                                 if request.run_type == "REASSIGN" else None)
+    if request.run_type == "REASSIGN":
+        _guard_active_routes(conn, request, snapshot, solution)
 
     metrics = solution.metrics.model_dump()
-    algorithm = request.algorithm.upper()
+    # /reassign пересобирается жадной вставкой независимо от того, какой
+    # algorithm прислал вызывающий, — в БД уходит фактический GREEDY.
+    algorithm = ("GREEDY" if request.run_type == "REASSIGN"
+                 else request.algorithm.upper())
+    event_type = request.event.type.value if request.event else None
     # RETURNING всегда отдаёт строку; страховка — только для строгой mypy.
     plan_row = conn.execute(
-        """insert into planning_run (request_id, run_type, algorithm,
-               plan_date, model_now, created_at, metrics)
-           values (%s, 'ASSIGN', %s, %s, %s, %s, %s)
+        """insert into planning_run (request_id, run_type, event_type,
+               algorithm, plan_date, model_now, created_at, metrics)
+           values (%s, %s, %s, %s, %s, %s, %s, %s)
            returning plan_version""",
-        (request.request_id, algorithm, request.plan_date, request.now,
-         request.now, Jsonb(metrics)),
+        (request.request_id, request.run_type, event_type, algorithm,
+         request.plan_date, request.now, request.now, Jsonb(metrics)),
     ).fetchone()
     if plan_row is None:
         raise PlanWriteError("INTERNAL", "planning_run.insert не вернул id")
@@ -250,11 +403,11 @@ def _write_new(
             """insert into assignment (order_id, plan_version, courier_id,
                    route_id, source_order_version, reason_code,
                    reason_text, decided_by, created_at)
-               values (%s, %s, %s, %s, %s, %s, %s, 'SYSTEM', %s)""",
+               values (%s, %s, %s, %s, %s, %s, %s, %s, %s)""",
             [(a.order_id, plan_version, a.courier_id,
               route_ids[a.route_id] if a.route_id is not None else None,
               snapshot.order_versions[a.order_id], a.reason_code.value,
-              a.reason_text, request.now)
+              a.reason_text, request.decided_by, request.now)
              for a in solution.assignments],
         )
 
@@ -267,16 +420,176 @@ def _write_new(
             for a in solution.unassigned
         ],
         metrics=metrics,
+        changed_couriers=sorted({route.courier_id for route in routes}),
     )
 
 
-def _guard_generation(
+def _touched_order_ids(request: PlanRequest, solution: Solution) -> set[UUID]:
+    """Заявки, которых касается этот прогон: остановки записанных маршрутов,
+    заявки с решениями и заявки события. Для /reassign именно их версии и
+    статусы сверяются со снимком (заявки других курьеров меняются и дальше)."""
+    touched = {stop.order_id for route in solution.routes
+               for stop in route.stops if stop.order_id is not None}
+    touched |= {a.order_id for a in solution.assignments}
+    if request.event is not None:
+        touched |= set(request.event.order_ids)
+    return touched
+
+
+def _as_instant(raw: object) -> datetime | None:
+    """Instant из строки JSON (Java пишет now с микросекундами и смещением)."""
+    if isinstance(raw, datetime):
+        return raw if raw.tzinfo else raw.replace(tzinfo=timezone.utc)
+    if isinstance(raw, str):
+        try:
+            value = datetime.fromisoformat(raw.strip().replace("Z", "+00:00"))
+        except ValueError:
+            return None
+        return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
+    return None
+
+
+def _as_date(raw: object) -> date | None:
+    """Дата из строки JSON (scope.date)."""
+    if isinstance(raw, date) and not isinstance(raw, datetime):
+        return raw
+    if isinstance(raw, str):
+        try:
+            return date.fromisoformat(raw.strip())
+        except ValueError:
+            return None
+    return None
+
+
+def _as_float(raw: object) -> float | None:
+    """Число из строки JSON (config.speed_kmh: 30 и 30.0 — одно и то же)."""
+    if isinstance(raw, bool):
+        return None
+    if isinstance(raw, (int, float)):
+        return float(raw)
+    if isinstance(raw, str):
+        try:
+            return float(raw.strip())
+        except ValueError:
+            return None
+    return None
+
+
+def _calculation_mismatch(calc: dict[str, Any],
+                          request: PlanRequest) -> list[str]:
+    """Поля resolved.calculation, где команда говорит не то, что тело запроса.
+
+    Java в InitialPlanningOperation.resolve кладывает под resolved.calculation
+    весь запрос: request_id, now, algorithm, scope.date, config{speed_kmh,
+    window_mode} и для /reassign — event. Сверяем смысл, а не написание:
+    instant с instant (Z и +07:00 — одно время), число с числом (30 и 30.0
+    равны), дату с датой, order_ids события — как множество. request_id уже
+    отфильтровал строку в WHERE.
+    """
+    raw_scope: object = calc.get("scope")
+    scope: dict[str, Any] = raw_scope if isinstance(raw_scope, dict) else {}
+    raw_config: object = calc.get("config")
+    config: dict[str, Any] = raw_config if isinstance(raw_config, dict) else {}
+    checks: dict[str, tuple[object, object]] = {
+        "algorithm": (calc.get("algorithm"), request.algorithm),
+        "scope.date": (_as_date(scope.get("date")), request.plan_date),
+        "now": (_as_instant(calc.get("now")), request.now),
+    }
+    if request.speed_kmh is not None:
+        checks["config.speed_kmh"] = (_as_float(config.get("speed_kmh")),
+                                      float(request.speed_kmh))
+    if request.window_mode is not None:
+        checks["config.window_mode"] = (config.get("window_mode"),
+                                        request.window_mode)
+    if request.event is not None or "event" in calc:
+        checks["event"] = (_event_from_json(calc.get("event")),
+                           _event_dict(request.event))
+    mismatched: list[str] = []
+    for field_name, (stored, want) in checks.items():
+        # Отсутствовать могут только необязательные пары (event); прочее
+        # отсутствие — уже расхождение.
+        if stored is None and want is None:
+            continue
+        if stored is None or stored != want:
+            mismatched.append(field_name)
+    return mismatched
+
+
+def _guard_calculation(calculation: object, request: PlanRequest,
+                       *, where: str) -> None:
+    """Логическое содержание запроса == resolved.calculation команды (P02/P03).
+
+    Расхождение — CONFLICT с reason=request_mismatch: тот же request_id с
+    другим алгоритмом, днём, now, config или событием — это уже другой расчёт,
+    а не повтор завершённого.
+    """
+    if not isinstance(calculation, dict):
+        raise PlanWriteError(
+            "CONFLICT",
+            f"{where}: в команде нет resolved.calculation — сверить "
+            f"содержание нечем",
+            reason="request_mismatch",
+        )
+    mismatched = _calculation_mismatch(calculation, request)
+    if mismatched:
+        raise PlanWriteError(
+            "CONFLICT",
+            f"{where}: запрос расходится с resolved.calculation команды "
+            f"({', '.join(mismatched)})",
+            reason="request_mismatch",
+        )
+
+
+def _compare_with_command(conn: psycopg.Connection, request: PlanRequest,
+                          *, where: str) -> None:
+    """То же, что `_guard_calculation`, но calculation читается сама."""
+    row = conn.execute(
+        """select request#>'{resolved,calculation}' from api_command
+           where type = %s
+             and request#>>'{resolved,calculation,request_id}' = %s""",
+        (request.command_type, str(request.request_id)),
+    ).fetchone()
+    _guard_calculation(None if row is None else row[0], request, where=where)
+
+
+def _command_row(conn: psycopg.Connection, request_id: UUID,
+                 command_type: str) -> tuple[Any, ...] | None:
+    """Команда расчёта этого request_id: поколение, статус, аренда, версии
+    заявок, calculation и полномочия автора — одной строкой.
+
+    Аренду сравниваем по clock_timestamp(), а не по now(): now() отдаёт начало
+    транзакции, а дождаться advisory lock мы можем и спустя минуту после
+    начала — с now() протухшая за время ожидания аренда прошла бы проверку
+    (P01).
+    """
+    return conn.execute(
+        """select c.scenario_id, c.status,
+                  (c.request#>>'{execution,token}')::uuid,
+                  (c.request#>>'{execution,lease_until}')::timestamptz,
+                  clock_timestamp(),
+                  c.request#>'{resolved,order_versions}',
+                  c.request#>'{resolved,calculation}',
+                  u.role, u.enabled
+           from api_command c
+           left join app_user u on u.id = c.actor_id
+           where c.type = %s
+             and c.request#>>'{resolved,calculation,request_id}' = %s""",
+        (command_type, str(request_id)),
+    ).fetchone()
+
+
+def _guard_command(
     conn: psycopg.Connection,
     request: PlanRequest,
     headers: PlanHeaders,
     snapshot: Snapshot,
 ) -> None:
-    """Поколение среза и живая аренда команды (иначе STALE)."""
+    """Поколение, живая аренда, содержание команды и полномочия автора.
+
+    Всё под advisory lock и после его взятия: конкурентная команда Java пишет
+    те же таблицы только с тем же замком, поэтому проверка и вставка видят
+    один и тот же мир (P01).
+    """
     row = conn.execute(
         "select scenario_id from scenario_state where service_date = %s",
         (request.plan_date,),
@@ -288,20 +601,19 @@ def _guard_generation(
             "сценарий дня сменился (или снимок из другого поколения)",
         )
 
-    command = conn.execute(
-        """select status,
-                  (request#>>'{execution,token}')::uuid,
-                  (request#>>'{execution,lease_until}')::timestamptz,
-                  now(),
-                  request#>'{resolved,order_versions}'
-           from api_command
-           where type = 'INITIAL_PLANNING'
-             and request#>>'{resolved,calculation,request_id}' = %s""",
-        (str(request.request_id),),
-    ).fetchone()
+    command = _command_row(conn, request.request_id, request.command_type)
     if command is None:
-        raise PlanWriteError("STALE", "команда планирования не найдена")
-    status, token, lease_until, db_now, command_versions = command
+        raise PlanWriteError(
+            "STALE",
+            f"команда {request.command_type} не найдена",
+        )
+    (cmd_scenario, status, token, lease_until, db_now, command_versions,
+     calculation, role, enabled) = command
+    if cmd_scenario != headers.scenario_id:
+        raise PlanWriteError(
+            "STALE",
+            "команда относится к другому поколению сценария",
+        )
     if (status != "RUNNING" or token != headers.execution_token
             or lease_until is None or lease_until <= db_now):
         raise PlanWriteError(
@@ -309,22 +621,100 @@ def _guard_generation(
             f"команда больше не наша (статус {status!r}, lease "
             f"{lease_until})",
         )
-    # Снимок обязан совпадать и со снимком команды (resolved.order_versions).
-    if command_versions is None or {
-        UUID(k): int(v) for k, v in command_versions.items()
-    } != snapshot.order_versions:
+    # Приказ должен отдать активный диспетчер (Java: authorize требует
+    # DISPATCHER, отключённый пользователь приказа не отдаёт).
+    if enabled is not True or str(role or "").upper() != ROLE_DISPATCHER:
+        raise PlanWriteError(
+            "CONFLICT",
+            f"команда приказана не активным диспетчером (роль {role!r}, "
+            f"включён {enabled!r})",
+            reason="actor_not_authorized",
+        )
+    # Тело запроса обязано совпадать с тем, что команда передала расчётчику.
+    _guard_calculation(calculation, request, where="команда")
+    # Снимок обязан совпадать со снимком команды (resolved.order_versions).
+    # /reassign видит в Problem весь день, а снимает решения по зоне — сравнение
+    # по подмножеству: версии затронутых заявок обязаны совпасть.
+    if command_versions is None or any(
+        {UUID(k): int(v) for k, v in command_versions.items()}.get(order_id)
+        != version
+        for order_id, version in snapshot.order_versions.items()
+    ):
         raise PlanWriteError(
             "CONFLICT",
             "версии заявок в команде не совпадают со снимком",
         )
 
 
+def _guard_active_routes(
+    conn: psycopg.Connection,
+    request: PlanRequest,
+    snapshot: Snapshot,
+    solution: Solution,
+) -> None:
+    """Прочитанные активные маршруты затронутых представителей не изменились.
+
+    Снимок строился без замка, активировать или перестроить план могли между
+    чтением и нашей транзакцией. Сверяем маршрут целиком (id, версия и все
+    остановки): перестроение начинается именно с них.
+    """
+    touched = {route.courier_id for route in solution.routes}
+    if request.event is not None:
+        touched |= {
+            courier_id
+            for courier_id in (request.event.courier_id,
+                               request.event.target_courier_id)
+            if courier_id is not None
+        }
+    read = {
+        active.courier_id: active for active in snapshot.active_routes
+        if active.courier_id in touched
+    }
+    current = {
+        active.courier_id: active for active in read_active_routes(
+            conn, request.plan_date,
+        )
+        if active.courier_id in touched
+    }
+    changed = sorted(
+        str(courier_id) for courier_id, active in read.items()
+        if _route_signature(current.get(courier_id)) != _route_signature(active)
+    )
+    if changed:
+        raise PlanWriteError(
+            "CONFLICT",
+            "активные маршруты изменились после снимка: "
+            + ", ".join(changed[:5]),
+        )
+
+
+def _route_signature(active: ActiveRoute | None) -> object:
+    """Сравнимый слепок маршрута: id, версия и остановки по всем полям."""
+    if active is None:
+        return None
+    return (
+        active.route_id, active.plan_version,
+        tuple(
+            (stop.sequence, stop.type.value, stop.order_id, stop.office_id,
+             stop.arrival_eta, stop.departure_eta, stop.distance_from_prev_m,
+             stop.window_violation_s)
+            for stop in active.stops
+        ),
+    )
+
+
 def _guard_versions_and_refusals(
     conn: psycopg.Connection,
     request: PlanRequest,
     snapshot: Snapshot,
+    touched: set[UUID] | None = None,
 ) -> None:
-    """Версии/статусы заявок и отказы на текущий момент равны снимку."""
+    """Версии/статусы заявок и отказы на текущий момент равны снимку.
+
+    touched=None (/assign): весь день обязан остаться NEW, как раньше.
+    Для /reassign проверяются только затронутые прогоном заявки — их версии и
+    статусы; чужие заявки меняться не боятся.
+    """
     problem = snapshot.problem
     current: dict[UUID, tuple[int, str]] = {}
     for order_id, version, status in conn.execute(
@@ -338,11 +728,18 @@ def _guard_versions_and_refusals(
             "CONFLICT",
             "множество заявок дня изменилось после снимка",
         )
-    moved = sorted(
-        str(order_id) for order_id, version in
-        snapshot.order_versions.items()
-        if current[order_id][0] != version or current[order_id][1] != "NEW"
-    )
+    if touched is None:
+        moved = sorted(
+            str(order_id) for order_id, version in
+            snapshot.order_versions.items()
+            if current[order_id][0] != version or current[order_id][1] != "NEW"
+        )
+    else:
+        moved = sorted(
+            str(order_id) for order_id in touched
+            if current[order_id][0] != snapshot.order_versions.get(order_id)
+            or current[order_id][1] != snapshot.order_statuses.get(order_id)
+        )
     if moved:
         raise PlanWriteError(
             "CONFLICT",

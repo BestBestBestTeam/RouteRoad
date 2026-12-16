@@ -1,4 +1,4 @@
-"""HTTP API: POST /generate-scenario, POST /assign и GET /health.
+"""HTTP API: POST /generate-scenario, POST /assign, POST /reassign, GET /health.
 
 Ошибки — единым форматом {"error": {"code", "message", "details"}}
 (контракт — docs/backend-python.md в корне репозитория, раздел «Ошибки»):
@@ -26,6 +26,7 @@ from psycopg_pool import ConnectionPool
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.api.assign import router as assign_router
+from app.api.reassign import router as reassign_router
 from app.callback import CallbackSettings
 from app.db.connection import DbConfigError, DbSettings, create_pool
 from app.generator.dto import (
@@ -84,6 +85,7 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
 
 app = FastAPI(title="RouteRoad routing service", lifespan=_lifespan)
 app.include_router(assign_router)
+app.include_router(reassign_router)
 
 
 def _error(

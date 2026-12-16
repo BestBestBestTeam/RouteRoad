@@ -18,14 +18,21 @@ from uuid import UUID
 from app.core.model import (
     ASSIGNED_REASONS,
     UNASSIGNED_REASONS,
+    ActiveRoute,
+    Algorithm,
     Assignment,
     Courier,
     Office,
     Order,
     Problem,
+    ReasonCode,
     Route,
     Solution,
     StopType,
+)
+from app.core.reassign import (
+    ReassignEvent, ReassignEventType, affected_couriers, frozen_prefix_len,
+    reassign_zone, split_frozen,
 )
 
 if TYPE_CHECKING:
@@ -52,18 +59,37 @@ def check_plan(
     solution: Solution,
     request_now: datetime,
     algorithm: str,
+    *,
+    run_type: str = "ASSIGN",
+    event: ReassignEvent | None = None,
 ) -> None:
     """Проверяет решение против среза дня; бросает PlanCheckError.
 
     request_now — now из тела запроса (Java: model_now обязан равняться ему
     ровно, с микросекундами), algorithm — строка запроса ("greedy").
+
+    run_type="REASSIGN" переключает правила на частичный перерасчёт: покрытие
+    по зоне пересчёта, представители только затронутые, неизменяемое начало
+    маршрута совпадает с прочитанным, событие согласно типу.
     """
     problem = snapshot.problem
-    _check_run_identity(problem, solution, request_now, algorithm)
+    reassign = run_type == "REASSIGN"
+    if reassign and event is None:
+        _fail("EVENT_TYPE", "перераспределение без события")
+    cancelled: list[UUID] = []
+    zone = None
+    if reassign and event is not None:
+        cancelled = (list(event.order_ids)
+                     if event.type == ReassignEventType.CLIENT_CANCELLED else [])
+        zone = reassign_zone(problem, cancelled=cancelled,
+                             couriers=affected_couriers(problem, event))
+    _check_run_identity(problem, solution, request_now, algorithm, reassign)
     _check_metrics(solution)
-    _check_orders(problem, solution, snapshot.order_versions)
+    _check_orders(problem, solution, snapshot.order_versions, zone)
     _check_assignments(problem, solution)
-    _check_routes(problem, solution, request_now)
+    _check_routes(problem, solution, request_now, reassign)
+    if reassign and event is not None:
+        _check_reassign(problem, solution, event, zone or set())
 
 
 def _check_run_identity(
@@ -71,6 +97,7 @@ def _check_run_identity(
     solution: Solution,
     request_now: datetime,
     algorithm: str,
+    reassign: bool = False,
 ) -> None:
     # Правило 1 (Java): run.model_now == request.now ровно (микросекунды).
     if request_now != problem.now:
@@ -79,19 +106,33 @@ def _check_run_identity(
             f"model_now задачи {problem.now!r} не равен now запроса "
             f"{request_now!r}",
         )
-    # Алгоритм запроса, задачи и решения — один и тот же.
-    if algorithm != problem.algorithm.value:
-        _fail(
-            "ALGORITHM",
-            f"алгоритм запроса {algorithm!r} не равен алгоритму задачи "
-            f"{problem.algorithm.value!r}",
-        )
-    if solution.algorithm != problem.algorithm:
-        _fail(
-            "ALGORITHM",
-            f"алгоритм решения {solution.algorithm.value!r} не равен "
-            f"алгоритму задачи {problem.algorithm.value!r}",
-        )
+    if reassign:
+        # /reassign считается жадной вставкой всегда: запрос может прийти с
+        # ortools, но в БД уходит фактический GREEDY (решение этапа A).
+        if algorithm not in (Algorithm.GREEDY.value, Algorithm.ORTOOLS.value):
+            _fail("ALGORITHM", f"неизвестный алгоритм запроса {algorithm!r}")
+        for label, value in (("задачи", problem.algorithm),
+                             ("решения", solution.algorithm)):
+            if value != Algorithm.GREEDY:
+                _fail(
+                    "ALGORITHM",
+                    f"алгоритм {label} {value.value!r}: перераспределение "
+                    f"всегда greedy",
+                )
+    else:
+        # Алгоритм запроса, задачи и решения — один и тот же.
+        if algorithm != problem.algorithm.value:
+            _fail(
+                "ALGORITHM",
+                f"алгоритм запроса {algorithm!r} не равен алгоритму задачи "
+                f"{problem.algorithm.value!r}",
+            )
+        if solution.algorithm != problem.algorithm:
+            _fail(
+                "ALGORITHM",
+                f"алгоритм решения {solution.algorithm.value!r} не равен "
+                f"алгоритму задачи {problem.algorithm.value!r}",
+            )
     # Правило: каждый маршрут на дату плана.
     for route in solution.routes:
         if route.plan_date != problem.plan_date:
@@ -118,13 +159,16 @@ def _check_orders(
     problem: Problem,
     solution: Solution,
     order_versions: dict[UUID, int],
+    zone: set[UUID] | None = None,
 ) -> None:
     # Версии снимка обязаны покрывать ровно заявки задачи: из них берётся
-    # assignment.source_order_version.
+    # assignment.source_order_version. Для /reassign заявок дня больше, чем
+    # решений, — проверяем зону пересчёта.
     order_ids = {order.id for order in problem.orders}
-    if set(order_versions) != order_ids:
-        missing = order_ids - set(order_versions)
-        extra = set(order_versions) - order_ids
+    covered = order_ids if zone is None else zone
+    missing = covered - set(order_versions)
+    if missing or (zone is None and set(order_versions) != order_ids):
+        extra = set() if zone is not None else set(order_versions) - order_ids
         _fail(
             "ORDER_VERSIONS",
             f"версии снимка не совпадают с заявками (нет версий: "
@@ -136,7 +180,7 @@ def _check_orders(
     for assignment in solution.assignments:
         decided[assignment.order_id] = decided.get(assignment.order_id, 0) + 1
     wrong = sorted(
-        str(oid) for oid in order_ids if decided.get(oid, 0) != 1
+        str(oid) for oid in covered if decided.get(oid, 0) != 1
     )
     if wrong:
         _fail(
@@ -153,6 +197,17 @@ def _check_orders(
             "ASSIGNMENTS_COVERAGE",
             f"решения по заявкам вне среза: {unknown}",
         )
+    if zone is not None:
+        # Решений вне зоны нет: чужие маршруты этим прогоном не решаются.
+        outside = sorted(
+            str(a.order_id) for a in solution.assignments
+            if a.order_id not in zone
+        )
+        if outside:
+            _fail(
+                "ASSIGNMENTS_COVERAGE",
+                f"решения по заявкам вне зоны пересчёта: {outside}",
+            )
 
 
 def _check_assignments(problem: Problem, solution: Solution) -> None:
@@ -212,7 +267,8 @@ def _check_reason(assignment: Assignment) -> None:
                 f"{assignment.reason_code.value}",
             )
     else:
-        # Правило 8: назначенная — только NEAREST/FREE_WINDOW/OPTIMIZED (...).
+        # Правило 8: назначенная — один из кодов назначения ASSIGNED_REASONS
+        # (NEAREST/FREE_WINDOW/OPTIMIZED и три кода перераспределения).
         if assignment.reason_code not in ASSIGNED_REASONS:
             _fail(
                 "ASSIGNED_REASON",
@@ -222,7 +278,8 @@ def _check_reason(assignment: Assignment) -> None:
 
 
 def _check_routes(
-    problem: Problem, solution: Solution, request_now: datetime
+    problem: Problem, solution: Solution, request_now: datetime,
+    reassign: bool = False,
 ) -> None:
     couriers = {courier.id: courier for courier in problem.couriers}
     offices = {office.id: office for office in problem.offices}
@@ -261,7 +318,10 @@ def _check_routes(
                 f"{request_now}",
             )
         _check_route_stops(route, courier, offices, orders, problem,
-                           seen_stop_orders)
+                           seen_stop_orders,
+                           frozen_prefix_len(route.stops,
+                                             problem.order_statuses)
+                           if reassign else 0)
 
 
 def _check_route_stops(
@@ -271,6 +331,7 @@ def _check_route_stops(
     orders: dict[UUID, Order],
     problem: Problem,
     seen_stop_orders: set[UUID],
+    frozen_len: int = 0,
 ) -> None:
     # Правило 11: нумерация 1..n без разрывов.
     for expected, stop in enumerate(route.stops, start=1):
@@ -306,7 +367,9 @@ def _check_route_stops(
     previous_departure = first.departure_eta
     for index, stop in enumerate(route.stops):
         if index == 0:
-            if stop.arrival_eta < earliest_start:
+            # Копированное начало /reassign: офис стоит во времени утра,
+            # «не раньше сейчас» к нему не применяется.
+            if frozen_len == 0 and stop.arrival_eta < earliest_start:
                 _fail(
                     "STOP_TIME_ORDER",
                     f"маршрут {route.id}: старт {stop.arrival_eta} раньше "
@@ -363,4 +426,107 @@ def _check_route_stops(
                 "WINDOW_VIOLATION",
                 f"заявка {order.id}: нарушение окна "
                 f"{stop.window_violation_s}, ожидается {violation}",
+            )
+
+
+def _check_reassign(problem: Problem, solution: Solution,
+                    event: ReassignEvent, zone: set[UUID]) -> None:
+    """Правила частичного перерасчёта: кого трогаем, что копируем, чем поясняем.
+
+    Правила ASSIGN (покрытие, остановки, окна) уже отработали; здесь только то,
+    чего у первоначального плана нет: затронутые представители, совпадение
+    копируемого начала с прочитанным активным маршрутом и смысл события.
+    """
+    # Новые маршруты — только затронутым событием представителям.
+    expected = affected_couriers(problem, event)
+    written = {route.courier_id for route in solution.routes}
+    if not written <= expected:
+        _fail(
+            "REASSIGN_COURIERS",
+            f"маршруты записаны представителям "
+            f"{sorted(map(str, written - expected))}, событие их не касалось",
+        )
+    if not expected <= written:
+        _fail(
+            "REASSIGN_COURIERS",
+            "затронутый представитель не получил перестроенный маршрут: "
+            + ", ".join(sorted(map(str, expected - written))),
+        )
+    # В маршрутах — только заявки активного плана и заявки события.
+    planned = {
+        stop.order_id for active in problem.active_routes for stop in active.stops
+        if stop.order_id is not None
+    } | set(event.order_ids)
+    for route in solution.routes:
+        for stop in route.stops:
+            if stop.type == StopType.ORDER and stop.order_id not in planned:
+                _fail(
+                    "REASSIGN_ORDERS",
+                    f"маршрут {route.id}: заявка {stop.order_id} не стоит в "
+                    f"активном плане и не названа событием",
+                )
+    # Неизменяемое начало перестроенного маршрута обязано совпадать с тем, что
+    # прочитали из активного плана, — иначе переносится посещённая встреча.
+    active_by_courier: dict[UUID, ActiveRoute] = {
+        active.courier_id: active for active in problem.active_routes
+    }
+    for route in solution.routes:
+        active = active_by_courier.get(route.courier_id)
+        if active is None:
+            continue
+        copied_stops = [stop for stop, _ in split_frozen(problem, active)[0]]
+        if route.stops[:len(copied_stops)] != copied_stops:
+            _fail(
+                "FROZEN_PREFIX",
+                f"маршрут {route.id}: начало из {len(copied_stops)} "
+                f"неизменяемых остановок не совпадает с прочитанным активным "
+                f"маршрутом",
+            )
+    cancelled = set(event.order_ids)
+    if event.type == ReassignEventType.CLIENT_CANCELLED:
+        left = sorted(
+            str(stop.order_id) for route in solution.routes
+            for stop in route.stops
+            if stop.order_id in cancelled
+        )
+        decided = sorted(
+            str(a.order_id) for a in solution.assignments
+            if a.order_id in cancelled
+        )
+        if left or decided:
+            _fail(
+                "REASSIGN_EVENT",
+                f"отменённые заявки остались в плане (остановки: {left}, "
+                f"решения: {decided})",
+            )
+        for assignment in solution.assignments:
+            if assignment.reason_code != ReasonCode.FREE_WINDOW:
+                _fail(
+                    "REASSIGN_EVENT",
+                    f"заявка {assignment.order_id} после отмены помечена "
+                    f"{assignment.reason_code.value}, ждём FREE_WINDOW",
+                )
+    if event.type == ReassignEventType.MANUAL_REASSIGN:
+        order_id = event.order_ids[0]
+        target = event.target_courier_id
+        assert target is not None  # проверяет модель события
+        stopped = any(
+            route.courier_id == target
+            and any(stop.order_id == order_id for stop in route.stops)
+            for route in solution.routes
+        )
+        decision = next(
+            (a for a in solution.assignments if a.order_id == order_id), None
+        )
+        if not stopped or decision is None or decision.courier_id != target \
+                or decision.reason_code != ReasonCode.MANUAL_DISPATCHER:
+            _fail(
+                "REASSIGN_EVENT",
+                f"заявка {order_id} не перенесена к {target} решением "
+                f"диспетчера (MANUAL_DISPATCHER)",
+            )
+        if order_id not in zone:
+            _fail(
+                "REASSIGN_EVENT",
+                f"переносимая заявка {order_id} вне зоны пересчёта",
             )

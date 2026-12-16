@@ -1,9 +1,10 @@
 """Регрессии P01–P03 для совместного запуска с Java.
 
-Известные дефекты явно помечены strict xfail: зелёный основной набор не означает,
-что эти гарантии реализованы. Для воспроизведения: pytest -m db --runxfail
-tests/test_assign_integration_guards.py. Каждая БД создаётся fixture в отдельном
-временном PostgreSQL-контейнере; постоянный routeroad не используется.
+P01 (аренда по clock_timestamp после барьера), P02 (повтор сверяется с
+resolved.calculation) и P03 (поколение сценария и полномочия автора команды)
+реализованы в app/db/writing.py — маркеры xfail сняты. Каждая БД создаётся
+fixture в отдельном временном PostgreSQL-контейнере; постоянный routeroad не
+используется.
 """
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta, timezone
@@ -55,7 +56,6 @@ def prepared(make_db):
     return conn, generation, request_id, token, actor, snapshot, solution, calculation
 
 
-@pytest.mark.xfail(strict=True, raises=pytest.fail.Exception, reason="P01: now() фиксирует начало транзакции до ожидания advisory lock")
 def test_lease_must_still_be_valid_after_waiting_for_barrier(make_db, pg_server):
     conn, generation, request_id, token, _, snapshot, solution, _ = prepared(make_db)
     request = PlanRequest(request_id, NOW, "greedy", PLAN_DATE)
@@ -88,7 +88,6 @@ def test_lease_must_still_be_valid_after_waiting_for_barrier(make_db, pg_server)
     assert conn.execute("select count(*) from planning_run").fetchone()[0] == 0
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="P02: сохранённый request_id не сравнивает полное логическое содержание")
 def test_completed_result_replay_compares_semantic_calculation(make_db, pg_server, monkeypatch):
     conn, generation, request_id, token, _, snapshot, solution, calculation = prepared(make_db)
     with pool_for(pg_server, conn) as pool:
@@ -116,7 +115,6 @@ def test_completed_result_replay_compares_semantic_calculation(make_db, pg_serve
 
 
 @pytest.mark.parametrize("fault", ["scenario", "calculation", "disabled_actor", "representative_actor"])
-@pytest.mark.xfail(strict=True, raises=pytest.fail.Exception, reason="P03: writer не проверяет поколение/полный запрос/полномочия автора Java-команды")
 def test_writer_requires_matching_authorized_java_command(make_db, pg_server, fault):
     conn, generation, request_id, token, actor, snapshot, solution, calculation = prepared(make_db)
     if fault == "scenario":
