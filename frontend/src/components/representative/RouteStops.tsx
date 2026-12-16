@@ -2,6 +2,7 @@ import { Link } from 'react-router';
 import { Icon } from '@/components/ui/Icon';
 import { VisitStatusBadge } from '@/components/workday/VisitStatusBadge';
 import type { Office, RoutePlan, Visit } from '@/types/workday';
+import { isRefusedVisit } from '@/utils/workday';
 import { formatModelTime } from '@/utils/date';
 
 type Props = {
@@ -14,6 +15,9 @@ const rowClass = 'grid items-start gap-3 rounded-2xl border border-line p-4';
 
 export function RouteStops({ stops, visits, offices }: Props) {
   const visitsById = new Map(visits.map((visit) => [visit.id, visit]));
+  const visitPositions = new Map(
+    stops.filter((stop) => stop.type === 'ORDER').map((stop, index) => [stop.orderId, index + 1]),
+  );
   const officesById = new Map(offices.map((office) => [office.id, office]));
 
   return (
@@ -28,7 +32,7 @@ export function RouteStops({ stops, visits, offices }: Props) {
             stop.type === 'OFFICE' && stop.officeId ? officesById.get(stop.officeId) : null;
           const number = (
             <span className="grid size-8 place-items-center rounded-lg bg-canvas text-xs font-semibold tabular-nums text-muted">
-              {index + 1}
+              {stop.type === 'ORDER' ? visitPositions.get(stop.orderId) : 'О'}
             </span>
           );
           const time = (
@@ -49,12 +53,14 @@ export function RouteStops({ stops, visits, offices }: Props) {
                     <h3 className="wrap-break-word text-sm font-semibold sm:text-base">
                       {visit.address}
                     </h3>
-                    <p className="mt-1 wrap-break-word text-xs text-muted">
-                      Встреча {visit.number} · {visit.client}
-                    </p>
+                    <p className="mt-1 wrap-break-word text-xs text-muted">{visit.client}</p>
                     <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">
                       {time}
-                      <VisitStatusBadge visit={visit} />
+                      {isRefusedVisit(visit) ? (
+                        <span className="text-xs font-medium text-danger">Отказ принят</span>
+                      ) : (
+                        <VisitStatusBadge visit={visit} />
+                      )}
                     </div>
                   </div>
                   <Icon

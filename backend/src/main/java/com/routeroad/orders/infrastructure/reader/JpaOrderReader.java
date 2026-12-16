@@ -20,6 +20,9 @@ import org.springframework.stereotype.Component;
 
 @Component
 public class JpaOrderReader implements OrderReader {
+    @org.springframework.beans.factory.annotation.Value("${routeroad.reassignment.enabled:false}")
+    private boolean manualEnabled;
+
     private final ServiceOrderRepository orders;
 
     public JpaOrderReader(ServiceOrderRepository orders) {
@@ -71,7 +74,10 @@ public class JpaOrderReader implements OrderReader {
     public ActionContext actionContext(UUID orderId, UUID courierId, LocalDate date) {
         var state = orders.findActionContext(orderId, courierId, date);
         return new ActionContext(
-                state.getOrderRefused(), state.getDayRefused(), state.getAwaitingDecision());
+                state.getOrderRefused(),
+                state.getDayRefused(),
+                state.getAwaitingDecision(),
+                state.getBlockedByPrevious());
     }
 
     @Override
@@ -85,7 +91,8 @@ public class JpaOrderReader implements OrderReader {
                                         new ActionContext(
                                                 row.getOrderRefused(),
                                                 row.getDayRefused(),
-                                                row.getAwaitingDecision())))
+                                                row.getAwaitingDecision(),
+                                                row.getBlockedByPrevious())))
                 .toList();
     }
 
@@ -133,6 +140,7 @@ public class JpaOrderReader implements OrderReader {
                 ServiceOrderStatus.valueOf(row.getDayStatus()),
                 assignment,
                 allowActions
+                                && manualEnabled
                                 && row.getCanReassign()
                                 && ReassignmentActions.manualAllowed(
                                         modelNow, row.getReassignDeadline())

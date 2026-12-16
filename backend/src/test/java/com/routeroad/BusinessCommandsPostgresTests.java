@@ -66,7 +66,7 @@ class BusinessCommandsPostgresTests {
         }
 
         public Map<String, Object> resolve(
-                LogicalCommand command, com.routeroad.shared.api.dto.Clock clock) {
+                LogicalCommand command, com.routeroad.shared.api.dto.Clock clock, Actor actor) {
             return Map.of("fixed", 42);
         }
 

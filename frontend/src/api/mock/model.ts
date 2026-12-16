@@ -109,19 +109,48 @@ export const nextStatus: Partial<Record<OrderDto['status'], OrderDto['status']>>
   IN_PROGRESS: 'COMPLETED',
 };
 
+export function ordersInRouteOrder(courierId: string): OrderDto[] {
+  const route = mockState.routes.find((item) => item.courier_id === courierId);
+  const ownOrders = mockState.orders.filter((order) => order.assignment?.courier_id === courierId);
+  const positions = new Map(route?.stops.map((stop) => [stop.order_id, stop.sequence]));
+
+  return ownOrders.sort(
+    (a, b) => (positions.get(a.id) ?? Infinity) - (positions.get(b.id) ?? Infinity),
+  );
+}
+
+function isRefused(o: OrderDto) {
+  return mockState.alerts.some(
+    (alert) =>
+      alert.kind === 'refusal' &&
+      alert.courier_id === o.assignment?.courier_id &&
+      alert.order_ids.includes(o.id),
+  );
+}
+
 /** Разрешённые действия вычисляются здесь, а не в JSX. */
 export function toOrderView(o: OrderDto): OrderDto {
   const actions: string[] = [];
 
   if (
     getMockUser().role === 'representative' &&
-    getMockUser().courier_id === o.assignment?.courier_id &&
-    !hasPendingAlert(o)
+    o.assignment?.courier_id &&
+    getMockUser().courier_id === o.assignment.courier_id &&
+    !isRefused(o)
   ) {
     const next = nextStatus[o.status];
 
-    if (next) {
+    const queue = ordersInRouteOrder(o.assignment.courier_id).filter(
+      (item) => nextStatus[item.status] && !isRefused(item),
+    );
+    const waitingForAlert = o.status === 'ARRIVED' && hasPendingAlert(o);
+
+    if (next && queue[0]?.id === o.id && !waitingForAlert) {
       actions.push(next);
+    }
+
+    if (o.status === 'IN_PROGRESS') {
+      actions.push('REPORT_DELAY');
     }
 
     if (['ASSIGNED', 'EN_ROUTE', 'ARRIVED'].includes(o.status)) {
@@ -158,7 +187,9 @@ export function toAlertView(a: AlertDto): AlertDto {
   return {
     ...a,
     available_actions:
-      getMockUser().role === 'dispatcher' && a.status === 'open' ? ['AUTO_REASSIGN'] : [],
+      getMockUser().role === 'dispatcher' && a.status === 'open'
+        ? ['REASSIGN', 'AUTO_REASSIGN']
+        : [],
   };
 }
 

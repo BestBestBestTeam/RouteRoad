@@ -11,10 +11,18 @@ export const visitStatusLabels: Record<VisitStatus, string> = {
   cancelled: 'Отменена',
   rescheduled: 'Перенесена',
 };
-export function getVisitStatusLabel(visit: Visit): string {
+export function getVisitStatusLabel(visit: Pick<Visit, 'status'>): string {
   return visitStatusLabels[visit.status];
 }
 
 export function isActiveVisit(visit: Visit): boolean {
   return !['completed', 'cancelled', 'rescheduled'].includes(visit.status);
+}
+
+/** В текущем расписании отказ блокирует все действия по незавершённой встрече. */
+export function isRefusedVisit(visit: Visit): boolean {
+  return (
+    ['assigned', 'en-route', 'arrived'].includes(visit.status) &&
+    visit.availableActions.length === 0
+  );
 }

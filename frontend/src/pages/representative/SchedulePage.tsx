@@ -2,7 +2,7 @@ import { Link } from 'react-router';
 import { useRepresentativeDay } from '@/hooks/useRepresentativeDay';
 import { QueryFeedback } from '@/components/ui/QueryControls';
 import { VisitStatusBadge } from '@/components/workday/VisitStatusBadge';
-import { isActiveVisit } from '@/utils/workday';
+import { isActiveVisit, isRefusedVisit } from '@/utils/workday';
 import { formatServiceDate } from '@/utils/date';
 import { Icon } from '@/components/ui/Icon';
 import { EmptySchedule } from '@/components/representative/EmptySchedule';
@@ -13,7 +13,11 @@ export default function SchedulePage() {
   const serviceDate = day.schedule?.date;
   const ownVisits = day.schedule?.visits ?? [];
   const completed = ownVisits.filter((visit) => visit.status === 'completed').length;
-  const [nextVisit, ...upcoming] = ownVisits.filter(isActiveVisit);
+  const [nextVisit, ...upcoming] = ownVisits.filter(
+    (visit) => isActiveVisit(visit) && !isRefusedVisit(visit),
+  );
+
+  const nextPosition = nextVisit && route ? route.visitIds.indexOf(nextVisit.id) + 1 : 0;
 
   return (
     <section className="px-5 py-6 md:px-8" aria-labelledby="schedule-heading">
@@ -64,7 +68,7 @@ export default function SchedulePage() {
               <section className="mt-[18px] rounded-[20px] bg-accent p-[18px]">
                 <div className="flex items-center justify-between gap-2">
                   <h2 className="text-[10px] font-semibold tracking-[1px] text-[#5a4f17]">
-                    СЛЕДУЮЩАЯ ВСТРЕЧА
+                    {nextPosition ? `ВСТРЕЧА ${nextPosition} ПО МАРШРУТУ` : 'СЛЕДУЮЩАЯ ВСТРЕЧА'}
                   </h2>
                   <VisitStatusBadge visit={nextVisit} />
                 </div>
@@ -86,7 +90,7 @@ export default function SchedulePage() {
               <section className="mt-5 rounded-2xl bg-accent p-5">
                 <Icon name="check" />
                 <h2 className="mt-3 text-xl font-semibold">На сегодня всё</h2>
-                <p className="mt-2 text-sm">Все встречи маршрута завершены.</p>
+                <p className="mt-2 text-sm">Активных встреч больше нет.</p>
               </section>
             )}
             <section className="mt-6 rounded-2xl border border-line p-5">
@@ -96,7 +100,7 @@ export default function SchedulePage() {
               <p className="mt-3 text-sm leading-relaxed text-muted">
                 {nextVisit
                   ? `После ближайшей встречи осталось ещё ${upcoming.length}. Порядок остановок указан в маршруте.`
-                  : 'Все встречи завершены. Посмотреть остановки и результаты можно в маршруте.'}
+                  : 'Остановки и результаты встреч доступны в маршруте.'}
               </p>
               <Link
                 to="/representative/route"

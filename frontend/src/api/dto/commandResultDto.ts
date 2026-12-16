@@ -23,3 +23,8 @@ export const dayRefusalResultSchema = z.object({
   affected_order_ids: z.array(uuid),
   clock: clockSchema,
 });
+
+export const delayResultSchema = z.object({
+  alert_id: uuid.nullable(),
+  eta_recalculated: z.boolean(),
+});

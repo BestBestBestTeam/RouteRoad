@@ -159,8 +159,13 @@ export function ReassignDrawer({
       )}
       {!canReassign && (
         <p className="mt-5 text-sm text-muted">
-          Переназначение сейчас недоступно. Передавать можно только заявки с открытым алертом и
-          разрешённым действием.
+          {alerts.some(
+            (a) =>
+              a.status === 'open' &&
+              a.orders.some((item) => item.orderId === visit.id && item.status === 'pending'),
+          )
+            ? 'Переназначение по этому алерту сейчас недоступно.'
+            : 'Передать заявку можно только при наличии открытого алерта без решения.'}
         </p>
       )}
       <section className="mt-6">

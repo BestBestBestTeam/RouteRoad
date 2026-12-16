@@ -6,8 +6,8 @@ import { VisitStatusBadge } from '@/components/workday/VisitStatusBadge';
 import { Avatar } from '@/components/ui/Avatar';
 import { Icon } from '@/components/ui/Icon';
 import { WorkdayMap } from '@/components/map/WorkdayMap';
+import { isActiveVisit, isRefusedVisit } from '@/utils/workday';
 import { VisitActionPanel } from '@/components/representative/VisitActionPanel';
-import { apiConfig } from '@/config/api';
 
 export default function MeetingPage() {
   const { orderId } = useParams<{ orderId: string }>();
@@ -59,6 +59,12 @@ export default function MeetingPage() {
     );
   }
 
+  const orderIds = routes[0]?.visitIds ?? [];
+  const position = orderIds.indexOf(visit.id);
+  const priorOrderIds = new Set(orderIds.slice(0, Math.max(0, position)));
+  const previous = visits.find(
+    (item) => priorOrderIds.has(item.id) && isActiveVisit(item) && !isRefusedVisit(item),
+  );
   const clientInitials = visit.client
     .split(/\s+/)
     .slice(0, 2)
@@ -76,12 +82,16 @@ export default function MeetingPage() {
           <Icon name="back" />
         </Link>
         <h1 id="visit-heading" className="text-[20px] font-semibold tracking-[-0.3px]">
-          Встреча {visit.number}
+          {position >= 0 ? `Встреча ${position + 1} по маршруту` : 'Встреча'}
         </h1>
       </header>
 
       <div className="mt-5 flex items-center justify-between gap-3">
-        <VisitStatusBadge visit={visit} />
+        {isRefusedVisit(visit) ? (
+          <span className="text-xs font-medium text-danger">Отказ принят</span>
+        ) : (
+          <VisitStatusBadge visit={visit} />
+        )}
         <p className="text-[11px] text-muted">
           Окно {visit.time}–{visit.endTime}
         </p>
@@ -102,9 +112,14 @@ export default function MeetingPage() {
             offices={day.schedule?.offices}
             selectedRepresentativeId={user.representativeId}
             selectedVisitId={visit.id}
+            refusedVisitIds={visits.filter(isRefusedVisit).map((item) => item.id)}
             alertVisitIds={alerts
               .filter((alert) => alert.status === 'open')
-              .flatMap((alert) => alert.orderIds)}
+              .flatMap((alert) =>
+                alert.orders
+                  .filter((item) => item.status === 'pending')
+                  .map((item) => item.orderId),
+              )}
             onOpenVisit={(id) => {
               if (
                 visits.some(
@@ -152,7 +167,10 @@ export default function MeetingPage() {
           {!offline && result.error && (
             <QueryFeedback loading={false} error={result.error} retry={result.refetch} />
           )}
-          {!offline && apiConfig.mocking && <VisitActionPanel visit={visit} />}
+          {!offline && !result.error && (
+            <VisitActionPanel key={visit.id} visit={visit} previous={previous} />
+          )}
+          <p className="mt-5 text-xs text-muted">Заявка {visit.number}</p>
         </div>
       </div>
     </section>

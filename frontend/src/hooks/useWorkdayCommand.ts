@@ -63,7 +63,8 @@ export function useWorkdayCommand<TPayload>(
 
     onError: (error) => {
       // После конфликта читаем актуальные права/версию. Само действие заново не применяем.
-      if (error instanceof ApiError && error.status === 409) {
+      if (error instanceof ApiError && (error.status === 409 || error.status === 422)) {
+        lastAttempt.current = null;
         void queryClient.invalidateQueries({ queryKey: ['workday'] });
       }
     },

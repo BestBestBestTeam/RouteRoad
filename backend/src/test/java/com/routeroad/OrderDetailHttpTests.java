@@ -99,7 +99,7 @@ class OrderDetailHttpTests {
         when(orderReader.currentDate(ORDER)).thenReturn(Optional.of(DATE));
         when(orderReader.findOne(eq(ORDER), eq(DATE), anyBoolean(), any())).thenAnswer(call -> Optional.of(view(courier,
                 Boolean.TRUE.equals(call.getArgument(2)) ? List.of("REASSIGN") : List.of())));
-        when(orderReader.actionContext(ORDER,courier,DATE)).thenReturn(new com.routeroad.orders.application.reader.OrderReader.ActionContext(false, false, false));
+        when(orderReader.actionContext(ORDER,courier,DATE)).thenReturn(new com.routeroad.orders.application.reader.OrderReader.ActionContext(false, false, false, false));
         when(orderAlerts.find(any(), any(), any(), anyBoolean(), any())).thenReturn(List.of());
     }
 
@@ -142,7 +142,7 @@ class OrderDetailHttpTests {
 
     @Test void refusedOrderCanBeReadButNoCommandsAreOffered() throws Exception {
         UUID courier=ownCourier();setupOrder(courier);
-        when(orderReader.actionContext(ORDER,courier,DATE)).thenReturn(new com.routeroad.orders.application.reader.OrderReader.ActionContext(true, false, false));
+        when(orderReader.actionContext(ORDER,courier,DATE)).thenReturn(new com.routeroad.orders.application.reader.OrderReader.ActionContext(true, false, false, false));
         mvc.perform(get("/api/orders/"+ORDER).session(login("representative"))).andExpect(status().isOk())
                 .andExpect(jsonPath("$.order.assignment.courier_id").value(courier.toString()))
                 .andExpect(jsonPath("$.order.available_actions").isEmpty());

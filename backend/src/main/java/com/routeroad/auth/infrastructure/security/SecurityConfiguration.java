@@ -60,6 +60,17 @@ public class SecurityConfiguration {
                                                 "/api/orders/*",
                                                 "/api/couriers/*/schedule")
                                         .hasAnyRole("DISPATCHER", "REPRESENTATIVE")
+                                        .requestMatchers(
+                                                org.springframework.http.HttpMethod.POST,
+                                                "/api/orders/*/status",
+                                                "/api/orders/*/delay",
+                                                "/api/orders/*/refusal",
+                                                "/api/couriers/*/refusal")
+                                        .hasRole("REPRESENTATIVE")
+                                        .requestMatchers(
+                                                org.springframework.http.HttpMethod.POST,
+                                                "/api/orders/*/reassignment")
+                                        .hasRole("DISPATCHER")
                                         .anyRequest()
                                         .authenticated())
                 .exceptionHandling(

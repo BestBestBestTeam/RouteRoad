@@ -4,6 +4,7 @@ import { WorkdayMap } from '@/components/map/WorkdayMap';
 import { EmptySchedule } from '@/components/representative/EmptySchedule';
 import { RouteStops } from '@/components/representative/RouteStops';
 import { QueryFeedback } from '@/components/ui/QueryControls';
+import { isRefusedVisit } from '@/utils/workday';
 import { formatServiceDate } from '@/utils/date';
 
 export default function RoutePage() {
@@ -33,6 +34,7 @@ export default function RoutePage() {
                 <div className="min-w-0 lg:sticky lg:top-6">
                   <WorkdayMap
                     visits={data.visits}
+                    refusedVisitIds={data.visits.filter(isRefusedVisit).map((visit) => visit.id)}
                     routes={[data.route]}
                     offices={data.offices}
                     selectedRepresentativeId={data.representative.id}

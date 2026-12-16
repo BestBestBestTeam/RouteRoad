@@ -40,9 +40,7 @@ export function AlertCountdown({
         {label}
       </p>
       <p className="mt-2 text-xs leading-relaxed text-muted">
-        {remaining
-          ? 'Ожидается решение диспетчера.'
-          : 'Срок реакции истёк. Ожидаем автоматическое решение сервера.'}
+        {remaining ? 'Ожидается решение диспетчера.' : 'Срок ручного решения истёк.'}
       </p>
     </div>
   );

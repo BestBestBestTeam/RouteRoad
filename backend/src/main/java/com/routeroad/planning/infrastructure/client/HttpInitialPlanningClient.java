@@ -15,7 +15,8 @@ import tools.jackson.databind.DeserializationFeature;
 import tools.jackson.databind.json.JsonMapper;
 
 /** Только HTTP. Retry и атомарное применение принадлежат существующему worker и InitialPlanningOperation. */
-public final class HttpInitialPlanningClient implements InitialPlanningClient, AutoCloseable {
+public final class HttpInitialPlanningClient
+        implements InitialPlanningClient, ReassignmentClient, AutoCloseable {
     private final HttpClient transport;
     private final RestClient client;
 
@@ -63,9 +64,24 @@ public final class HttpInitialPlanningClient implements InitialPlanningClient, A
     @Override
     public AssignResponse assign(
             AssignRequest request, java.util.UUID scenarioId, java.util.UUID executionToken) {
+        return post("/assign", request, scenarioId, executionToken, AssignResponse.class);
+    }
+
+    @Override
+    public Response reassign(
+            Request request, java.util.UUID scenarioId, java.util.UUID executionToken) {
+        return post("/reassign", request, scenarioId, executionToken, Response.class);
+    }
+
+    private <T> T post(
+            String path,
+            Object request,
+            java.util.UUID scenarioId,
+            java.util.UUID executionToken,
+            Class<T> responseType) {
         try {
             return client.post()
-                    .uri("/assign")
+                    .uri(path)
                     .header("X-Scenario-ID", scenarioId.toString())
                     .header("X-Execution-Token", executionToken.toString())
                     .contentType(MediaType.APPLICATION_JSON)
@@ -95,7 +111,7 @@ public final class HttpInitialPlanningClient implements InitialPlanningClient, A
                                             "PLANNER_UNAVAILABLE",
                                             "Расчётчик маршрутов недоступен");
                                 }
-                                var result = response.bodyTo(AssignResponse.class);
+                                var result = response.bodyTo(responseType);
                                 if (result == null) {
                                     throw invalidResponse();
                                 }

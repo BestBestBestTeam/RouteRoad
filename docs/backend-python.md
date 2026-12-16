@@ -171,6 +171,21 @@ Python читает БД, считает и записывает план.
 
 ### `POST /reassign`
 
+Java-клиент подготовлен для `MANUAL_REASSIGN` и `COURIER_DELAYED`.
+Реализация Python ожидается. Для проверки включают первоначальное планирование
+и `ROUTEROAD_REASSIGNMENT_ENABLED=true`. Заголовки `X-Scenario-ID` и
+`X-Execution-Token`, проверка команды и порядок записи те же, что для `/assign`.
+Для задержки `event.delay_s` передаётся в секундах. Для передачи обязателен
+`event.target_courier_id`. Оба события содержат `courier_id` и один ID в `order_ids`.
+
+В ответе Java ожидает `changed_couriers` как массив UUID всех затронутых представителей,
+в том числе прежнего исполнителя при опустевшем маршруте. В БД нужен полный новый
+набор остановок и назначений по затронутым маршрутам. Для пустого маршрута новые
+строки не нужны. Новые задания без исполнителя в этих двух операциях недопустимы.
+Ручная передача меняет исполнителя только выбранной заявки с причиной
+`MANUAL_DISPATCHER` и `decided_by=DISPATCHER`. При задержке состав встреч сохраняется.
+Версии заявок берутся из текущего состояния, `plan_version` в JSON передаётся строкой.
+
 Запрос: `request_id`, `now`, `algorithm`, `event`. Python читает текущие
 активные маршруты и записывает только изменения.
 
@@ -227,7 +242,7 @@ Python читает исключение пары заявка/представ�
 | Задать модельное время   | `PUT /sim/clock`: `now`, `speed`                                                                               | Симулятор                                      |
 | Загрузить сценарий       | `POST /demo/scenarios`: `date`, необязательный `seed`                                                          | Диспетчер / симулятор с соответствующим правом |
 | Очистить сценарий        | `POST /demo/reset`                                                                                             | Диспетчер / симулятор с соответствующим правом |
-| Сменить статус           | `POST /orders/{id}/status`: `status`, `courier_id`, `occurred_at`, `base_version`; заголовок `Idempotency-Key` | PWA, симулятор                                 |
+| Сменить статус           | `POST /orders/{id}/status`: `status`, `occurred_at`, `base_version`; заголовок `Idempotency-Key` | PWA, симулятор                                 |
 | Отправить позицию        | `POST /couriers/{id}/position`: `lat`, `lon`, `at`                                                             | PWA, симулятор                                 |
 | Отказ от одной заявки    | `POST /orders/{id}/refusal`: `reason`, `occurred_at`, `base_version`; `Idempotency-Key`                        | PWA, симулятор                                 |
 | Задержка                 | `POST /orders/{id}/delay`: `delay_s`, `occurred_at`, `base_version`; `Idempotency-Key`                         | PWA, симулятор                                 |
