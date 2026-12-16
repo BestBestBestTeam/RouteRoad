@@ -54,16 +54,21 @@ compose.yaml требует часть переменных (`?` в синтак
 | `ROUTEROAD_DEMO_SPEED` | Скорость модельного времени; `0` — время стоит (для проверки удобно). |
 | `ROUTEROAD_ORTOOLS_TIME_LIMIT_S` | Лимит CP-SAT на план, секунд. Для 20 заказов хватает `8`; без него ortools может считать дольше, чем ждёт Java (`ROUTEROAD_PLANNING_READ_TIMEOUT`, по умолчанию 60 s). |
 | `ROUTEROAD_CALLBACK_MODE` | `after_response` (по умолчанию) или `before_response`. Для проверки оставьте `after_response`. |
+| `ROUTEROAD_MATRIX` | `haversine` (по умолчанию) — время и расстояние прямой формулой; `osrm` — по реальным дорогам (нужен профиль `osrm`, см. п. 2а). |
+| `ROUTEROAD_OSRM_URL` | Адрес OSRM для расчётчика. По умолчанию `http://osrm:5000` — так и надо внутри compose. |
+| `OSRM_PORT` | Порт OSRM на хосте (по умолчанию `5000`, слушает только `127.0.0.1`). |
 | `ROUTEROAD_DEMO_REPRESENTATIVE_PASSWORD` | Пароль представляемых курьеров — нужен, только если входите от имени курьера. |
 | `BACKEND_PORT` / `ROUTING_PORT` / `DB_PORT` / `FRONTEND_PORT` | Порты на хосте (все, кроме фронтенда, слушают `127.0.0.1`). Если `8081`/`8000`/`5432` заняты — поставьте свободные, например `18081` / `18000` / `15432`, и подставьте их в команды ниже. |
 
-### Две переменные Python, которые compose НЕ пробрасывает
+### Переменные Python в блоке `routing`
 
-`ROUTEROAD_LOG_LEVEL` (по умолчанию `INFO`) и `ROUTEROAD_DB_POOL_TIMEOUT_S`
-(по умолчанию `5` — через столько недоступная БД даёт `503`). В контейнере
-действуют значения по умолчанию: чтобы менять их через `.env`, нужно добавить
-их в `services.routing.environment` в `compose.yaml`. Файл правит тот, за кем
-compose, — сами мы его не меняем. Локально (без Docker) переменные работают.
+`ROUTEROAD_LOG_LEVEL` (по умолчанию `INFO`), `ROUTEROAD_DB_POOL_TIMEOUT_S`
+(по умолчанию `5` — через столько недоступная БД даёт `503`),
+`ROUTEROAD_MATRIX` и `ROUTEROAD_OSRM_URL` уже проброшены из окружения в
+`services.routing.environment` в `compose.yaml`, то есть работают и в
+контейнере. `ROUTEROAD_OSRM_TIMEOUT_S` (таймаут запроса к OSRM, по умолчанию
+`10` с) в блоке `routing` нет: внутри контейнера действует значение по
+умолчанию, а локально (без Docker) переменная работает.
 
 ## 2. Порядок запуска
 
@@ -82,6 +87,46 @@ docker compose ps                 # ждём healthy у всех трёх
 ```bash
 curl -s "http://127.0.0.1:${ROUTING_PORT:-8000}/health"   # {"status":"ok"}
 ```
+
+## 2а. Время и расстояние по реальным дорогам (OSRM)
+
+Проверка проходит и без OSRM — по умолчанию `ROUTEROAD_MATRIX=haversine`. Если
+хочется посмотреть план на настоящих улицах, нужно один раз подготовить граф и
+поднимать систему профилем `osrm`. Данные и образы скачиваются при подготовке
+(565 МиБ выгрузка OSM, всего в `osrm-data/` ≈630 МиБ, папка в `.gitignore`);
+подробности — README, раздел «OSRM».
+
+```bash
+# 1. граф Новосибирска (идемпотентно: повторный запуск — 0 с)
+routing-service/scripts/osrm_prepare.sh                 # Windows: osrm_prepare.ps1
+# 2. вся система вместе с OSRM
+ROUTEROAD_MATRIX=osrm docker compose --profile osrm up -d --build
+docker compose --profile osrm ps                        # osrm должен быть healthy
+```
+
+Проверить сам OSRM (эндпоинта `/status` в osrm-backend v5.26 нет — healthcheck
+тоже дёргает `/table`):
+
+```bash
+curl -s "http://127.0.0.1:${OSRM_PORT:-5000}/table/v1/driving/82.920,55.030;82.979,55.033?annotations=duration,distance"
+# → {"code":"Ok","durations":[[0,492.6],[412.2,0]],"distances":[...]}
+```
+
+Что меняется в проверке:
+
+* в логах `routing` перед строкой `/assign:` появляется строка INFO про матрицу:
+  `матрица osrm: точек=… привязка_макс=…м >100м=… >300м=… запрос=… с
+  пар_без_пути=…`;
+* `total_distance_m` в метриках плана больше, чем при `haversine` (объезд по
+  дорогам вместо прямой), а с ним меняются `violated_windows` и число
+  неназначенных заявок;
+* остановленный OSRM (`docker compose --profile osrm stop osrm`) — `POST
+  /assign` отвечает `503 UNAVAILABLE` с текстом про сервер дорог: прямой
+  формулой отказ не подменяется; то же, если `ROUTEROAD_MATRIX=osrm`, а профиль
+  не поднят;
+* сравнить два плана на одном дне удобно по метрикам `/assign`: пересоздавать
+  сценарий не нужно, достаточно `ROUTEROAD_MATRIX=haversine docker compose
+  --profile osrm up -d routing` и заказать план заново (новый `request_id`).
 
 ## 3. Вход: cookie и CSRF
 

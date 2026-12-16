@@ -31,8 +31,9 @@ from app.callback import (
     MODE_BEFORE_RESPONSE, CallbackSettings, send_plan_ready,
 )
 from app.core.greedy import GreedySolver
+from app.core.model import Problem
 from app.core.ortools_solver import OrToolsSolver
-from app.core.time_matrix import matrix_for
+from app.core.time_matrix import TravelTimeMatrix, matrix_for
 from app.core.validator import validate_solution
 from app.db.plan_check import PlanCheckError, check_plan
 from app.db.reading import (
@@ -41,6 +42,8 @@ from app.db.reading import (
 from app.db.writing import (
     PlanHeaders, PlanRequest, PlanWriteError, PlanWriteResult, write_plan,
 )
+from app.osrm.client import OsrmClient, OsrmUnavailable
+from app.osrm.matrix import build_osrm_matrix, osrm_matrix_enabled
 
 router = APIRouter()
 logger = logging.getLogger("app.api.assign")
@@ -173,6 +176,27 @@ def _ortools_time_limit_s() -> int:
         return ORTOOLS_TIME_LIMIT_DEFAULT_S
 
 
+def _matrix_for(problem: Problem) -> TravelTimeMatrix:
+    """Матрица времени и расстояний: haversine (по умолчанию) или OSRM.
+
+    ROUTEROAD_MATRIX=osrm — таблица на все точки снимка, один раз на расчёт:
+    её же получают солвер и validate_solution (check_plan матрицу не читает и
+    в OSRM не ходит). OsrmMatrix строится и закрывает соединение до расчёта,
+    так что сеть во время солвера не дёргается вовсе. OsrmUnavailable наружу:
+    503, прямой формулой отказ OSRM не подменяется.
+    """
+    if not osrm_matrix_enabled():
+        return matrix_for(problem)
+    with OsrmClient.from_env() as client:
+        matrix = build_osrm_matrix(problem, client)
+    logger.info(
+        "матрица osrm: %s запрос=%.2f с пар_без_пути=%d",
+        matrix.snap_stats.summary(), matrix.request_time_s,
+        matrix.missing_pairs,
+    )
+    return matrix
+
+
 def _out(request_id: UUID, *, plan_version: str, routes_written: int,
          assignments_written: int,
          unassigned: list[tuple[UUID, str, str]],
@@ -253,7 +277,8 @@ def _compute_and_write(
                                  body.algorithm, body.config.speed_kmh)
 
     problem = snapshot.problem
-    matrix = matrix_for(problem)
+    # Одна матрица на весь расчёт: её же видят солвер и validate_solution.
+    matrix = _matrix_for(problem)
     if body.algorithm == "ortools":
         solution = OrToolsSolver(
             time_limit_s=_ortools_time_limit_s()).solve(problem, matrix)
@@ -361,6 +386,11 @@ def post_assign(
     except InvalidSolution:
         return _error(500, "INTERNAL_ERROR",
                       "решение не прошло проверку правил")
+    except OsrmUnavailable as exc:
+        # Дороги посчитать нечем: 503 без подмены матрицы прямой формулой.
+        logger.error("OSRM недоступен, расчёт отменён: %s", exc)
+        return _error(503, "UNAVAILABLE",
+                      "сервер дорог (OSRM) недоступен")
     finally:
         state.finish(body.request_id)
     # 3. План закоммичен и транзакция закрыта — уведомляем Java.
