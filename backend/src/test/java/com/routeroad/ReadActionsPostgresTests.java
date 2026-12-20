@@ -85,8 +85,10 @@ class ReadActionsPostgresTests {
 
     @Test void finishingFirstStopUnlocksNextStopInRouteOrder() {
         var schedule=schedules.get(id(0x200,1),DATE,"repo-representative");
+        // Отказанная первая остановка остаётся в расписании, но не блокирует следующую.
         assertThat(schedule.orders()).extracting(OrderView::id)
-                .startsWith(id(0x300,5),id(0x300,4));
+                .containsExactly(id(0x300,1),id(0x300,5),id(0x300,4),id(0x300,6));
+        assertThat(card(1,"repo-representative").availableActions()).isEmpty();
         jdbc.update("update service_order set status='COMPLETED' where id=?",id(0x300,5));
         assertThat(card(4,"repo-representative").availableActions()).contains("IN_PROGRESS");
         assertThat(scheduled(4,"repo-representative").availableActions()).contains("IN_PROGRESS");

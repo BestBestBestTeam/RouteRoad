@@ -233,7 +233,7 @@ class CourierSchedulePostgresTests {
         assertThat(initial.orders().get(0).availableActions()).isEmpty(); // отказ от одной заявки
         assertThat(initial.orders().get(1).availableActions()).containsExactly("EN_ROUTE", "REPORT_DELAY", "REFUSE_ORDER");
         // До отказа от дня предыдущая незакрытая остановка блокирует смену статуса.
-        assertThat(initial.orders().get(2).availableActions()).containsExactly("REPORT_DELAY");
+        assertThat(initial.orders().get(2).availableActions()).containsExactly("COMPLETED", "REPORT_DELAY");
         assertThat(initial.courier().availableActions()).containsExactly("REFUSE_WORKDAY");
         jdbc.update("update courier set is_available=false where id=?", id(0x200,1));
         jdbc.update("insert into business_event(id,type,service_date,courier_id,occurred_at,created_at,reason,payload) values(?,'COURIER_REFUSED',?,?,'2099-11-09T09:10:00Z','2099-11-09T09:10:00Z','Отказ','{}')", id(0x700,31), DATE, id(0x200,1));

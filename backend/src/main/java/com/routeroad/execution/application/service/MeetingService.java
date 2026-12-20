@@ -25,6 +25,10 @@ public class MeetingService {
     private final BusinessEventWriter events;
     private final ScenarioClockQuery scenario;
     private final MeetingWriter writer;
+    private final com.routeroad.shared.application.interfaces.CommandStore commands;
+    private final com.routeroad.shared.application.CommandDocuments documents;
+    private final com.routeroad.orders.infrastructure.repository.ServiceOrderRepository
+            statusHistory;
 
     public MeetingService(
             AppUserRepository users,
@@ -32,13 +36,19 @@ public class MeetingService {
             CourierScheduleService schedules,
             BusinessEventWriter events,
             ScenarioClockQuery scenario,
-            MeetingWriter writer) {
+            MeetingWriter writer,
+            com.routeroad.shared.application.interfaces.CommandStore commands,
+            com.routeroad.shared.application.CommandDocuments documents,
+            com.routeroad.orders.infrastructure.repository.ServiceOrderRepository statusHistory) {
         this.users = users;
         this.orders = orders;
         this.schedules = schedules;
         this.events = events;
         this.scenario = scenario;
         this.writer = writer;
+        this.commands = commands;
+        this.documents = documents;
+        this.statusHistory = statusHistory;
     }
 
     public LocalDate day() {
@@ -53,8 +63,15 @@ public class MeetingService {
 
     public void validateTime(Instant at, Clock clock) {
         // При паузе все последовательные действия могут иметь одинаковое время.
-        if (!at.atZone(ZoneId.of("Asia/Novosibirsk")).toLocalDate().equals(day())
-                || at.isAfter(clock.now().plusMillis(1))) {
+        boolean valid;
+        try {
+            valid =
+                    at.atZone(ZoneId.of("Asia/Novosibirsk")).toLocalDate().equals(day())
+                            && !at.isAfter(clock.now().plusMillis(1));
+        } catch (DateTimeException outsideCalendar) {
+            valid = false;
+        }
+        if (!valid) {
             throw new CommandException(
                     409, "INVALID_OCCURRED_AT", "Время действия не соответствует модельному дню");
         }
@@ -108,9 +125,54 @@ public class MeetingService {
     }
 
     public Object status(UUID id, Status body, Actor actor, Clock clock, UUID commandId) {
+        return applyStatus(prepareStatus(id, body, actor, clock), body, actor, clock, commandId);
+    }
+
+    /** Все проверки до первого UPDATE: sync может сохранить отказ, не сохранив отклонённое изменение. */
+    public OrderView prepareStatus(UUID id, Status body, Actor actor, Clock clock) {
         var courier = courier(actor);
+        var accessible = statusOrder(id, actor, clock);
         validateTime(body.occurredAt(), clock);
-        var order = check(id, courier, body.baseVersion(), body.status().name(), clock);
+        // Отклонённый предшественник блокирует потомков независимо от успеха соседней ветви.
+        var expectedVersion = expectedVersion(id, body, actor, clock);
+        if (accessible.status() == ServiceOrderStatus.CANCELLED) {
+            if (confirmedBeforeCancellation(accessible, body, actor, clock, expectedVersion)) {
+                return accessible;
+            }
+            throw conflict(accessible, "ORDER_CANCELLED", "Встреча отменена");
+        }
+        var last = statusHistory.lastStatusTime(id, courier, day());
+        if (last != null && body.occurredAt().isBefore(last)) {
+            throw conflict(
+                    current(id, courier, clock),
+                    "INVALID_OCCURRED_AT",
+                    "Время предшествует подтверждённому переходу");
+        }
+        // Первый успешный потомок уже сменил версию. Отказ соседней ветви версию не меняет.
+        return check(id, courier, expectedVersion, body.status().name(), clock);
+    }
+
+    /** Отдельная проверка доступа не возвращает новому/бывшему исполнителю чужую карточку. */
+    public OrderView statusOrder(UUID id, Actor actor, Clock clock) {
+        var courier = courier(actor);
+        var order = orders.findOne(id, day(), false, clock.now()).orElse(null);
+        if (order == null || !order.serviceDate().equals(day())) {
+            throw new CommandException(409, "ORDER_UNAVAILABLE", "Заявка недоступна");
+        }
+        if (order.assignment() == null || !courier.equals(order.assignment().courierId())) {
+            var reason =
+                    statusHistory.wasConfirmedTo(id, courier, day())
+                            ? "ASSIGNMENT_CHANGED"
+                            : "ORDER_UNAVAILABLE";
+            throw new CommandException(409, reason, "Заявка недоступна текущему исполнителю");
+        }
+        return current(id, courier, clock);
+    }
+
+    public Object applyStatus(
+            OrderView order, Status body, Actor actor, Clock clock, UUID commandId) {
+        var id = order.id();
+        var courier = courier(actor);
         writer.change(order, body.status());
         events.append(
                 BusinessEventType.STATUS_CHANGED,
@@ -134,8 +196,80 @@ public class MeetingService {
                                         "before",
                                         order.status().name(),
                                         "after",
-                                        body.status().name()))));
+                                        body.status().name()),
+                                Map.of(
+                                        "field",
+                                        "version",
+                                        "before",
+                                        order.version().toString(),
+                                        "after",
+                                        Long.toString(Math.addExact(order.version(), 1))))));
         return Map.of("result", "APPLIED", "order", current(id, courier, clock), "clock", clock);
+    }
+
+    /** Единственное допустимое изменение после подтверждённого начала — сама отмена.
+     * Writer сравнит версию отменённой заявки, не восстанавливая промежуточный статус. */
+    private boolean confirmedBeforeCancellation(
+            OrderView order, Status body, Actor actor, Clock clock, String expectedVersion) {
+        if (body.status() != ServiceOrderStatus.COMPLETED
+                || !Long.toString(order.version() - 1).equals(expectedVersion)
+                || orders.actionContext(order.id(), order.assignment().courierId(), day())
+                        .orderRefused()) {
+            return false;
+        }
+        var cancelled =
+                statusHistory.confirmedCancellationTime(
+                        order.id(),
+                        order.serviceDate(),
+                        actor.id(),
+                        order.assignment().courierId(),
+                        clock.scenarioId(),
+                        order.assignment().planVersion(),
+                        order.version(),
+                        body.previousActionId());
+        var last = statusHistory.lastStatusTime(order.id(), order.assignment().courierId(), day());
+        return cancelled != null
+                && !cancelled.isAfter(clock.now())
+                && body.occurredAt().isBefore(cancelled)
+                && last != null
+                && !body.occurredAt().isBefore(last);
+    }
+
+    /** Прямой запрос может продолжить уже подтверждённый шаг; это не реализация пакетного sync. */
+    private String expectedVersion(UUID id, Status body, Actor actor, Clock clock) {
+        if (body.previousActionId() == null) {
+            return body.baseVersion();
+        }
+        // Сначала проверяем владение: ошибка цепочки не раскрывает чужую заявку.
+        var order = current(id, courier(actor), clock);
+        var previous =
+                commands.find(actor.id(), body.previousActionId())
+                        .filter(
+                                c ->
+                                        c.type().equals("ORDER_STATUS")
+                                                && c.scenarioId().equals(clock.scenarioId()))
+                        .orElseThrow(
+                                () ->
+                                        conflict(
+                                                order,
+                                                "OFFLINE_CHAIN_INVALID",
+                                                "Предыдущий переход не подтверждён"));
+        var logical = documents.section(previous.request(), "logical");
+        var params = documents.object(logical.get("parameters"));
+        if (!id.toString().equals(String.valueOf(logical.get("target")))
+                || !body.baseVersion().equals(String.valueOf(params.get("base_version")))
+                || body.occurredAt()
+                        .isBefore(Instant.parse(params.get("occurred_at").toString()))) {
+            throw conflict(order, "OFFLINE_CHAIN_INVALID", "Некорректная связь переходов");
+        }
+        if (!previous.terminal()) {
+            throw new CommandException(
+                    503, "TEMPORARY_UNAVAILABLE", "Предыдущий переход ещё выполняется");
+        }
+        if (previous.status() == com.routeroad.shared.domain.ApiCommandStatus.FAILED) {
+            throw conflict(order, "DEPENDENCY_CONFLICT", "Предыдущий переход отклонён");
+        }
+        return previous.result().at("/order/version").asString();
     }
 
     public Object refuse(UUID id, Refusal body, Actor actor, Clock clock, UUID commandId) {

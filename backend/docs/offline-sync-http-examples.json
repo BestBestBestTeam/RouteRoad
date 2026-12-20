@@ -1,0 +1,437 @@
+{
+  "successful_request": {
+    "actions": [
+      {
+        "client_action_id": "b186fbbd-b307-4ac2-9426-d624634af8fa",
+        "order_id": "d8f56413-5be6-428e-98c2-67976142ea7d",
+        "status": "EN_ROUTE",
+        "occurred_at": "2026-11-09T01:00:00Z",
+        "base_version": "2",
+        "previous_action_id": null
+      }
+    ]
+  },
+  "successful_response": {
+    "results": [
+      {
+        "client_action_id": "b186fbbd-b307-4ac2-9426-d624634af8fa",
+        "result": "APPLIED",
+        "order": {
+          "id": "d8f56413-5be6-428e-98c2-67976142ea7d",
+          "number": "RR-20261109-000005",
+          "client_name": "Юлия Фёдорова",
+          "address": "ул. Кутузова, 104",
+          "district": "Заельцовский",
+          "product": "Накопительный счёт",
+          "lat": 55.077128254977985,
+          "lon": 82.8973457960317,
+          "window_from": "2026-11-09T02:47:00Z",
+          "window_to": "2026-11-09T04:47:00Z",
+          "service_duration_s": 900,
+          "status": "EN_ROUTE",
+          "service_date": "2026-11-09",
+          "version": "3",
+          "day_status": "EN_ROUTE",
+          "assignment": {
+            "order_id": "d8f56413-5be6-428e-98c2-67976142ea7d",
+            "courier_id": "28df6ec4-ce4a-4bbd-8241-330b01a9e71f",
+            "route_id": "039a14f1-1e29-41b5-b862-fd4440cec5f8",
+            "plan_version": "4",
+            "source_order_version": "1",
+            "reason_code": "NEAREST",
+            "reason_text": "Юлия Фёдорова (ул. Кутузова, 104): Наименьший прирост времени: Анна Попова, +62 мин к маршруту, окно соблюдено",
+            "decided_by": "SYSTEM",
+            "created_at": "2026-11-09T01:00:00Z",
+            "courier_name": "Анна Попова",
+            "actor": {
+              "id": "325caa48-5bb1-43d8-9d4e-22a92822e698",
+              "name": "Audit Dispatcher",
+              "role": "dispatcher"
+            }
+          },
+          "available_actions": [
+            "ARRIVED",
+            "REPORT_DELAY",
+            "REFUSE_ORDER"
+          ]
+        },
+        "reason": null
+      }
+    ],
+    "clock": {
+      "scenario_id": "6dd9ad39-9ab0-47d2-9229-b862c3325a0f",
+      "now": "2026-11-09T01:00:00Z",
+      "speed": 0.0,
+      "revision": "12"
+    }
+  },
+  "after_restart_request": {
+    "actions": [
+      {
+        "client_action_id": "b186fbbd-b307-4ac2-9426-d624634af8fa",
+        "order_id": "d8f56413-5be6-428e-98c2-67976142ea7d",
+        "status": "EN_ROUTE",
+        "occurred_at": "2026-11-09T01:00:00Z",
+        "base_version": "2",
+        "previous_action_id": null
+      },
+      {
+        "client_action_id": "c4983b5b-aa52-4d51-9d97-97654bac13a4",
+        "order_id": "d8f56413-5be6-428e-98c2-67976142ea7d",
+        "status": "ARRIVED",
+        "occurred_at": "2026-11-09T01:00:00Z",
+        "base_version": "2",
+        "previous_action_id": "b186fbbd-b307-4ac2-9426-d624634af8fa"
+      },
+      {
+        "client_action_id": "f12bf535-80bc-4123-87d2-0bab016388cb",
+        "order_id": "d8f56413-5be6-428e-98c2-67976142ea7d",
+        "status": "IN_PROGRESS",
+        "occurred_at": "2026-11-09T01:00:00Z",
+        "base_version": "2",
+        "previous_action_id": "c4983b5b-aa52-4d51-9d97-97654bac13a4"
+      },
+      {
+        "client_action_id": "91aa5e69-9a35-4cb4-808f-84c28baf5fc8",
+        "order_id": "d8f56413-5be6-428e-98c2-67976142ea7d",
+        "status": "COMPLETED",
+        "occurred_at": "2026-11-09T01:00:00Z",
+        "base_version": "2",
+        "previous_action_id": "f12bf535-80bc-4123-87d2-0bab016388cb"
+      }
+    ]
+  },
+  "after_restart_response": {
+    "results": [
+      {
+        "client_action_id": "b186fbbd-b307-4ac2-9426-d624634af8fa",
+        "result": "DUPLICATE",
+        "order": {
+          "id": "d8f56413-5be6-428e-98c2-67976142ea7d",
+          "number": "RR-20261109-000005",
+          "client_name": "Юлия Фёдорова",
+          "address": "ул. Кутузова, 104",
+          "district": "Заельцовский",
+          "product": "Накопительный счёт",
+          "lat": 55.077128254977985,
+          "lon": 82.8973457960317,
+          "window_from": "2026-11-09T02:47:00Z",
+          "window_to": "2026-11-09T04:47:00Z",
+          "service_duration_s": 900,
+          "status": "COMPLETED",
+          "service_date": "2026-11-09",
+          "version": "6",
+          "day_status": "COMPLETED",
+          "assignment": {
+            "order_id": "d8f56413-5be6-428e-98c2-67976142ea7d",
+            "courier_id": "28df6ec4-ce4a-4bbd-8241-330b01a9e71f",
+            "route_id": "039a14f1-1e29-41b5-b862-fd4440cec5f8",
+            "plan_version": "4",
+            "source_order_version": "1",
+            "reason_code": "NEAREST",
+            "reason_text": "Юлия Фёдорова (ул. Кутузова, 104): Наименьший прирост времени: Анна Попова, +62 мин к маршруту, окно соблюдено",
+            "decided_by": "SYSTEM",
+            "created_at": "2026-11-09T01:00:00Z",
+            "courier_name": "Анна Попова",
+            "actor": {
+              "id": "325caa48-5bb1-43d8-9d4e-22a92822e698",
+              "name": "Audit Dispatcher",
+              "role": "dispatcher"
+            }
+          },
+          "available_actions": []
+        },
+        "reason": null
+      },
+      {
+        "client_action_id": "c4983b5b-aa52-4d51-9d97-97654bac13a4",
+        "result": "DUPLICATE",
+        "order": {
+          "id": "d8f56413-5be6-428e-98c2-67976142ea7d",
+          "number": "RR-20261109-000005",
+          "client_name": "Юлия Фёдорова",
+          "address": "ул. Кутузова, 104",
+          "district": "Заельцовский",
+          "product": "Накопительный счёт",
+          "lat": 55.077128254977985,
+          "lon": 82.8973457960317,
+          "window_from": "2026-11-09T02:47:00Z",
+          "window_to": "2026-11-09T04:47:00Z",
+          "service_duration_s": 900,
+          "status": "COMPLETED",
+          "service_date": "2026-11-09",
+          "version": "6",
+          "day_status": "COMPLETED",
+          "assignment": {
+            "order_id": "d8f56413-5be6-428e-98c2-67976142ea7d",
+            "courier_id": "28df6ec4-ce4a-4bbd-8241-330b01a9e71f",
+            "route_id": "039a14f1-1e29-41b5-b862-fd4440cec5f8",
+            "plan_version": "4",
+            "source_order_version": "1",
+            "reason_code": "NEAREST",
+            "reason_text": "Юлия Фёдорова (ул. Кутузова, 104): Наименьший прирост времени: Анна Попова, +62 мин к маршруту, окно соблюдено",
+            "decided_by": "SYSTEM",
+            "created_at": "2026-11-09T01:00:00Z",
+            "courier_name": "Анна Попова",
+            "actor": {
+              "id": "325caa48-5bb1-43d8-9d4e-22a92822e698",
+              "name": "Audit Dispatcher",
+              "role": "dispatcher"
+            }
+          },
+          "available_actions": []
+        },
+        "reason": null
+      },
+      {
+        "client_action_id": "f12bf535-80bc-4123-87d2-0bab016388cb",
+        "result": "APPLIED",
+        "order": {
+          "id": "d8f56413-5be6-428e-98c2-67976142ea7d",
+          "number": "RR-20261109-000005",
+          "client_name": "Юлия Фёдорова",
+          "address": "ул. Кутузова, 104",
+          "district": "Заельцовский",
+          "product": "Накопительный счёт",
+          "lat": 55.077128254977985,
+          "lon": 82.8973457960317,
+          "window_from": "2026-11-09T02:47:00Z",
+          "window_to": "2026-11-09T04:47:00Z",
+          "service_duration_s": 900,
+          "status": "COMPLETED",
+          "service_date": "2026-11-09",
+          "version": "6",
+          "day_status": "COMPLETED",
+          "assignment": {
+            "order_id": "d8f56413-5be6-428e-98c2-67976142ea7d",
+            "courier_id": "28df6ec4-ce4a-4bbd-8241-330b01a9e71f",
+            "route_id": "039a14f1-1e29-41b5-b862-fd4440cec5f8",
+            "plan_version": "4",
+            "source_order_version": "1",
+            "reason_code": "NEAREST",
+            "reason_text": "Юлия Фёдорова (ул. Кутузова, 104): Наименьший прирост времени: Анна Попова, +62 мин к маршруту, окно соблюдено",
+            "decided_by": "SYSTEM",
+            "created_at": "2026-11-09T01:00:00Z",
+            "courier_name": "Анна Попова",
+            "actor": {
+              "id": "325caa48-5bb1-43d8-9d4e-22a92822e698",
+              "name": "Audit Dispatcher",
+              "role": "dispatcher"
+            }
+          },
+          "available_actions": []
+        },
+        "reason": null
+      },
+      {
+        "client_action_id": "91aa5e69-9a35-4cb4-808f-84c28baf5fc8",
+        "result": "APPLIED",
+        "order": {
+          "id": "d8f56413-5be6-428e-98c2-67976142ea7d",
+          "number": "RR-20261109-000005",
+          "client_name": "Юлия Фёдорова",
+          "address": "ул. Кутузова, 104",
+          "district": "Заельцовский",
+          "product": "Накопительный счёт",
+          "lat": 55.077128254977985,
+          "lon": 82.8973457960317,
+          "window_from": "2026-11-09T02:47:00Z",
+          "window_to": "2026-11-09T04:47:00Z",
+          "service_duration_s": 900,
+          "status": "COMPLETED",
+          "service_date": "2026-11-09",
+          "version": "6",
+          "day_status": "COMPLETED",
+          "assignment": {
+            "order_id": "d8f56413-5be6-428e-98c2-67976142ea7d",
+            "courier_id": "28df6ec4-ce4a-4bbd-8241-330b01a9e71f",
+            "route_id": "039a14f1-1e29-41b5-b862-fd4440cec5f8",
+            "plan_version": "4",
+            "source_order_version": "1",
+            "reason_code": "NEAREST",
+            "reason_text": "Юлия Фёдорова (ул. Кутузова, 104): Наименьший прирост времени: Анна Попова, +62 мин к маршруту, окно соблюдено",
+            "decided_by": "SYSTEM",
+            "created_at": "2026-11-09T01:00:00Z",
+            "courier_name": "Анна Попова",
+            "actor": {
+              "id": "325caa48-5bb1-43d8-9d4e-22a92822e698",
+              "name": "Audit Dispatcher",
+              "role": "dispatcher"
+            }
+          },
+          "available_actions": []
+        },
+        "reason": null
+      }
+    ],
+    "clock": {
+      "scenario_id": "6dd9ad39-9ab0-47d2-9229-b862c3325a0f",
+      "now": "2026-11-09T01:00:00Z",
+      "speed": 0.0,
+      "revision": "12"
+    }
+  },
+  "conflict_request": {
+    "actions": [
+      {
+        "client_action_id": "c02fc15c-352e-41fd-9f02-965d45981829",
+        "order_id": "ab9099a4-35a2-40ae-9af3-05535ec42e08",
+        "status": "EN_ROUTE",
+        "occurred_at": "2026-11-09T01:00:00Z",
+        "base_version": "2",
+        "previous_action_id": null
+      },
+      {
+        "client_action_id": "b6cf8605-0d4c-41c5-a059-af14688d3d11",
+        "order_id": "ab9099a4-35a2-40ae-9af3-05535ec42e08",
+        "status": "ARRIVED",
+        "occurred_at": "2026-11-09T01:00:00Z",
+        "base_version": "2",
+        "previous_action_id": "c02fc15c-352e-41fd-9f02-965d45981829"
+      }
+    ]
+  },
+  "conflict_response": {
+    "results": [
+      {
+        "client_action_id": "c02fc15c-352e-41fd-9f02-965d45981829",
+        "result": "CONFLICT",
+        "order": {
+          "id": "ab9099a4-35a2-40ae-9af3-05535ec42e08",
+          "number": "RR-20261109-000004",
+          "client_name": "Павел Морозов",
+          "address": "ул. Советская, 78",
+          "district": "Кировский",
+          "product": "Дебетовая карта",
+          "lat": 54.93207202963795,
+          "lon": 82.97149552512595,
+          "window_from": "2026-11-09T03:23:00Z",
+          "window_to": "2026-11-09T05:23:00Z",
+          "service_duration_s": 1500,
+          "status": "ASSIGNED",
+          "service_date": "2026-11-09",
+          "version": "3",
+          "day_status": "ASSIGNED",
+          "assignment": {
+            "order_id": "ab9099a4-35a2-40ae-9af3-05535ec42e08",
+            "courier_id": "28df6ec4-ce4a-4bbd-8241-330b01a9e71f",
+            "route_id": "039a14f1-1e29-41b5-b862-fd4440cec5f8",
+            "plan_version": "4",
+            "source_order_version": "1",
+            "reason_code": "FREE_WINDOW",
+            "reason_text": "Павел Морозов (ул. Советская, 78): Вставка в маршрут: Анна Попова, +59 мин к маршруту, окно соблюдено",
+            "decided_by": "SYSTEM",
+            "created_at": "2026-11-09T01:00:00Z",
+            "courier_name": "Анна Попова",
+            "actor": {
+              "id": "325caa48-5bb1-43d8-9d4e-22a92822e698",
+              "name": "Audit Dispatcher",
+              "role": "dispatcher"
+            }
+          },
+          "available_actions": [
+            "EN_ROUTE",
+            "REPORT_DELAY",
+            "REFUSE_ORDER"
+          ]
+        },
+        "reason": "VERSION_CONFLICT"
+      },
+      {
+        "client_action_id": "b6cf8605-0d4c-41c5-a059-af14688d3d11",
+        "result": "CONFLICT",
+        "order": {
+          "id": "ab9099a4-35a2-40ae-9af3-05535ec42e08",
+          "number": "RR-20261109-000004",
+          "client_name": "Павел Морозов",
+          "address": "ул. Советская, 78",
+          "district": "Кировский",
+          "product": "Дебетовая карта",
+          "lat": 54.93207202963795,
+          "lon": 82.97149552512595,
+          "window_from": "2026-11-09T03:23:00Z",
+          "window_to": "2026-11-09T05:23:00Z",
+          "service_duration_s": 1500,
+          "status": "ASSIGNED",
+          "service_date": "2026-11-09",
+          "version": "3",
+          "day_status": "ASSIGNED",
+          "assignment": {
+            "order_id": "ab9099a4-35a2-40ae-9af3-05535ec42e08",
+            "courier_id": "28df6ec4-ce4a-4bbd-8241-330b01a9e71f",
+            "route_id": "039a14f1-1e29-41b5-b862-fd4440cec5f8",
+            "plan_version": "4",
+            "source_order_version": "1",
+            "reason_code": "FREE_WINDOW",
+            "reason_text": "Павел Морозов (ул. Советская, 78): Вставка в маршрут: Анна Попова, +59 мин к маршруту, окно соблюдено",
+            "decided_by": "SYSTEM",
+            "created_at": "2026-11-09T01:00:00Z",
+            "courier_name": "Анна Попова",
+            "actor": {
+              "id": "325caa48-5bb1-43d8-9d4e-22a92822e698",
+              "name": "Audit Dispatcher",
+              "role": "dispatcher"
+            }
+          },
+          "available_actions": [
+            "EN_ROUTE",
+            "REPORT_DELAY",
+            "REFUSE_ORDER"
+          ]
+        },
+        "reason": "DEPENDENCY_CONFLICT"
+      }
+    ],
+    "clock": {
+      "scenario_id": "6dd9ad39-9ab0-47d2-9229-b862c3325a0f",
+      "now": "2026-11-09T01:00:00Z",
+      "speed": 0.0,
+      "revision": "12"
+    }
+  },
+  "conflict_history": {
+    "items": [
+      {
+        "id": "5cea5039-933a-4dbe-9965-b95d3cd34cee",
+        "type": "sync_conflict",
+        "created_at": "2026-11-09T01:00:00Z",
+        "actor": {
+          "id": "febdbbb2-0090-4999-8bf3-d0a4ac4c95ed",
+          "name": "Анна Попова",
+          "role": "representative"
+        },
+        "order_id": "ab9099a4-35a2-40ae-9af3-05535ec42e08",
+        "alert_id": null,
+        "title": "Офлайн-действие отклонено",
+        "description": "DEPENDENCY_CONFLICT; Код причины: DEPENDENCY_CONFLICT; Действия: b6cf8605-0d4c-41c5-a059-af14688d3d11; Команды: 1c60e26f-66d0-4b6c-9c39-c2d2f88522fa",
+        "reason": "DEPENDENCY_CONFLICT",
+        "changes": []
+      },
+      {
+        "id": "9288871d-b915-4373-ad73-c3b4e7c520ea",
+        "type": "sync_conflict",
+        "created_at": "2026-11-09T01:00:00Z",
+        "actor": {
+          "id": "febdbbb2-0090-4999-8bf3-d0a4ac4c95ed",
+          "name": "Анна Попова",
+          "role": "representative"
+        },
+        "order_id": "ab9099a4-35a2-40ae-9af3-05535ec42e08",
+        "alert_id": null,
+        "title": "Офлайн-действие отклонено",
+        "description": "VERSION_CONFLICT; Код причины: VERSION_CONFLICT; Действия: c02fc15c-352e-41fd-9f02-965d45981829; Команды: 9d7ba386-f1f1-4728-adc0-9639c3a88190",
+        "reason": "VERSION_CONFLICT",
+        "changes": []
+      }
+    ],
+    "total": 2,
+    "page": 1,
+    "page_size": 100,
+    "clock": {
+      "scenario_id": "6dd9ad39-9ab0-47d2-9229-b862c3325a0f",
+      "now": "2026-11-09T01:00:00Z",
+      "speed": 0.0,
+      "revision": "12"
+    }
+  }
+}

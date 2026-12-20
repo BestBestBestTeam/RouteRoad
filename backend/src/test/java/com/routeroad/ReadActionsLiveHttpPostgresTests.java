@@ -258,6 +258,11 @@ class ReadActionsLiveHttpPostgresTests {
                             : (switch(table) { case "route_stop" -> "route_id"; case "assignment" -> "order_id";
                                 case "alert_order" -> "alert_id"; case "scenario_state" -> "scenario_id"; default -> "id"; })
                                 + "::text like 'a0f8d%'";
+                    // Случайные ID новых событий и квитанций принадлежат только авторам фикстуры.
+                    // События удаляются после алертов, команды — до аккаунтов: сохраняем порядок FK.
+                    if (table.equals("business_event") || table.equals("api_command")) {
+                        where = "(" + where + ") or actor_id in (select id from app_user where id::text like 'a0f8d%')";
+                    }
                     jdbc.update("delete from "+table+" where "+where);
                 }
             });
