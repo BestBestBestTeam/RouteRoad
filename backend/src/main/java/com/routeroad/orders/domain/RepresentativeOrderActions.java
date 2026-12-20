@@ -33,7 +33,7 @@ public final class RepresentativeOrderActions {
                     case IN_PROGRESS -> List.of("COMPLETED", "REPORT_DELAY");
                     default -> List.of();
                 };
-        return blockedByPrevious
+        return blockedByPrevious && status != ServiceOrderStatus.IN_PROGRESS
                 ? actions.stream()
                         .filter(a -> a.equals("REPORT_DELAY") || a.equals("REFUSE_ORDER"))
                         .toList()

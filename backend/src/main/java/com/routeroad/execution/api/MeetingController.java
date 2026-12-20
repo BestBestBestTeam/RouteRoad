@@ -32,6 +32,7 @@ public class MeetingController {
                     @JsonDeserialize(using = DecimalVersion.class)
                     @Pattern(regexp = "[1-9][0-9]{0,18}")
                     String baseVersion,
+            @JsonProperty("previous_action_id") UUID previousActionId,
             @Size(max = 500) String reason) {}
 
     public record Refusal(
@@ -70,12 +71,17 @@ public class MeetingController {
     private final BusinessCommandService commands;
     private final CommandDocuments documents;
     private final MeetingService meetings;
+    private final com.routeroad.execution.application.service.StatusCommandService statuses;
 
     public MeetingController(
-            BusinessCommandService commands, CommandDocuments documents, MeetingService meetings) {
+            BusinessCommandService commands,
+            CommandDocuments documents,
+            MeetingService meetings,
+            com.routeroad.execution.application.service.StatusCommandService statuses) {
         this.commands = commands;
         this.documents = documents;
         this.meetings = meetings;
+        this.statuses = statuses;
     }
 
     private LogicalCommand command(String type, UUID scenario, UUID id, Object body) {
@@ -89,11 +95,7 @@ public class MeetingController {
             @RequestHeader("X-Scenario-ID") UUID scenario,
             @RequestHeader("Idempotency-Key") UUID key,
             @AuthenticationPrincipal AccountPrincipal user) {
-        return commands.immediate(
-                user.accountId(),
-                key,
-                command("ORDER_STATUS", scenario, id, body),
-                (actor, clock, commandId) -> meetings.status(id, body, actor, clock, commandId));
+        return statuses.online(user.accountId(), key, scenario, id, body);
     }
 
     @PostMapping("/orders/{id}/refusal")

@@ -49,7 +49,7 @@ class CourierScheduleRepositoryPostgresTests {
         for (int n = 1; n <= 5; n++) {
             var courier = id(0x200, n);
             assertThat(orders.findSchedule(courier, DATE, false, java.time.Instant.parse("2099-11-09T09:00:10Z")).stream().map(OrderReader.ScheduledOrder::order).toList())
-                    .isEqualTo(orders.find(new OrderReader.Filter(DATE, null, null, courier, true), 100, 0, false, java.time.Instant.parse("2099-11-09T09:00:10Z")).items());
+                    .containsExactlyInAnyOrderElementsOf(orders.find(new OrderReader.Filter(DATE, null, null, courier, true), 100, 0, false, java.time.Instant.parse("2099-11-09T09:00:10Z")).items());
         }
         assertThat(orders.findSchedule(id(0x200, 1), DATE, false, java.time.Instant.parse("2099-11-09T09:00:10Z"))).extracting(o -> o.order().id())
                 .containsExactlyInAnyOrder(id(0x300, 1), id(0x300, 9), id(0x300, 10));

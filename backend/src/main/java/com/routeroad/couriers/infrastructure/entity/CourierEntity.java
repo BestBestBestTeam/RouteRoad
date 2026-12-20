@@ -107,6 +107,12 @@ public class CourierEntity {
         return positionAt;
     }
 
+    public void updatePosition(com.routeroad.shared.api.dto.Position position) {
+        this.positionLat = position.lat();
+        this.positionLon = position.lon();
+        this.positionAt = position.at();
+    }
+
     public Boolean getAvailable() {
         return available;
     }

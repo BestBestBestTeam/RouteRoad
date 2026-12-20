@@ -108,6 +108,7 @@ class InitialPlanningPostgresTests {
     @Autowired ScenarioMutationGuard guard;
     @Autowired ScenarioWriter writer;
     @Autowired ScenarioClockQuery clocks;
+    @Autowired ScenarioClockService clockChanges;
     @Autowired PlatformTransactionManager transactions;
     @Autowired AccountService accounts;
     @MockitoSpyBean BusinessEventWriter events;
@@ -618,6 +619,114 @@ class InitialPlanningPostgresTests {
         var outcome=operation(UUID.fromString(accepted.get("operation_id").asString()));
         assertThat(outcome.at("/result/eta_recalculated").asBoolean()).as(outcome.toString()).isTrue();
         assertThat(outcome.at("/result/alert_id").asString()).isEqualTo(jdbc.queryForObject("select id::text from alert",String.class));
+    }
+
+    @Test void positionIsOwnedMonotonicAndVisibleInExistingGets() throws Exception {
+        prepareMeeting();
+        UUID courier=input.couriers().getFirst().id();
+        var headers=new HashMap<>(Map.of("X-CSRF-Token",csrf,"X-Scenario-ID",generation.toString(),
+                "Idempotency-Key",UUID.randomUUID().toString()));
+        var path="/api/couriers/"+courier+"/position";
+        var body=JSON.writeValueAsString(Map.of("lat",55.1,"lon",82.9,"at",NOW));
+        send("POST",path,body,headers,204);
+        send("POST",path,body,headers,204);
+        headers.put("Idempotency-Key",UUID.randomUUID().toString());
+        send("POST",path,JSON.writeValueAsString(Map.of("lat",54.0,"lon",81.0,"at",NOW.minusSeconds(1))),headers,204);
+        var schedule=JSON.readTree(send("GET","/api/couriers/"+courier+"/schedule",null,Map.of(),200).body());
+        assertThat(schedule.at("/courier/position/lat").asDouble()).isEqualTo(55.1);
+        assertThat(schedule.at("/courier/position/at").asString()).isEqualTo(NOW.toString());
+        headers.put("Idempotency-Key",UUID.randomUUID().toString());
+        send("POST","/api/couriers/"+UUID.randomUUID()+"/position",body,headers,403);
+        send("POST",path,JSON.writeValueAsString(Map.of("lat",91,"lon",82,"at",NOW)),headers,400);
+        send("POST",path,JSON.writeValueAsString(Map.of("lat",55,"lon",82,"at",NOW.plusSeconds(5))),headers,409);
+        var badGeneration=new HashMap<>(headers); badGeneration.put("X-Scenario-ID",UUID.randomUUID().toString());
+        send("POST",path,body,badGeneration,409);
+        send("POST",path,body,Map.of("X-Scenario-ID",generation.toString(),"Idempotency-Key",UUID.randomUUID().toString()),403);
+        switchLogin("planning-dispatcher");
+        var list=JSON.readTree(send("GET","/api/couriers",null,Map.of(),200).body());
+        assertThat(list.at("/items/0/position/lat").asDouble()).isEqualTo(55.1);
+        var map=JSON.readTree(send("GET","/api/workday/map",null,Map.of(),200).body());
+        assertThat(map.at("/couriers/0/position/lon").asDouble()).isEqualTo(82.9);
+        headers.put("X-CSRF-Token",csrf);
+        send("POST",path,body,headers,403);
+        browser.close(); browser=HttpClient.newBuilder().cookieHandler(new CookieManager(null,CookiePolicy.ACCEPT_ALL)).build();
+        var anonymous=send("GET","/api/me",null,Map.of(),401);
+        headers.put("X-CSRF-Token",anonymous.headers().firstValue("X-CSRF-Token").orElseThrow());
+        send("POST",path,body,headers,401);
+    }
+
+    @Test void directStatusKeepsPredecessorInIdempotencyAndDoesNotMaskOtherChanges() throws Exception {
+        var path=prepareMeeting()+"status";
+        UUID previous=UUID.randomUUID(), next=UUID.randomUUID();
+        post(path,Map.of("status","EN_ROUTE","occurred_at",NOW,"base_version","2"),previous,200);
+        var linked=Map.of("status","ARRIVED","occurred_at",NOW,"base_version","2","previous_action_id",previous);
+        assertThat(post(path,linked,next,200).at("/order/version").asString()).isEqualTo("4");
+        assertThat(post(path,linked,next,200).get("result").asString()).isEqualTo("DUPLICATE");
+        var modified=new HashMap<String,Object>(linked);modified.put("previous_action_id",UUID.randomUUID());
+        assertThat(post(path,modified,next,409).at("/error/code").asString()).isEqualTo("IDEMPOTENCY_KEY_REUSED");
+        assertThat(post(path,modified,UUID.randomUUID(),409).at("/error/code").asString()).isEqualTo("OFFLINE_CHAIN_INVALID");
+        jdbc.update("update service_order set version=version+1 where id=?",input.orders().getFirst().id());
+        assertThat(post(path,Map.of("status","IN_PROGRESS","occurred_at",NOW,"base_version","2","previous_action_id",next),UUID.randomUUID(),409)
+                .at("/error/code").asString()).isEqualTo("VERSION_CONFLICT");
+    }
+
+    @Test void individualRefusalKeepsOwnershipButBlocksActionsAndIsIdempotent() throws Exception {
+        String path=prepareMeeting();
+        UUID key=UUID.randomUUID();
+        var body=Map.of("reason","Невозможно приехать","occurred_at",NOW,"base_version","2");
+        var response=post(path+"refusal",body,key,200);
+        var replay=post(path+"refusal",body,key,200);
+        assertThat(replay).isEqualTo(response);
+        assertThat(count("alert")).isEqualTo(1);
+        assertThat(count("alert_order")).isEqualTo(1);
+        var card=JSON.readTree(send("GET","/api/"+path.substring(0,path.length()-1),null,Map.of(),200).body());
+        assertThat(card.at("/order/available_actions").size()).isZero();
+        assertThat(card.at("/order/assignment/courier_id").asString()).isEqualTo(input.couriers().getFirst().id().toString());
+        assertThat(post(path+"status",Map.of("status","EN_ROUTE","occurred_at",NOW,"base_version","3"),UUID.randomUUID(),409)
+                .at("/error/code").asString()).isEqualTo("REFUSAL_ALREADY_ACCEPTED");
+        assertThat(jdbc.queryForObject("select deadline_at-created_at=interval '10 minutes' from alert",Boolean.class)).isTrue();
+    }
+
+    @Test void eventFailureRollsBackStatusVersionAndCommandReceipt() throws Exception {
+        String path=prepareMeeting();
+        long before=count("api_command");
+        doThrow(new com.routeroad.shared.application.exception.CommandException(409,"CONFLICT","Тестовый отказ записи события"))
+                .when(org.springframework.test.util.AopTestUtils.<BusinessEventWriter>getUltimateTargetObject(events)).append(eq(BusinessEventType.STATUS_CHANGED),any(),any(),any(),any(),any(),any(),any(),any());
+        post(path+"status",Map.of("status","EN_ROUTE","occurred_at",NOW,"base_version","2"),UUID.randomUUID(),409);
+        assertThat(jdbc.queryForObject("select version from service_order where id=?",Long.class,input.orders().getFirst().id())).isEqualTo(2);
+        assertThat(jdbc.queryForObject("select status from service_order where id=?",String.class,input.orders().getFirst().id())).isEqualTo("ASSIGNED");
+        assertThat(count("api_command")).isEqualTo(before);
+        assertThat(jdbc.queryForObject("select count(*) from business_event where type='STATUS_CHANGED'",Integer.class)).isZero();
+    }
+
+    @Test void clockSpeedUsesPersistedAnchorsAndRequiresCurrentDispatcher() throws Exception {
+        var original=clocks.get(null).orElseThrow().clock();
+        var running=clockChanges.changeSpeed(dispatcher,generation,2);
+        assertThat(running.now()).isEqualTo(original.now());
+        assertThat(running.revision()).isEqualTo(original.revision()+1);
+        jdbc.update("update scenario_state set real_anchor_at=real_anchor_at-interval '5 seconds'");
+        var paused=clockChanges.changeSpeed(dispatcher,generation,0);
+        assertThat(paused.now()).isAfterOrEqualTo(NOW.plusSeconds(10));
+        assertThat(clocks.get(null).orElseThrow().clock().now()).isEqualTo(paused.now());
+        assertThat(clockChanges.changeSpeed(dispatcher,generation,0).revision()).isEqualTo(paused.revision());
+        assertThatThrownBy(()->clockChanges.changeSpeed(dispatcher,UUID.randomUUID(),1))
+                .isInstanceOf(com.routeroad.shared.application.exception.CommandException.class);
+        assertThatThrownBy(()->clockChanges.changeSpeed(dispatcher,generation,Double.NaN))
+                .isInstanceOf(com.routeroad.shared.application.exception.CommandException.class);
+        var courier=input.couriers().getFirst().id();
+        accounts.register(generation,"clock-representative",password,"Представитель",courier);
+        UUID rep=jdbc.queryForObject("select id from app_user where login='clock-representative'",UUID.class);
+        assertThatThrownBy(()->clockChanges.changeSpeed(rep,generation,1))
+                .isInstanceOf(com.routeroad.shared.application.exception.CommandException.class);
+        assertThat(jdbc.queryForObject("select speed from scenario_state",Double.class)).isZero();
+    }
+
+    @ParameterizedTest @ValueSource(strings={"[]","[[1,2]]","[[181,0],[1,2]]","[[1,91],[2,3]]","[[1],[2,3]]","[[1,2,3],[2,3]]","[[null,2],[2,3]]","[[\"1\",2],[2,3]]","[{},[1,2]]","{}"})
+    void v6RejectsMalformedRoadCoordinates(String value) throws Exception {
+        start(UUID.randomUUID(),"greedy",202); execute();
+        assertThatThrownBy(()->jdbc.update("update route set road_coordinates=cast(? as jsonb)",value))
+                .isInstanceOf(org.springframework.dao.DataAccessException.class);
+        assertThat(jdbc.queryForObject("select count(*) from route where road_coordinates is not null",Integer.class)).isZero();
     }
 
     @Test void productionWorkerRunsSavedPendingPlanningCommand() throws Exception {

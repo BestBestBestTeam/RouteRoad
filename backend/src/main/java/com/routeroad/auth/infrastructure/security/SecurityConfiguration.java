@@ -62,9 +62,11 @@ public class SecurityConfiguration {
                                         .hasAnyRole("DISPATCHER", "REPRESENTATIVE")
                                         .requestMatchers(
                                                 org.springframework.http.HttpMethod.POST,
+                                                "/api/sync",
                                                 "/api/orders/*/status",
                                                 "/api/orders/*/delay",
                                                 "/api/orders/*/refusal",
+                                                "/api/couriers/*/position",
                                                 "/api/couriers/*/refusal")
                                         .hasRole("REPRESENTATIVE")
                                         .requestMatchers(

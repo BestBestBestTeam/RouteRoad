@@ -1,0 +1,396 @@
+{
+  "branches": {
+    "results": [
+      {
+        "client_action_id": "5df840cc-aa4c-44a3-ae1c-838eb538a1b8",
+        "result": "APPLIED",
+        "order": {
+          "id": "92ab8916-e9f4-3aa6-b5d4-f7041b41114b",
+          "number": "RR-20991109-000004",
+          "client_name": "Клиент 1",
+          "address": "Адрес 1",
+          "district": null,
+          "product": "Карта",
+          "lat": 55.0,
+          "lon": 82.0,
+          "window_from": "2099-11-09T03:00:00Z",
+          "window_to": "2099-11-09T05:00:00Z",
+          "service_duration_s": 600,
+          "status": "COMPLETED",
+          "service_date": "2099-11-09",
+          "version": "9",
+          "day_status": "COMPLETED",
+          "assignment": {
+            "order_id": "92ab8916-e9f4-3aa6-b5d4-f7041b41114b",
+            "courier_id": "43df3a3c-66b7-3c2b-a6a6-2ef03440c1f6",
+            "route_id": "f05dbd27-009d-451c-b9b0-b294fb9b0ccd",
+            "plan_version": "16",
+            "source_order_version": "1",
+            "reason_code": "NEAREST",
+            "reason_text": "Тестовое назначение",
+            "decided_by": "SYSTEM",
+            "created_at": "2099-11-09T05:00:00Z",
+            "courier_name": "Представитель A",
+            "actor": {
+              "id": "348d9f56-34db-4ea2-af9b-9c156d57f916",
+              "name": "Диспетчер",
+              "role": "dispatcher"
+            }
+          },
+          "available_actions": []
+        },
+        "reason": null
+      },
+      {
+        "client_action_id": "52b7c602-e649-4b9a-ba08-1de12de56b48",
+        "result": "APPLIED",
+        "order": {
+          "id": "92ab8916-e9f4-3aa6-b5d4-f7041b41114b",
+          "number": "RR-20991109-000004",
+          "client_name": "Клиент 1",
+          "address": "Адрес 1",
+          "district": null,
+          "product": "Карта",
+          "lat": 55.0,
+          "lon": 82.0,
+          "window_from": "2099-11-09T03:00:00Z",
+          "window_to": "2099-11-09T05:00:00Z",
+          "service_duration_s": 600,
+          "status": "COMPLETED",
+          "service_date": "2099-11-09",
+          "version": "9",
+          "day_status": "COMPLETED",
+          "assignment": {
+            "order_id": "92ab8916-e9f4-3aa6-b5d4-f7041b41114b",
+            "courier_id": "43df3a3c-66b7-3c2b-a6a6-2ef03440c1f6",
+            "route_id": "f05dbd27-009d-451c-b9b0-b294fb9b0ccd",
+            "plan_version": "16",
+            "source_order_version": "1",
+            "reason_code": "NEAREST",
+            "reason_text": "Тестовое назначение",
+            "decided_by": "SYSTEM",
+            "created_at": "2099-11-09T05:00:00Z",
+            "courier_name": "Представитель A",
+            "actor": {
+              "id": "348d9f56-34db-4ea2-af9b-9c156d57f916",
+              "name": "Диспетчер",
+              "role": "dispatcher"
+            }
+          },
+          "available_actions": []
+        },
+        "reason": null
+      },
+      {
+        "client_action_id": "1939b683-88e3-4547-81d3-a556ce8dca4a",
+        "result": "CONFLICT",
+        "order": {
+          "id": "92ab8916-e9f4-3aa6-b5d4-f7041b41114b",
+          "number": "RR-20991109-000004",
+          "client_name": "Клиент 1",
+          "address": "Адрес 1",
+          "district": null,
+          "product": "Карта",
+          "lat": 55.0,
+          "lon": 82.0,
+          "window_from": "2099-11-09T03:00:00Z",
+          "window_to": "2099-11-09T05:00:00Z",
+          "service_duration_s": 600,
+          "status": "COMPLETED",
+          "service_date": "2099-11-09",
+          "version": "9",
+          "day_status": "COMPLETED",
+          "assignment": {
+            "order_id": "92ab8916-e9f4-3aa6-b5d4-f7041b41114b",
+            "courier_id": "43df3a3c-66b7-3c2b-a6a6-2ef03440c1f6",
+            "route_id": "f05dbd27-009d-451c-b9b0-b294fb9b0ccd",
+            "plan_version": "16",
+            "source_order_version": "1",
+            "reason_code": "NEAREST",
+            "reason_text": "Тестовое назначение",
+            "decided_by": "SYSTEM",
+            "created_at": "2099-11-09T05:00:00Z",
+            "courier_name": "Представитель A",
+            "actor": {
+              "id": "348d9f56-34db-4ea2-af9b-9c156d57f916",
+              "name": "Диспетчер",
+              "role": "dispatcher"
+            }
+          },
+          "available_actions": []
+        },
+        "reason": "VERSION_CONFLICT"
+      },
+      {
+        "client_action_id": "70c7fb1d-6bc7-4a81-8ae9-1c1996f71564",
+        "result": "CONFLICT",
+        "order": {
+          "id": "92ab8916-e9f4-3aa6-b5d4-f7041b41114b",
+          "number": "RR-20991109-000004",
+          "client_name": "Клиент 1",
+          "address": "Адрес 1",
+          "district": null,
+          "product": "Карта",
+          "lat": 55.0,
+          "lon": 82.0,
+          "window_from": "2099-11-09T03:00:00Z",
+          "window_to": "2099-11-09T05:00:00Z",
+          "service_duration_s": 600,
+          "status": "COMPLETED",
+          "service_date": "2099-11-09",
+          "version": "9",
+          "day_status": "COMPLETED",
+          "assignment": {
+            "order_id": "92ab8916-e9f4-3aa6-b5d4-f7041b41114b",
+            "courier_id": "43df3a3c-66b7-3c2b-a6a6-2ef03440c1f6",
+            "route_id": "f05dbd27-009d-451c-b9b0-b294fb9b0ccd",
+            "plan_version": "16",
+            "source_order_version": "1",
+            "reason_code": "NEAREST",
+            "reason_text": "Тестовое назначение",
+            "decided_by": "SYSTEM",
+            "created_at": "2099-11-09T05:00:00Z",
+            "courier_name": "Представитель A",
+            "actor": {
+              "id": "348d9f56-34db-4ea2-af9b-9c156d57f916",
+              "name": "Диспетчер",
+              "role": "dispatcher"
+            }
+          },
+          "available_actions": []
+        },
+        "reason": "DEPENDENCY_CONFLICT"
+      },
+      {
+        "client_action_id": "e2f97398-591b-464e-b5a8-990ec7b2d824",
+        "result": "APPLIED",
+        "order": {
+          "id": "92ab8916-e9f4-3aa6-b5d4-f7041b41114b",
+          "number": "RR-20991109-000004",
+          "client_name": "Клиент 1",
+          "address": "Адрес 1",
+          "district": null,
+          "product": "Карта",
+          "lat": 55.0,
+          "lon": 82.0,
+          "window_from": "2099-11-09T03:00:00Z",
+          "window_to": "2099-11-09T05:00:00Z",
+          "service_duration_s": 600,
+          "status": "COMPLETED",
+          "service_date": "2099-11-09",
+          "version": "9",
+          "day_status": "COMPLETED",
+          "assignment": {
+            "order_id": "92ab8916-e9f4-3aa6-b5d4-f7041b41114b",
+            "courier_id": "43df3a3c-66b7-3c2b-a6a6-2ef03440c1f6",
+            "route_id": "f05dbd27-009d-451c-b9b0-b294fb9b0ccd",
+            "plan_version": "16",
+            "source_order_version": "1",
+            "reason_code": "NEAREST",
+            "reason_text": "Тестовое назначение",
+            "decided_by": "SYSTEM",
+            "created_at": "2099-11-09T05:00:00Z",
+            "courier_name": "Представитель A",
+            "actor": {
+              "id": "348d9f56-34db-4ea2-af9b-9c156d57f916",
+              "name": "Диспетчер",
+              "role": "dispatcher"
+            }
+          },
+          "available_actions": []
+        },
+        "reason": null
+      },
+      {
+        "client_action_id": "14f7a491-cceb-4623-a56d-b353a9f65566",
+        "result": "APPLIED",
+        "order": {
+          "id": "92ab8916-e9f4-3aa6-b5d4-f7041b41114b",
+          "number": "RR-20991109-000004",
+          "client_name": "Клиент 1",
+          "address": "Адрес 1",
+          "district": null,
+          "product": "Карта",
+          "lat": 55.0,
+          "lon": 82.0,
+          "window_from": "2099-11-09T03:00:00Z",
+          "window_to": "2099-11-09T05:00:00Z",
+          "service_duration_s": 600,
+          "status": "COMPLETED",
+          "service_date": "2099-11-09",
+          "version": "9",
+          "day_status": "COMPLETED",
+          "assignment": {
+            "order_id": "92ab8916-e9f4-3aa6-b5d4-f7041b41114b",
+            "courier_id": "43df3a3c-66b7-3c2b-a6a6-2ef03440c1f6",
+            "route_id": "f05dbd27-009d-451c-b9b0-b294fb9b0ccd",
+            "plan_version": "16",
+            "source_order_version": "1",
+            "reason_code": "NEAREST",
+            "reason_text": "Тестовое назначение",
+            "decided_by": "SYSTEM",
+            "created_at": "2099-11-09T05:00:00Z",
+            "courier_name": "Представитель A",
+            "actor": {
+              "id": "348d9f56-34db-4ea2-af9b-9c156d57f916",
+              "name": "Диспетчер",
+              "role": "dispatcher"
+            }
+          },
+          "available_actions": []
+        },
+        "reason": null
+      },
+      {
+        "client_action_id": "251f9b5f-f33c-448f-8685-2e9de784908c",
+        "result": "APPLIED",
+        "order": {
+          "id": "5fff99e9-618d-3f75-b170-b9199f436de8",
+          "number": "RR-20991109-000003",
+          "client_name": "Клиент 2",
+          "address": "Адрес 2",
+          "district": null,
+          "product": "Карта",
+          "lat": 55.0,
+          "lon": 82.0,
+          "window_from": "2099-11-09T03:00:00Z",
+          "window_to": "2099-11-09T05:00:00Z",
+          "service_duration_s": 600,
+          "status": "EN_ROUTE",
+          "service_date": "2099-11-09",
+          "version": "6",
+          "day_status": "EN_ROUTE",
+          "assignment": {
+            "order_id": "5fff99e9-618d-3f75-b170-b9199f436de8",
+            "courier_id": "43df3a3c-66b7-3c2b-a6a6-2ef03440c1f6",
+            "route_id": "f05dbd27-009d-451c-b9b0-b294fb9b0ccd",
+            "plan_version": "16",
+            "source_order_version": "1",
+            "reason_code": "NEAREST",
+            "reason_text": "Тестовое назначение",
+            "decided_by": "SYSTEM",
+            "created_at": "2099-11-09T05:00:00Z",
+            "courier_name": "Представитель A",
+            "actor": {
+              "id": "348d9f56-34db-4ea2-af9b-9c156d57f916",
+              "name": "Диспетчер",
+              "role": "dispatcher"
+            }
+          },
+          "available_actions": [
+            "ARRIVED",
+            "REPORT_DELAY",
+            "REFUSE_ORDER"
+          ]
+        },
+        "reason": null
+      }
+    ],
+    "clock": {
+      "scenario_id": "b9387b9c-dcb8-4696-b5a7-833790259f21",
+      "now": "2099-11-09T05:00:00Z",
+      "speed": 0.0,
+      "revision": "2"
+    }
+  },
+  "before_cancellation": {
+    "results": [
+      {
+        "client_action_id": "4094c605-cbd7-4b4f-9a44-1fb2e55b8ea7",
+        "result": "APPLIED",
+        "order": {
+          "id": "92ab8916-e9f4-3aa6-b5d4-f7041b41114b",
+          "number": "RR-20991109-000004",
+          "client_name": "Клиент 1",
+          "address": "Адрес 1",
+          "district": null,
+          "product": "Карта",
+          "lat": 55.0,
+          "lon": 82.0,
+          "window_from": "2099-11-09T03:00:00Z",
+          "window_to": "2099-11-09T05:00:00Z",
+          "service_duration_s": 600,
+          "status": "COMPLETED",
+          "service_date": "2099-11-09",
+          "version": "10",
+          "day_status": "COMPLETED",
+          "assignment": {
+            "order_id": "92ab8916-e9f4-3aa6-b5d4-f7041b41114b",
+            "courier_id": "43df3a3c-66b7-3c2b-a6a6-2ef03440c1f6",
+            "route_id": "50fc5fa2-b083-427a-8388-f9b0e898cd5b",
+            "plan_version": "17",
+            "source_order_version": "1",
+            "reason_code": "NEAREST",
+            "reason_text": "Тестовое назначение",
+            "decided_by": "SYSTEM",
+            "created_at": "2099-11-09T05:00:00Z",
+            "courier_name": "Представитель A",
+            "actor": {
+              "id": "8d6dd02c-f33b-4d80-a772-a5b3fd803f29",
+              "name": "Диспетчер",
+              "role": "dispatcher"
+            }
+          },
+          "available_actions": []
+        },
+        "reason": null
+      }
+    ],
+    "clock": {
+      "scenario_id": "9ef4cc05-6680-4060-b4a4-6f362c07e0bc",
+      "now": "2099-11-09T05:02:00Z",
+      "speed": 0.0,
+      "revision": "2"
+    }
+  },
+  "cancellation_preserved": {
+    "results": [
+      {
+        "client_action_id": "6f5d1e59-d679-43fe-bf15-9afa16550b55",
+        "result": "CONFLICT",
+        "order": {
+          "id": "92ab8916-e9f4-3aa6-b5d4-f7041b41114b",
+          "number": "RR-20991109-000004",
+          "client_name": "Клиент 1",
+          "address": "Адрес 1",
+          "district": null,
+          "product": "Карта",
+          "lat": 55.0,
+          "lon": 82.0,
+          "window_from": "2099-11-09T03:00:00Z",
+          "window_to": "2099-11-09T05:00:00Z",
+          "service_duration_s": 600,
+          "status": "CANCELLED",
+          "service_date": "2099-11-09",
+          "version": "6",
+          "day_status": "CANCELLED",
+          "assignment": {
+            "order_id": "92ab8916-e9f4-3aa6-b5d4-f7041b41114b",
+            "courier_id": "43df3a3c-66b7-3c2b-a6a6-2ef03440c1f6",
+            "route_id": "dd4f8b00-66d2-46c4-92ca-47cf7f97893e",
+            "plan_version": "49",
+            "source_order_version": "1",
+            "reason_code": "NEAREST",
+            "reason_text": "Тестовое назначение",
+            "decided_by": "SYSTEM",
+            "created_at": "2099-11-09T05:00:00Z",
+            "courier_name": "Представитель A",
+            "actor": {
+              "id": "a978fb20-6eba-49ae-bec7-25ae3430703c",
+              "name": "Диспетчер",
+              "role": "dispatcher"
+            }
+          },
+          "available_actions": []
+        },
+        "reason": "ORDER_CANCELLED"
+      }
+    ],
+    "clock": {
+      "scenario_id": "193ed637-3322-4018-9356-4fb382d120cf",
+      "now": "2099-11-09T05:00:00Z",
+      "speed": 0.0,
+      "revision": "2"
+    }
+  }
+}

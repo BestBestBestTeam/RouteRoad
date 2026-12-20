@@ -9,6 +9,10 @@ import java.util.List;
 import static org.assertj.core.api.Assertions.assertThat;
 
 class RepresentativeOrderActionsTests {
+    @Test void previousRouteStopCannotBlockCompletionOfStartedWork() {
+        assertThat(RepresentativeOrderActions.forOrder(ServiceOrderStatus.IN_PROGRESS,true,false,true,true,true))
+                .containsExactly("COMPLETED","REPORT_DELAY");
+    }
     @ParameterizedTest @EnumSource(ServiceOrderStatus.class)
     void onlyAgreedTransitionsAreExposed(ServiceOrderStatus status) {
         var actions = RepresentativeOrderActions.forOrder(status, true, false, false, false, false);
