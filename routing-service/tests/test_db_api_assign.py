@@ -1,8 +1,10 @@
 """POST /assign на настоящем PostgreSQL (маркер db): успешный расчёт,
-идемпотентность по request_id, обе формы now, чужой сценарий -> stale."""
+идемпотентность по request_id, обе формы now, чужой сценарий -> stale, откат на
+greedy с фактическим algorithm=GREEDY, когда OR-Tools не вернул решение."""
 from __future__ import annotations
 
 import json
+import logging
 import re
 from typing import Any
 from uuid import uuid4
@@ -14,6 +16,7 @@ from fastapi.testclient import TestClient
 import app.api.assign as assign
 from app.api.main import app
 from app.callback import CallbackSettings
+from app.core.model import Algorithm, Solution
 from app.generator.dto import scenario_to_problem  # noqa: F401 (control)
 from tests.db_pg import (
     NOW, business_event, future_lease, insert_command, load_scenario,
@@ -33,11 +36,12 @@ app.state.callback = CallbackSettings(
 
 
 def _payload(request_id, date_str: str = "2026-11-09",
-             now: str = "2026-11-09T08:00:00+07:00") -> dict[str, Any]:
+             now: str = "2026-11-09T08:00:00+07:00",
+             algorithm: str = "greedy") -> dict[str, Any]:
     return {
         "request_id": str(request_id),
         "now": now,
-        "algorithm": "greedy",
+        "algorithm": algorithm,
         "scope": {"date": date_str},
         "config": {"speed_kmh": 30.0, "window_mode": "soft"},
     }
@@ -74,17 +78,35 @@ def java_calls(monkeypatch: pytest.MonkeyPatch) -> list[httpx.Request]:
     return requests
 
 
-def _seed(make_db, scenario_id):
+def _seed(make_db, scenario_id, algorithm: str = "greedy"):
     sc = scenario()
     conn = make_db()
     load_scenario(conn, sc, scenario_id)
     request_id, token = uuid4(), uuid4()
     insert_command(
         conn, scenario_id=scenario_id, request_id=request_id, token=token,
-        lease_until=future_lease(),
+        lease_until=future_lease(), algorithm=algorithm,
         order_versions={o.id: int(o.version) for o in sc.orders},
     )
     return conn, sc, request_id, token
+
+
+class _NeverSolves:
+    """Подмена OrToolsSolver: решение не найдено вовсе (last_run_failed).
+
+    Так ведёт себя OR-Tools, когда локальный поиск не уложился в лимит: вместо
+    оптимального плана — пустой маршрутный лист. Строит то же по форме решение
+    без единого назначения; /assign обязан этого даже не заметить в ответе.
+    """
+
+    def __init__(self, *, time_limit_s: int) -> None:
+        self.time_limit_s = time_limit_s
+        self.last_run_failed = False
+
+    def solve(self, problem: Any, matrix: Any) -> Solution:
+        self.last_run_failed = True
+        return Solution(algorithm=Algorithm.ORTOOLS, routes=[],
+                        assignments=[])
 
 
 def test_assign_ok_then_repeat_same_plan(make_db, pg_server, fresh_state,
@@ -183,3 +205,47 @@ def test_assign_after_new_refusal_is_conflict(make_db, pg_server,
     assert response.json()["error"]["code"] == "CONFLICT"
     assert conn.execute(
         "select count(*) from planning_run").fetchone()[0] == 0
+
+
+def test_assign_ortools_without_solution_writes_greedy(
+    make_db, pg_server, fresh_state, monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """OR-Tools без решения: ответ 200, в БД фактический GREEDY, в логе WARNING.
+
+    До отката на этом месте писался пустой план — все заявки получали
+    NO_CAPACITY. Проверено здесь, а не в юнит-тесте, что планирование и
+    planning_run, и route уходят с GREEDY, а повтор request_id всё равно
+    получает сохранённый план (команда-то просила ortools).
+    """
+    scenario_id = uuid4()
+    conn, sc, request_id, token = _seed(make_db, scenario_id,
+                                        algorithm="ortools")
+    hdr = {"X-Scenario-ID": str(scenario_id), "X-Execution-Token": str(token)}
+    payload = _payload(request_id, algorithm="ortools")
+    monkeypatch.setattr(assign, "OrToolsSolver", _NeverSolves)
+
+    with caplog.at_level(logging.WARNING, logger="app.api.assign"):
+        with pool_for(pg_server, conn) as pool:
+            app.state.db_pool = pool
+            first = client.post("/assign", json=payload, headers=hdr)
+            repeat = client.post("/assign", json=payload, headers=hdr)
+
+    assert first.status_code == 200, first.text
+    data = first.json()
+    assert data["assignments_written"] > 0  # пустой план не записан
+    assert repeat.status_code == 200, repeat.text
+    assert repeat.json()["plan_version"] == data["plan_version"]
+
+    assert conn.execute(
+        "select algorithm from planning_run").fetchone()[0] == "GREEDY"
+    assert {row[0] for row in conn.execute(
+        "select distinct algorithm from route")} == {"GREEDY"}
+    expect_orders = f"заявок {len(sc.orders)})"
+    records = [(r.levelname, r.getMessage()) for r in caplog.records]
+    assert any(
+        level == "WARNING" and str(request_id) in message
+        and "не вернул решение" in message and "greedy" in message
+        and expect_orders in message
+        for level, message in records
+    ), records

@@ -33,7 +33,7 @@ import psycopg_pool
 from psycopg.errors import LockNotAvailable, UniqueViolation
 from psycopg.types.json import Jsonb
 
-from app.core.model import ActiveRoute, Solution
+from app.core.model import ActiveRoute, Algorithm, Solution
 from app.core.reassign import ReassignEvent
 from app.db.plan_check import check_plan
 from app.db.reading import (
@@ -89,6 +89,23 @@ class PlanRequest:
     event: ReassignEvent | None = None
     decided_by: str = "SYSTEM"
     command_type: str = "INITIAL_PLANNING"
+    actual_algorithm: str | None = None
+
+    @property
+    def effective_algorithm(self) -> str:
+        """Чем действительно считали план: строчное значение Algorithm.
+
+        В таком виде его ждёт check_plan (сверяет с algorithm задачи и
+        решения), а в БД уходит заглавными — см. _write_in_tx. algorithm при
+        этом остаётся присланным: по нему сверяется resolved.calculation
+        команды (P02/P03), и повтор с тем же request_id обязан проходить эту
+        сверку даже тогда, когда OR-Tools не нашёл решения и считал greedy.
+        /reassign пересобирается жадной вставкой всегда — за него отвечает
+        run_type.
+        """
+        if self.run_type == "REASSIGN":
+            return Algorithm.GREEDY.value
+        return (self.actual_algorithm or self.algorithm).lower()
 
 
 @dataclass(frozen=True)
@@ -184,7 +201,9 @@ def write_plan(
     if _TIMEOUT_RE.fullmatch(lock_timeout) is None:
         raise ValueError(f"некорректный lock_timeout: {lock_timeout!r}")
     # Правило 14 Java: пустых маршрутов не пишем — и в проверке, и в фильтре.
-    check_plan(snapshot, solution, request.now, request.algorithm,
+    # Проверяем фактический алгоритм: снимок построен под него (см.
+    # PlanRequest.effective_algorithm), а с присланным check_plan не сойдётся.
+    check_plan(snapshot, solution, request.now, request.effective_algorithm,
                run_type=request.run_type, event=request.event)
     try:
         with pool.connection() as conn:
@@ -244,9 +263,12 @@ def ensure_replay_matches_command(conn: psycopg.Connection,
     stored_date = run[1] if isinstance(run[1], date) else _as_date(run[1])
     stored_algorithm = str(run[0] or "").upper()
     mismatched: list[str] = []
-    # /reassign всегда пишет фактический GREEDY, запрос мог прийти с ortools.
-    want_algorithm = request.algorithm.upper()
-    if request.run_type == "REASSIGN":
+    # В planning_run лежит фактический алгоритм: /reassign пишет GREEDY всегда,
+    # /assign — GREEDY и тогда, когда OR-Tools не вернул решение. По телу
+    # повтора не понять, был ли это откат, поэтому записанный GREEDY совместим
+    # и с greedy, и с ortools; записанный ORTOOLS требует ortools.
+    want_algorithm = request.effective_algorithm.upper()
+    if stored_algorithm == "GREEDY" and want_algorithm == "ORTOOLS":
         want_algorithm = "GREEDY"
     if stored_algorithm != want_algorithm:
         mismatched.append("algorithm")
@@ -349,10 +371,9 @@ def _write_new(
         _guard_active_routes(conn, request, snapshot, solution)
 
     metrics = solution.metrics.model_dump()
-    # /reassign пересобирается жадной вставкой независимо от того, какой
-    # algorithm прислал вызывающий, — в БД уходит фактический GREEDY.
-    algorithm = ("GREEDY" if request.run_type == "REASSIGN"
-                 else request.algorithm.upper())
+    # В БД уходит фактический алгоритм заглавными (миграция V4): /reassign —
+    # жадная вставка всегда, /assign — GREEDY, когда OR-Tools не дал решения.
+    algorithm = request.effective_algorithm.upper()
     event_type = request.event.type.value if request.event else None
     # RETURNING всегда отдаёт строку; страховка — только для строгой mypy.
     plan_row = conn.execute(

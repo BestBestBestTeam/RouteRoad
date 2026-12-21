@@ -7,6 +7,9 @@
 write_plan. Расчёт идёт вне транзакций и без соединения пула: соединение
 берётся только на чтение снимка и на короткую запись внутри write_plan.
 
+OR-Tools, не вернувший решение, пустой план не пишет: считаем greedy, в БД
+уходит фактический algorithm=GREEDY, в лог — WARNING, ответ всё равно 200.
+
 Ошибки — формат {"error": {"code", "message", "details"}} из app.api.main;
 STALE отдаётся кодом CONFLICT с details {"stale": true} (так согласовано с
 Java). Тот же request_id с другим по смыслу телом (algorithm, scope.date, now,
@@ -20,6 +23,7 @@ import logging
 import os
 import threading
 import time
+from dataclasses import replace
 from datetime import date, datetime
 from typing import Literal, Optional
 from uuid import UUID
@@ -34,7 +38,7 @@ from app.callback import (
     MODE_BEFORE_RESPONSE, CallbackSettings, send_plan_ready,
 )
 from app.core.greedy import GreedySolver
-from app.core.model import Problem
+from app.core.model import Algorithm, Problem, Solution
 from app.core.ortools_solver import OrToolsSolver
 from app.core.time_matrix import TravelTimeMatrix, matrix_for
 from app.core.validator import validate_solution
@@ -275,9 +279,15 @@ def _schedule_callback(
                                   sleep=callback_sleep)
 
 
-def _plan_request(body: AssignBody) -> PlanRequest:
+def _plan_request(body: AssignBody,
+                  actual_algorithm: str | None = None) -> PlanRequest:
     """PlanRequest из тела: config входит целиком — по нему сверяется
-    resolved.calculation команды (P02/P03)."""
+    resolved.calculation команды (P02/P03).
+
+    actual_algorithm — чем считали на самом деле, когда просили ortools, а
+    решения не было. algorithm при этом остаётся присланным: команда Java
+    описывает запрос, а не наш откат, и повтор должен проходить сверку.
+    """
     return PlanRequest(
         request_id=body.request_id,
         now=body.now,
@@ -285,7 +295,37 @@ def _plan_request(body: AssignBody) -> PlanRequest:
         plan_date=body.scope.date,
         speed_kmh=body.config.speed_kmh,
         window_mode=body.config.window_mode,
+        actual_algorithm=actual_algorithm,
     )
+
+
+def _solve(
+    body: AssignBody, problem: Problem, matrix: TravelTimeMatrix
+) -> tuple[Problem, Solution, str]:
+    """Решение и фактический алгоритм.
+
+    OR-Tools без решения (last_run_failed) — это не «всем заявкам нет места», а
+    «мы не успели»: решение с одним NO_CAPACITY записывать нельзя, поэтому
+    добираем greedy и пишем фактический GREEDY. Ответ при этом 200: план день
+    устраивает, просто не оптимальный. Снимок перекладывается под greedy —
+    check_plan сверяет алгоритм задачи, решения и запроса.
+    """
+    algorithm = body.algorithm
+    if algorithm == "ortools":
+        limit_s = _ortools_time_limit_s()
+        solver = OrToolsSolver(time_limit_s=limit_s)
+        solution = solver.solve(problem, matrix)
+        if solver.last_run_failed:
+            logger.warning(
+                "/assign: request_id=%s OR-Tools не вернул решение "
+                "(лимит %d с, заявок %d); пересчитываем greedy",
+                body.request_id, limit_s, len(problem.orders),
+            )
+            algorithm = "greedy"
+    if algorithm == "greedy":
+        problem = problem.model_copy(update={"algorithm": Algorithm.GREEDY})
+        solution = GreedySolver().solve(problem, matrix)
+    return problem, solution, algorithm
 
 
 def _compute_and_write(
@@ -299,14 +339,12 @@ def _compute_and_write(
         snapshot = load_snapshot(conn, body.scope.date, body.now,
                                  body.algorithm, body.config.speed_kmh)
 
-    problem = snapshot.problem
     # Одна матрица на весь расчёт: её же видят солвер и validate_solution.
-    matrix = _matrix_for(problem)
-    if body.algorithm == "ortools":
-        solution = OrToolsSolver(
-            time_limit_s=_ortools_time_limit_s()).solve(problem, matrix)
-    else:
-        solution = GreedySolver().solve(problem, matrix)
+    matrix = _matrix_for(snapshot.problem)
+    problem, solution, algorithm = _solve(body, snapshot.problem, matrix)
+    if algorithm != snapshot.problem.algorithm.value:
+        # Снимок перекладываем под фактический алгоритм — под ним и проверяем.
+        snapshot = replace(snapshot, problem=problem)
 
     violations = validate_solution(problem, solution, matrix)
     if violations:
@@ -318,20 +356,21 @@ def _compute_and_write(
         raise InvalidSolution("решение не прошло validate_solution")
 
     # Проверка правил Java до записи: не прошло — 500, БД не тронута.
-    check_plan(snapshot, solution, body.now, body.algorithm)
+    check_plan(snapshot, solution, body.now, algorithm)
     result = write_plan(
         pool,
-        _plan_request(body),
+        _plan_request(body, actual_algorithm=algorithm),
         PlanHeaders(scenario_id=scenario_id,
                     execution_token=execution_token),
         snapshot,
         solution,
     )
     # request_id — UUID расчёта, не секрет; заголовки и секреты в лог не идут.
+    # algorithm — фактический: при откате от ortools видно, чем считали.
     logger.info(
         "/assign: request_id=%s algorithm=%s orders=%d solve_time_ms=%s "
         "plan_version=%s routes=%d assignments=%d unassigned=%d",
-        body.request_id, body.algorithm, len(problem.orders),
+        body.request_id, algorithm, len(problem.orders),
         result.metrics.get("solve_time_ms"), result.plan_version,
         result.routes_written, result.assignments_written,
         len(result.unassigned),

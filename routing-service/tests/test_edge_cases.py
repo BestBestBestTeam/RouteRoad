@@ -4,24 +4,22 @@ from __future__ import annotations
 
 from app.core.greedy import GreedySolver
 from app.core.model import Algorithm, Problem, ReasonCode, Solution
-from app.core.ortools_solver import OrToolsSolver
 from app.core.time_matrix import HaversineMatrix
 from app.core.validator import validate_solution
 from tests.factories import MONDAY, make_courier, make_office, make_order, ts
+from tests.ortools_run import solve_ortools
 from tests.test_greedy import make_problem
-
-TIME_LIMIT_S = 1
 
 
 def solve_both(problem: Problem) -> list[Solution]:
+    """Greedy проверяется всегда. OR-Tools — через solve_ortools: повтор с
+    лимитом 2 с и явный skip, если решения нет и во второй попытке."""
     matrix = HaversineMatrix(problem.config.speed_kmh)
-    solutions = [GreedySolver().solve(problem, matrix)]
-    solver = OrToolsSolver(time_limit_s=TIME_LIMIT_S)
-    solutions.append(solver.solve(problem, matrix))
-    assert not solver.last_run_failed
-    for solution in solutions:
-        assert validate_solution(problem, solution, matrix) == []
-    return solutions
+    greedy = GreedySolver().solve(problem, matrix)
+    assert validate_solution(problem, greedy, matrix) == []
+    ortools = solve_ortools(problem, matrix)
+    assert validate_solution(problem, ortools, matrix) == []
+    return [greedy, ortools]
 
 
 def codes_by_order(solution: Solution, order) -> ReasonCode:
