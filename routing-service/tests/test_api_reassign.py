@@ -394,25 +394,154 @@ def test_manual_event_courier_must_own_the_order(
     assert "другому представителю" in error["message"]
 
 
-@pytest.mark.parametrize("event", [
-    {"type": "COURIER_DELAYED", "courier_id": None, "delay_s": 600},
-    {"type": "ORDER_REFUSED", "courier_id": None, "order_ids": ["x"]},
-    {"type": "COURIER_REFUSED", "courier_id": None},
-    {"type": "AUTO_REASSIGN_REQUEST", "courier_id": None,
-     "order_ids": ["x"]},
-])
-def test_known_event_types_are_not_implemented(
-        fake_db, monkeypatch: pytest.MonkeyPatch,
-        event: dict[str, Any]) -> None:
-    """Тип события есть в контракте, расчёт его не делает — 501, БД цела."""
+# --- события этапа B: считаются, а не 501 -----------------------------------
+
+def order_refused_doc(day: Day, order: Order,
+                      courier: UUID | None = None,
+                      **overrides: Any) -> dict[str, Any]:
+    doc: dict[str, Any] = {
+        "type": "ORDER_REFUSED", "courier_id": str(courier or day.c1.id),
+        "order_ids": [str(order.id)],
+    }
+    doc.update(overrides)
+    return doc
+
+
+def courier_refused_doc(day: Day, courier: UUID | None = None,
+                        **overrides: Any) -> dict[str, Any]:
+    doc: dict[str, Any] = {"type": "COURIER_REFUSED",
+                           "courier_id": str(courier or day.c1.id)}
+    doc.update(overrides)
+    return doc
+
+
+def auto_doc(day: Day, order: Order, courier: UUID | None = None,
+             by_timeout: bool = True, **overrides: Any) -> dict[str, Any]:
+    doc: dict[str, Any] = {
+        "type": "AUTO_REASSIGN_REQUEST", "courier_id": str(courier or day.c1.id),
+        "order_ids": [str(order.id)], "by_timeout": by_timeout,
+    }
+    doc.update(overrides)
+    return doc
+
+
+def delay_doc(day: Day, delay_s: int = 1800,
+              courier: UUID | None = None, **overrides: Any) -> dict[str, Any]:
+    doc: dict[str, Any] = {"type": "COURIER_DELAYED",
+                           "courier_id": str(courier or day.c1.id),
+                           "delay_s": delay_s}
+    doc.update(overrides)
+    return doc
+
+
+STAGE_B_DOCS = {
+    "order_refused": lambda d: order_refused_doc(d, d.x1),
+    "courier_refused": lambda d: courier_refused_doc(d),
+    "auto_after_timeout": lambda d: auto_doc(d, d.x1),
+    "courier_delayed": lambda d: delay_doc(d),
+}
+
+
+@pytest.mark.parametrize("kind", list(STAGE_B_DOCS))
+def test_stage_b_event_types_are_served(fake_db, kind: str) -> None:
+    """Все шесть типов контракта считаются: ни одного 501."""
+    day = fake_db["day"]
+    response = client.post("/reassign", json=body(STAGE_B_DOCS[kind](day)),
+                           headers=headers())
+    assert response.status_code == 200, response.text
+    data = response.json()
+    assert set(data) == RESPONSE_KEYS
+    assert int(data["assignments_written"]) >= 1
+    assert str(day.c1.id) in data["changed_couriers"]
+
+
+def test_changed_couriers_include_refused_courier_without_route(
+        fake_db) -> None:
+    """Отказавшемуся без посещённых встреч маршрут не пишем — в ответе он есть."""
+    day = fake_db["day"]
+    response = client.post(
+        "/reassign", json=body(courier_refused_doc(day, day.c2.id)),
+        headers=headers())
+    assert response.status_code == 200, response.text
+    assert str(day.c2.id) in response.json()["changed_couriers"]
+
+
+def test_stored_plan_changed_couriers_include_refused_courier(
+        fake_db, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Повтор request_id отвечает тем же набором changed_couriers."""
+    day = fake_db["day"]
+    monkeypatch.setattr(reassign, "find_stored_plan", lambda conn, rid: (
+        StoredPlan(plan_version=7, metrics=_metrics(), routes_count=1,
+                   assignments_count=1, changed_couriers=[day.c1.id],
+                   unassigned=[])
+    ))
+    response = client.post(
+        "/reassign", json=body(courier_refused_doc(day, day.c2.id)),
+        headers=headers())
+    assert response.status_code == 200, response.text
+    assert sorted(response.json()["changed_couriers"]) == sorted(
+        [str(day.c1.id), str(day.c2.id)])
+
+
+def test_courier_refused_without_courier_id_is_400(
+        fake_db, monkeypatch: pytest.MonkeyPatch) -> None:
     day = fake_db["day"]
     _no_write(monkeypatch)
-    doc = dict(event)
-    doc["courier_id"] = str(day.c1.id)
-    if "order_ids" in doc:
-        doc["order_ids"] = [str(day.x1.id)]
+    assert_error(client.post("/reassign",
+                             json=body({"type": "COURIER_REFUSED"}),
+                             headers=headers()), 400, "VALIDATION_ERROR")
+    assert day.c1.id  # событие без представителя даже до снимка не доходит
+
+
+def test_courier_delayed_without_delay_is_400(
+        fake_db, monkeypatch: pytest.MonkeyPatch) -> None:
+    """delay_s обязателен: без него задержку считать не от чего."""
+    day = fake_db["day"]
+    _no_write(monkeypatch)
+    assert_error(client.post(
+        "/reassign",
+        json=body({"type": "COURIER_DELAYED", "courier_id": str(day.c1.id)}),
+        headers=headers()), 400, "VALIDATION_ERROR")
+
+
+@pytest.mark.parametrize("mutation", [
+    {},                       # ORDER_REFUSED без заявок
+    {"order_ids": []},
+])
+def test_stage_b_order_events_require_orders(
+        fake_db, monkeypatch: pytest.MonkeyPatch,
+        mutation: dict[str, Any]) -> None:
+    """Отказ от заявки и автоперенос без order_ids — 400 (пустой список тоже)."""
+    day = fake_db["day"]
+    _no_write(monkeypatch)
+    doc: dict[str, Any] = {"type": "ORDER_REFUSED",
+                           "courier_id": str(day.c1.id)}
+    doc.update(mutation)
     assert_error(client.post("/reassign", json=body(doc), headers=headers()),
-                 501, "NOT_IMPLEMENTED")
+                 400, "VALIDATION_ERROR")
+
+
+STAGE_B_INFEASIBLE = {
+    "order_refused_of_another_courier": lambda d: order_refused_doc(
+        d, d.y1, courier=d.c1.id),
+    "auto_of_another_courier": lambda d: auto_doc(d, d.y1, courier=d.c1.id),
+    "courier_refused_named_foreign_order": lambda d: courier_refused_doc(
+        d, order_ids=[str(d.y1.id)]),
+    "delay_beyond_shift": lambda d: delay_doc(d, delay_s=32400),
+}
+
+
+@pytest.mark.parametrize("kind", list(STAGE_B_INFEASIBLE))
+def test_stage_b_infeasible_is_422_without_write(
+        fake_db, monkeypatch: pytest.MonkeyPatch, kind: str) -> None:
+    """Невыполнимое событие этапа Б — 422 INFEASIBLE, БД не тронута."""
+    day = fake_db["day"]
+    _no_write(monkeypatch)
+    error = assert_error(
+        client.post("/reassign", json=body(STAGE_B_INFEASIBLE[kind](day)),
+                    headers=headers()),
+        422, "INFEASIBLE")
+    assert error["message"].strip()
 
 
 # --- ошибки проверки плана и расчёта ----------------------------------------

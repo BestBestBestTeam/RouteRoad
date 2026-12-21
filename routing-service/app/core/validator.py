@@ -81,8 +81,12 @@ def _validate_route(
     matrix: TravelTimeMatrix,
     add,
     frozen_len: int = 0,
+    copied_only: bool = False,
 ) -> None:
-    if courier is not None and route.stops[0].arrival_eta < courier.shift_start:
+    # copied_only — весь маршрут скопирован из активированного плана; границы
+    # смены к нему не применяются: время пришло из прочитанного плана.
+    if courier is not None and not copied_only \
+            and route.stops[0].arrival_eta < courier.shift_start:
         add(
             ViolationCode.SHIFT_START_VIOLATION,
             "route starts before the shift opens",
@@ -140,7 +144,8 @@ def _validate_route(
                 order_id=order.id,
             )
 
-    if courier is not None and route.stops[-1].departure_eta > courier.shift_end:
+    if courier is not None and not copied_only \
+            and route.stops[-1].departure_eta > courier.shift_end:
         add(
             ViolationCode.SHIFT_END_VIOLATION,
             "route runs past shift end",
@@ -174,14 +179,19 @@ def validate_solution(
     stopped_orders: dict[UUID, UUID] = {}  # order_id -> route_id
     for route in solution.routes:
         courier = couriers.get(route.courier_id)
-        if courier is not None and not courier.is_available:
+        frozen_len = frozen_prefix_len(route.stops, problem.order_statuses)
+        # Маршрут, целиком состоящий из скопированного начала (/reassign), —
+        # отработанное отошедшего на день представителя: новых заявок в нём нет,
+        # и доступность его самой по себе не нарушение.
+        copied_only = frozen_len == len(route.stops)
+        if courier is not None and not courier.is_available and not copied_only:
             add(
                 ViolationCode.UNAVAILABLE_COURIER,
                 f"route built for unavailable courier {route.courier_id}",
                 route_id=route.id,
             )
         _validate_route(route, courier, offices, orders, matrix, add,
-                        frozen_prefix_len(route.stops, problem.order_statuses))
+                        frozen_len, copied_only)
         for stop in route.stops:
             if stop.type == StopType.ORDER and stop.order_id is not None:
                 stopped_orders.setdefault(stop.order_id, route.id)

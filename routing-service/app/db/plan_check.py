@@ -17,6 +17,7 @@ from uuid import UUID
 
 from app.core.model import (
     ASSIGNED_REASONS,
+    REASSIGNABLE_STATUSES,
     UNASSIGNED_REASONS,
     ActiveRoute,
     Algorithm,
@@ -31,8 +32,9 @@ from app.core.model import (
     StopType,
 )
 from app.core.reassign import (
-    ReassignEvent, ReassignEventType, affected_couriers, frozen_prefix_len,
-    reassign_zone, split_frozen,
+    ReassignEvent, ReassignEventType, active_route_for, event_day_left,
+    event_excluded_pairs, frozen_prefix_len, moved_from_event_courier,
+    reassign_expected_couriers, reassign_zone, run_couriers, split_frozen,
 )
 
 if TYPE_CHECKING:
@@ -81,12 +83,18 @@ def check_plan(
     if reassign and event is not None:
         cancelled = (list(event.order_ids)
                      if event.type == ReassignEventType.CLIENT_CANCELLED else [])
+        # Зона — по всем, чей маршрут прогон переписал: названным событием и
+        # тем, кто принял перенесённую заявку.
         zone = reassign_zone(problem, cancelled=cancelled,
-                             couriers=affected_couriers(problem, event))
+                             couriers=run_couriers(problem, event,
+                                                   solution.assignments))
     _check_run_identity(problem, solution, request_now, algorithm, reassign)
     _check_metrics(solution)
     _check_orders(problem, solution, snapshot.order_versions, zone)
-    _check_assignments(problem, solution)
+    _check_assignments(problem, solution,
+                       excluded=(set(problem.excluded_pairs)
+                                 | (event_excluded_pairs(problem, event)
+                                    if event is not None else set())))
     _check_routes(problem, solution, request_now, reassign)
     if reassign and event is not None:
         _check_reassign(problem, solution, event, zone or set())
@@ -210,16 +218,21 @@ def _check_orders(
             )
 
 
-def _check_assignments(problem: Problem, solution: Solution) -> None:
+def _check_assignments(
+    problem: Problem, solution: Solution,
+    excluded: set[tuple[UUID, UUID]] | None = None,
+) -> None:
     couriers = {courier.id: courier for courier in problem.couriers}
     routes = {route.id: route for route in solution.routes}
-    excluded = set(problem.excluded_pairs)
+    # Отказы из business_event плюс запрет самого события: перенесённую заявку
+    # нельзя вернуть тому, от кого её уводят.
+    excluded_pairs = set(problem.excluded_pairs) | (excluded or set())
     for assignment in solution.assignments:
         _check_reason(assignment)
         if assignment.courier_id is None:
             continue
         # Правило 5: пару с ORDER_REFUSED назначать нельзя.
-        if (assignment.order_id, assignment.courier_id) in excluded:
+        if (assignment.order_id, assignment.courier_id) in excluded_pairs:
             _fail(
                 "REFUSED_PAIR",
                 f"заявка {assignment.order_id} назначена представителю "
@@ -306,22 +319,34 @@ def _check_routes(
             )
         seen_couriers.add(route.courier_id)
         # Правила 6/9 Java: представитель доступен и смена ещё идёт.
-        if not courier.is_available:
+        # Перераспределение допускает исключение: отошедшему на день пишем
+        # только неизменяемую часть — отобранное у него не отвергается.
+        frozen_len = (frozen_prefix_len(route.stops, problem.order_statuses)
+                      if reassign else 0)
+        copied_only = reassign and frozen_len == len(route.stops)
+        if not courier.is_available and not copied_only:
             _fail(
                 "COURIER_UNAVAILABLE",
                 f"маршрут {route.id} у недоступного представителя",
             )
-        if courier.shift_end <= request_now:
+        if courier.shift_end <= request_now and not copied_only:
             _fail(
                 "COURIER_UNAVAILABLE",
                 f"смена представителя {courier.id} закончилась к "
                 f"{request_now}",
             )
+        if copied_only and any(
+                stop.order_id is not None
+                and problem.order_statuses.get(stop.order_id)
+                in REASSIGNABLE_STATUSES
+                for stop in route.stops):
+            _fail(
+                "COURIER_UNAVAILABLE",
+                f"маршрут {route.id} недоступного представителя везёт "
+                f"не начатые им заявки",
+            )
         _check_route_stops(route, courier, offices, orders, problem,
-                           seen_stop_orders,
-                           frozen_prefix_len(route.stops,
-                                             problem.order_statuses)
-                           if reassign else 0)
+                           seen_stop_orders, frozen_len)
 
 
 def _check_route_stops(
@@ -383,7 +408,9 @@ def _check_route_stops(
                 f"{stop.arrival_eta} раньше отправления предыдущей "
                 f"({previous_departure})",
             )
-        if stop.departure_eta > courier.shift_end:
+        # Скопированное начало /reassign: его время пришло из прочитанного
+        # плана, к текущей смене оно уже не применимо.
+        if index >= frozen_len and stop.departure_eta > courier.shift_end:
             _fail(
                 "STOP_SHIFT_END",
                 f"маршрут {route.id}: отправление {stop.departure_eta} "
@@ -437,14 +464,16 @@ def _check_reassign(problem: Problem, solution: Solution,
     чего у первоначального плана нет: затронутые представители, совпадение
     копируемого начала с прочитанным активным маршрутом и смысл события.
     """
-    # Новые маршруты — только затронутым событием представителям.
-    expected = affected_couriers(problem, event)
+    # Обязаны перестроить — затронутых событием; вправе — и тех, кто принял
+    # перенесённую заявку: их маршруты прогон переписывает целиком.
+    expected = reassign_expected_couriers(problem, event)
+    allowed = expected | run_couriers(problem, event, solution.assignments)
     written = {route.courier_id for route in solution.routes}
-    if not written <= expected:
+    if not written <= allowed:
         _fail(
             "REASSIGN_COURIERS",
             f"маршруты записаны представителям "
-            f"{sorted(map(str, written - expected))}, событие их не касалось",
+            f"{sorted(map(str, written - allowed))}, событие их не касалось",
         )
     if not expected <= written:
         _fail(
@@ -529,4 +558,110 @@ def _check_reassign(problem: Problem, solution: Solution,
             _fail(
                 "REASSIGN_EVENT",
                 f"переносимая заявка {order_id} вне зоны пересчёта",
+            )
+    if event.type in (ReassignEventType.ORDER_REFUSED,
+                      ReassignEventType.COURIER_REFUSED,
+                      ReassignEventType.AUTO_REASSIGN_REQUEST):
+        _check_moved(problem, solution, event)
+    if event.type == ReassignEventType.COURIER_DELAYED:
+        _check_delayed(problem, solution, event)
+
+
+def _check_moved(problem: Problem, solution: Solution,
+                 event: ReassignEvent) -> None:
+    """Судьба заявок, ушедших от event.courier_id: к кому и чем пояснены.
+
+    Для COURIER_REFUSED и недоступного AUTO_REASSIGN_REQUEST это весь его
+    перераспределяемый хвост (он ушёл на день), для остальных — только
+    названные событием заявки.
+    """
+    expected_code = {
+        ReassignEventType.AUTO_REASSIGN_REQUEST: (
+            ReasonCode.AUTO_AFTER_TIMEOUT if event.by_timeout
+            else ReasonCode.REASSIGNED_AFTER_REFUSAL),
+    }.get(event.type, ReasonCode.REASSIGNED_AFTER_REFUSAL)
+    unassigned_codes = (
+        {ReasonCode.DEFER_NEXT_DAY} if event_day_left(problem, event)
+        else {ReasonCode.NO_CAPACITY, ReasonCode.WINDOW_INFEASIBLE})
+    by_order = {assignment.order_id: assignment
+                for assignment in solution.assignments}
+    moved = moved_from_event_courier(problem, event)
+    for order_id in sorted(moved, key=str):
+        on_source = any(
+            route.courier_id == event.courier_id
+            and any(stop.order_id == order_id for stop in route.stops)
+            for route in solution.routes
+        )
+        if on_source:
+            _fail(
+                "REASSIGN_EVENT",
+                f"заявка {order_id} осталась в маршруте представителя "
+                f"{event.courier_id}, от которого её уводят",
+            )
+        decision = by_order.get(order_id)
+        if decision is None:
+            _fail(
+                "REASSIGN_EVENT",
+                f"у снятой с маршрута заявки {order_id} нет решения прогона",
+            )
+        if decision.courier_id is None:
+            if decision.reason_code not in unassigned_codes:
+                _fail(
+                    "REASSIGN_EVENT",
+                    f"заявка {order_id} без места помечена "
+                    f"{decision.reason_code.value}, ждём "
+                    f"{sorted(code.value for code in unassigned_codes)}",
+                )
+            continue
+        if decision.courier_id == event.courier_id:
+            _fail(
+                "REASSIGN_EVENT",
+                f"заявка {order_id} вернулась представителю "
+                f"{event.courier_id}, от которого её уводят",
+            )
+        if decision.reason_code != expected_code:
+            _fail(
+                "REASSIGN_EVENT",
+                f"перенятая заявка {order_id} помечена "
+                f"{decision.reason_code.value}, ждём {expected_code.value}",
+            )
+
+
+def _check_delayed(problem: Problem, solution: Solution,
+                   event: ReassignEvent) -> None:
+    """Задержка: исполнитель тот же, порядок хвоста прежний, старт хвоста на
+    delay_s позже отъезда с последней неизменяемой остановки."""
+    courier_id = event.courier_id
+    active = active_route_for(problem, courier_id)  # type: ignore[arg-type]
+    if active is None:
+        return
+    route = next(r for r in solution.routes if r.courier_id == courier_id)
+    frozen, tail = split_frozen(problem, active)
+    if [stop.order_id for stop in route.stops[len(frozen):]] \
+            != [order.id for order in tail]:
+        _fail(
+            "REASSIGN_EVENT",
+            "задержка переставила заявки в хвосте: ждём тот же порядок, что "
+            "в прочитанном маршруте",
+        )
+    delay_s = event.delay_s or 0
+    if frozen and len(route.stops) > len(frozen):
+        first = route.stops[len(frozen)]
+        latest = max(problem.now, frozen[-1][0].departure_eta)
+        if first.arrival_eta < latest + timedelta(seconds=delay_s):
+            _fail(
+                "REASSIGN_EVENT",
+                f"задержка {delay_s} с не сдвинула старт хвоста: "
+                f"{first.arrival_eta} раньше {latest} + {delay_s} с",
+            )
+    for order in tail:
+        decision = next(
+            (a for a in solution.assignments if a.order_id == order.id), None
+        )
+        if decision is None or decision.courier_id != courier_id \
+                or decision.reason_code != ReasonCode.FREE_WINDOW:
+            _fail(
+                "REASSIGN_EVENT",
+                f"заявка {order.id} при задержке осталась без решения "
+                f"прежнего представителя (FREE_WINDOW)",
             )

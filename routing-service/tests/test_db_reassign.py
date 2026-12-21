@@ -21,7 +21,7 @@ pytest.importorskip("psycopg", reason="нужен psycopg (extra db)")
 
 from app.core.reassign import (
     ReassignEvent, ReassignInfeasible, affected_couriers, reassign_zone,
-    solve_reassign,
+    run_couriers, solve_reassign,
 )
 from app.generator.dto import (
     ScenarioConfig, ScenarioGenerationRequest, generate_scenario,
@@ -85,13 +85,19 @@ class Prepared:
 
 
 def _event_dict(event: ReassignEvent) -> dict:
-    """Событие телом запроса — так Java кладёт его в resolved.calculation."""
+    """Событие телом запроса — так Java кладёт его в resolved.calculation.
+
+    Поля обязаны совпадать со словарём writer'а (app/db/writing.py), иначе
+    сверка P02 отвергнет команду из фикстуры.
+    """
     return {
         "type": event.type.value,
         "courier_id": str(event.courier_id) if event.courier_id else None,
         "order_ids": [str(oid) for oid in event.order_ids],
         "target_courier_id": (str(event.target_courier_id)
                               if event.target_courier_id else None),
+        "delay_s": event.delay_s,
+        "by_timeout": event.by_timeout,
     }
 
 
@@ -181,11 +187,24 @@ def _manual_candidate(snapshot: Snapshot,
 
 def _prepare(conn, pool, pick: Callable[[Snapshot, dict], ReassignEvent], *,
              algorithm: str = "greedy", command_type: str = "REASSIGNMENT",
-             lease_until: datetime | None = None) -> Prepared:
-    """День середины + команда того же поколения под это событие."""
+             lease_until: datetime | None = None,
+             journal: Callable[[object, ReassignEvent], None]
+             | None = None) -> Prepared:
+    """День середины + команда того же поколения под это событие.
+
+    journal — что Java успела записать в бизнес-журнал до нашего среза (отказ
+    от заявки, отказ представителя). Вызывается ДО load_snapshot: по записям
+    отказа снимок и кладёт пары в excluded_pairs либо снимает представителя с
+    дня, поэтому событие отказа выбирают по by_courier, без снимка.
+    """
     initial_version, by_courier = _activate_initial_plan(conn, pool)
+    event: ReassignEvent | None = None
+    if journal is not None:
+        event = pick(None, by_courier)
+        journal(conn, event)
     snapshot = _snapshot(conn)
-    event = pick(snapshot, by_courier)
+    if event is None:
+        event = pick(snapshot, by_courier)
     scenario_id = conn.execute(
         "select scenario_id from scenario_state").fetchone()[0]
     request_id, token = uuid4(), uuid4()
@@ -563,6 +582,266 @@ def _survivor(prepared: Prepared) -> UUID:
                                                     prepared.event))
     assert zone
     return min(zone, key=str)
+
+
+# --- события этапа B: отказы, автоперенос, задержка -------------------------
+
+def _busiest(by_courier: dict[UUID, list[UUID]]) -> UUID:
+    return max(by_courier, key=lambda cid: (len(by_courier[cid]), str(cid)))
+
+
+def _courier_refused_candidate(snapshot, by_courier) -> ReassignEvent:
+    """Отказ самого загруженного представителя на весь день."""
+    return ReassignEvent(type="COURIER_REFUSED",
+                         courier_id=str(_busiest(by_courier)))
+
+
+def _order_refused_candidate(snapshot, by_courier) -> ReassignEvent:
+    courier_id = _busiest(by_courier)
+    return ReassignEvent(
+        type="ORDER_REFUSED", courier_id=str(courier_id),
+        order_ids=[str(by_courier[courier_id][-1])])
+
+
+def _auto_candidate(snapshot, by_courier) -> ReassignEvent:
+    courier_id = _busiest(by_courier)
+    return ReassignEvent(
+        type="AUTO_REASSIGN_REQUEST", courier_id=str(courier_id),
+        order_ids=[str(by_courier[courier_id][-1])], by_timeout=True)
+
+
+def _delay_candidate(snapshot, by_courier) -> ReassignEvent:
+    return ReassignEvent(type="COURIER_DELAYED",
+                         courier_id=str(_busiest(by_courier)), delay_s=300)
+
+
+def _journal_courier_refused(conn, event: ReassignEvent) -> None:
+    """Java записала отказ представителя: снимок снимает его с дня."""
+    business_event(conn, "COURIER_REFUSED", PLAN_DATE,
+                   courier_id=event.courier_id)
+
+
+def _journal_order_refused(conn, event: ReassignEvent) -> None:
+    """Java записала отказ от заявки: снимок запретит эту пару."""
+    business_event(conn, "ORDER_REFUSED", PLAN_DATE,
+                   order_id=event.order_ids[0], courier_id=event.courier_id)
+
+
+def _decision_rows(conn, plan_version: int,
+                   order_ids: list[UUID]) -> list[tuple[UUID, UUID | None,
+                                                        str]]:
+    return [(row[0], row[1], str(row[2])) for row in conn.execute(
+        """select order_id, courier_id, reason_code from assignment
+           where plan_version = %s and order_id = any(%s)
+           order by order_id""",
+        (plan_version, order_ids),
+    ).fetchall()]
+
+
+def test_courier_refused_keeps_head_and_moves_his_orders(
+        make_db, pg_server) -> None:
+    conn = make_db()
+    with pool_for(pg_server, conn) as pool:
+        prepared = _prepare(conn, pool, _courier_refused_candidate,
+                            journal=_journal_courier_refused)
+        event = prepared.event
+        problem = prepared.snapshot.problem
+        refused = next(c for c in problem.couriers
+                       if c.id == event.courier_id)
+        assert refused.is_available is False, "отказ из журнала не дошёл до снимка"
+
+        solution = _solution(prepared)
+        result = write_plan(pool, _request(prepared.request_id, event),
+                            _headers(prepared), prepared.snapshot, solution)
+        new_version = int(result.plan_version)
+
+        # Его новый маршрут — ровно неизменяемое начало прочитанного.
+        new_rows = _stop_rows(conn, new_version, event.courier_id)
+        old_rows = _stop_rows(conn, prepared.initial_version, event.courier_id)
+        assert new_rows == old_rows[:FROZEN_STOPS]
+
+        # Все его ASSIGNED-заявки решены этим прогоном и ни одна не вернулась
+        # к нему: переняты другим или перенесены на завтра.
+        his = prepared.by_courier[event.courier_id][1:]
+        rows = _decision_rows(conn, new_version, his)
+        assert [row[0] for row in rows] == sorted(his, key=str)
+        for _, courier_id, code in rows:
+            assert courier_id != event.courier_id
+            if courier_id is None:
+                assert code == "DEFER_NEXT_DAY"
+            else:
+                assert code == "REASSIGNED_AFTER_REFUSAL"
+
+        # Решения прогона — ровно зона пересчёта (отказавшийся + получившие).
+        zone = reassign_zone(problem, couriers=run_couriers(
+            problem, event, solution.assignments))
+        decided = {row[0] for row in conn.execute(
+            "select order_id from assignment where plan_version = %s",
+            (new_version,),
+        ).fetchall()}
+        assert decided == zone
+
+        # Отказавшийся — в changed_couriers: его маршрут прогон переписал.
+        assert event.courier_id in result.changed_couriers
+        rebuilt, model_now = _rebuild_solution(conn, new_version)
+        check_plan(prepared.snapshot, rebuilt, model_now, "greedy",
+                   run_type="REASSIGN", event=event)
+
+
+def test_courier_refused_route_change_after_snapshot_is_conflict(
+        make_db, pg_server) -> None:
+    """Java перестроила маршрут отказавшегося между снимком и записью."""
+    conn = make_db()
+    with pool_for(pg_server, conn) as pool:
+        prepared = _prepare(conn, pool, _courier_refused_candidate,
+                            journal=_journal_courier_refused)
+        conn.execute(
+            """update route_stop s set departure_eta = s.departure_eta
+                                             + interval '5 minutes'
+               from route r
+               where s.route_id = r.id and r.plan_version = %s
+                 and r.courier_id = %s and s.sequence > 1""",
+            (prepared.initial_version, prepared.event.courier_id),
+        )
+        with pytest.raises(PlanWriteError) as rejected:
+            write_plan(pool, _request(prepared.request_id, prepared.event),
+                       _headers(prepared), prepared.snapshot,
+                       _solution(prepared))
+        assert rejected.value.code == "CONFLICT"
+        assert "активные маршруты" in str(rejected.value)
+        assert _reassign_runs(conn) == 0
+
+
+def test_courier_refused_other_route_change_does_not_block(
+        make_db, pg_server) -> None:
+    """Маршрут представителя, которого отказ не касался, править можно."""
+    conn = make_db()
+    with pool_for(pg_server, conn) as pool:
+        prepared = _prepare(conn, pool, _courier_refused_candidate,
+                            journal=_journal_courier_refused)
+        affected = affected_couriers(prepared.snapshot.problem, prepared.event)
+        untouched = next(cid for cid in prepared.by_courier
+                         if cid not in affected)
+        conn.execute(
+            """update route_stop s set departure_eta = s.departure_eta
+                                             + interval '5 minutes'
+               from route r
+               where s.route_id = r.id and r.plan_version = %s
+                 and r.courier_id = %s and s.sequence > 1""",
+            (prepared.initial_version, untouched),
+        )
+        result = write_plan(pool, _request(prepared.request_id, prepared.event),
+                            _headers(prepared), prepared.snapshot,
+                            _solution(prepared))
+        assert int(result.plan_version) > prepared.initial_version
+
+
+def test_order_refused_pair_from_journal_never_assigned(
+        make_db, pg_server) -> None:
+    conn = make_db()
+    with pool_for(pg_server, conn) as pool:
+        prepared = _prepare(conn, pool, _order_refused_candidate,
+                            journal=_journal_order_refused)
+        event = prepared.event
+        refused_order = event.order_ids[0]
+        assert (refused_order, event.courier_id) in (
+            prepared.snapshot.problem.excluded_pairs)
+
+        result = write_plan(pool, _request(prepared.request_id, event),
+                            _headers(prepared), prepared.snapshot,
+                            _solution(prepared))
+        new_version = int(result.plan_version)
+        moved = _decision_rows(conn, new_version, [refused_order])[0]
+        assert moved[1] != event.courier_id
+        assert moved[2] in ("REASSIGNED_AFTER_REFUSAL", "NO_CAPACITY",
+                            "WINDOW_INFEASIBLE")
+        # Остальные заявки отказавшегося остались у него.
+        rest = prepared.by_courier[event.courier_id][1:-1]
+        if rest:
+            for _, courier_id, code in _decision_rows(conn, new_version, rest):
+                assert courier_id == event.courier_id
+                assert code == "FREE_WINDOW"
+        rebuilt, model_now = _rebuild_solution(conn, new_version)
+        check_plan(prepared.snapshot, rebuilt, model_now, "greedy",
+                   run_type="REASSIGN", event=event)
+
+
+def test_auto_reassign_after_timeout_is_system_decision(
+        make_db, pg_server) -> None:
+    conn = make_db()
+    with pool_for(pg_server, conn) as pool:
+        prepared = _prepare(conn, pool, _auto_candidate)
+        event = prepared.event
+        result = write_plan(pool, _request(prepared.request_id, event),
+                            _headers(prepared), prepared.snapshot,
+                            _solution(prepared))
+        new_version = int(result.plan_version)
+        assert _status_of_run(conn, new_version) == (
+            "REASSIGN", "AUTO_REASSIGN_REQUEST", "GREEDY")
+        moved = _decision_rows(conn, new_version, event.order_ids)[0]
+        if moved[1] is None:
+            assert moved[2] in ("NO_CAPACITY", "WINDOW_INFEASIBLE")
+        else:
+            assert moved[1] != event.courier_id
+            assert moved[2] == "AUTO_AFTER_TIMEOUT"
+        decided_by = {str(part[0]) for part in conn.execute(
+            """select distinct decided_by from assignment
+               where plan_version = %s""",
+            (new_version,),
+        ).fetchall()}
+        assert decided_by == {"SYSTEM"}
+        rebuilt, model_now = _rebuild_solution(conn, new_version)
+        check_plan(prepared.snapshot, rebuilt, model_now, "greedy",
+                   run_type="REASSIGN", event=event)
+
+
+def test_courier_delayed_shifts_his_tail_only(make_db, pg_server) -> None:
+    conn = make_db()
+    with pool_for(pg_server, conn) as pool:
+        prepared = _prepare(conn, pool, _delay_candidate)
+        event = prepared.event
+        result = write_plan(pool, _request(prepared.request_id, event),
+                            _headers(prepared), prepared.snapshot,
+                            _solution(prepared))
+        new_version = int(result.plan_version)
+        written = {row[0] for row in conn.execute(
+            "select courier_id from route where plan_version = %s",
+            (new_version,),
+        ).fetchall()}
+        assert written == {event.courier_id}
+
+        new_rows = _stop_rows(conn, new_version, event.courier_id)
+        old_rows = _stop_rows(conn, prepared.initial_version, event.courier_id)
+        assert new_rows[:FROZEN_STOPS] == old_rows[:FROZEN_STOPS]
+        # Порядок заявок тот же, времена хвоста сдвинуты не меньше задержки.
+        assert [row[2] for row in new_rows] == [row[2] for row in old_rows]
+        assert new_rows[FROZEN_STOPS][4] >= MID_NOW + timedelta(
+            seconds=event.delay_s or 0)
+        assert new_rows[FROZEN_STOPS][4] > old_rows[FROZEN_STOPS][4]
+        rebuilt, model_now = _rebuild_solution(conn, new_version)
+        check_plan(prepared.snapshot, rebuilt, model_now, "greedy",
+                   run_type="REASSIGN", event=event)
+
+
+def test_repeat_with_other_event_type_is_conflict(make_db,
+                                                 pg_server) -> None:
+    """Тот же request_id с событием другого типа — не повтор, а другой расчёт."""
+    conn = make_db()
+    with pool_for(pg_server, conn) as pool:
+        prepared = _prepare(conn, pool, _courier_refused_candidate,
+                            journal=_journal_courier_refused)
+        write_plan(pool, _request(prepared.request_id, prepared.event),
+                   _headers(prepared), prepared.snapshot, _solution(prepared))
+        other = ReassignEvent(
+            type="ORDER_REFUSED", courier_id=str(prepared.event.courier_id),
+            order_ids=[str(prepared.by_courier[prepared.event.courier_id][-1])])
+        with pytest.raises(PlanWriteError) as rejected:
+            write_plan(pool, _request(prepared.request_id, other),
+                       _headers(prepared), prepared.snapshot,
+                       _solution(prepared))
+        assert rejected.value.code == "CONFLICT"
+        assert rejected.value.reason == "request_mismatch"
+        assert _reassign_runs(conn) == 1
 
 
 # --- команда REASSIGNMENT (P03, P01) ----------------------------------------

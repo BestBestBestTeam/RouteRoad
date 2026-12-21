@@ -23,7 +23,8 @@ from tests.factories import (
     BASE_LAT, BASE_LON, MONDAY, make_courier, make_order, ts,
 )
 from tests.test_reassign_core import (
-    Day, build_day, cancel_event, manual_event, route_of,
+    Day, auto_event, build_day, cancel_event, courier_refused_event,
+    delay_event, manual_event, order_refused_event, route_of,
 )
 
 
@@ -321,8 +322,8 @@ def day() -> Day:
     return build_day()
 
 
-@pytest.fixture()
-def day_snapshot(day: Day) -> Snapshot:
+def day_snapshot_of(day: Day) -> Snapshot:
+    """Снимок середины дня: активный план и статусы заявок прочитаны из БД."""
     return Snapshot(
         scenario_id=uuid4(),
         problem=day.problem,
@@ -330,6 +331,11 @@ def day_snapshot(day: Day) -> Snapshot:
         order_statuses=day.statuses,
         active_routes=[day.active1, day.active2],
     )
+
+
+@pytest.fixture()
+def day_snapshot(day: Day) -> Snapshot:
+    return day_snapshot_of(day)
 
 
 def _reassign(snapshot: Snapshot, solution, event, algorithm: str = "greedy",
@@ -507,3 +513,133 @@ def test_reassign_rejects_decisions_outside_zone(day_snapshot, day) -> None:
     broken = solution.model_copy(update={
         "assignments": list(solution.assignments) + [stray]})
     _expect_reassign_code(day_snapshot, broken, event, "ASSIGNMENTS_COVERAGE")
+
+
+# --- события этапа B: отказы, автоперенос, задержка -------------------------
+
+def _stops_after_head(day: Day, active, courier, orders) -> list:
+    """Копируемое начало прочитанного маршрута + заданный хвост того же дня."""
+    frozen, _ = split_frozen(day.problem, active)
+    stops = build_stops(day.office, orders, day.matrix, day.problem.now,
+                        courier.shift_end, frozen)
+    assert stops is not None
+    return stops
+
+
+NEW_EVENT_PLANS = [
+    (lambda d: order_refused_event(d.c1.id, d.x1.id), "order_refused"),
+    (lambda d: courier_refused_event(d.c1.id), "courier_refused"),
+    (lambda d: courier_refused_event(d.c2.id), "courier_refused_nothing_visited"),
+    (lambda d: auto_event(d.c1.id, d.x1.id), "auto_after_timeout"),
+    (lambda d: auto_event(d.c1.id, d.x1.id, by_timeout=None), "auto_on_request"),
+    (lambda d: delay_event(d.c1.id, 1800), "courier_delayed"),
+]
+
+
+@pytest.mark.parametrize("factory", [f for f, _ in NEW_EVENT_PLANS],
+                         ids=[name for _, name in NEW_EVENT_PLANS])
+def test_reassign_new_event_plan_passes(day: Day, factory) -> None:
+    """Решение расчётчика по каждому новому событию проходит правила Java."""
+    event = factory(day)
+    solution = solve_reassign(day.problem, day.matrix, event)
+    _reassign(day_snapshot_of(day), solution, event)
+
+
+def test_copied_route_of_unavailable_courier_passes(day: Day) -> None:
+    """Недоступному представителю пишем только неизменяемую часть — это ок."""
+    c1 = day.c1.model_copy(update={"is_available": False})
+    snapshot = _problem_with(day_snapshot_of(day),
+                             {"couriers": [c1, day.c2]})
+    event = courier_refused_event(c1.id)
+    solution = solve_reassign(snapshot.problem, day.matrix, event)
+    _reassign(snapshot, solution, event)
+    assert route_of(solution, c1.id).stops == day.active1.stops[:2]
+
+
+def test_assigned_stop_of_unavailable_courier_is_rejected(day: Day) -> None:
+    """Маршрут недоступного обязан состоять из неизменяемой части: вернули в
+    него ASSIGNED-заявку — COURIER_UNAVAILABLE."""
+    c1 = day.c1.model_copy(update={"is_available": False})
+    snapshot = _problem_with(day_snapshot_of(day),
+                             {"couriers": [c1, day.c2]})
+    event = courier_refused_event(c1.id)
+    solution = solve_reassign(snapshot.problem, day.matrix, event)
+    broken = solution.model_copy(update={"routes": _route_replaced(
+        solution, c1.id, _stops_after_head(day, day.active1, c1, [day.x2]))})
+    _expect_reassign_code(snapshot, broken, event, "COURIER_UNAVAILABLE")
+
+
+def test_courier_refused_with_visited_stops_must_keep_route(day: Day) -> None:
+    """У отказавшегося есть посещённые встречи — перестроенный маршрут обязателен."""
+    event = courier_refused_event(day.c1.id)
+    solution = solve_reassign(day.problem, day.matrix, event)
+    broken = solution.model_copy(update={
+        "routes": [r for r in solution.routes if r.courier_id != day.c1.id]})
+    _expect_reassign_code(day_snapshot_of(day), broken, event,
+                          "REASSIGN_COURIERS")
+
+
+def test_courier_refused_without_visited_stops_writes_no_route(day: Day) -> None:
+    """Копировать нечего — отсутствующий маршрут C2 не ошибка прогона."""
+    event = courier_refused_event(day.c2.id)
+    solution = solve_reassign(day.problem, day.matrix, event)
+    assert day.c2.id not in {r.courier_id for r in solution.routes}
+    _reassign(day_snapshot_of(day), solution, event)
+
+
+def test_order_refused_moved_order_needs_refusal_reason(day: Day) -> None:
+    event = order_refused_event(day.c1.id, day.x1.id)
+    solution = solve_reassign(day.problem, day.matrix, event)
+    broken = solution.model_copy(update={"assignments": _assignments_with(
+        solution, day.x1.id, {"reason_code": ReasonCode.FREE_WINDOW})})
+    _expect_reassign_code(day_snapshot_of(day), broken, event, "REASSIGN_EVENT")
+
+
+def test_courier_refused_unplaced_order_must_be_deferred(day: Day) -> None:
+    """Отошедшему на день без места — DEFER_NEXT_DAY, а не NO_CAPACITY."""
+    event = courier_refused_event(day.c1.id)
+    solution = solve_reassign(day.problem, day.matrix, event)
+    broken = solution.model_copy(update={"assignments": _assignments_with(
+        solution, day.x1.id, {"courier_id": None, "route_id": None,
+                             "reason_code": ReasonCode.NO_CAPACITY})})
+    _expect_reassign_code(day_snapshot_of(day), broken, event, "REASSIGN_EVENT")
+
+
+def test_auto_reason_must_follow_by_timeout(day: Day) -> None:
+    """by_timeout=true -> AUTO_AFTER_TIMEOUT; переняли с другим кодом — ошибка."""
+    event = auto_event(day.c1.id, day.x1.id, by_timeout=True)
+    solution = solve_reassign(day.problem, day.matrix, event)
+    broken = solution.model_copy(update={"assignments": _assignments_with(
+        solution, day.x1.id,
+        {"reason_code": ReasonCode.REASSIGNED_AFTER_REFUSAL})})
+    _expect_reassign_code(day_snapshot_of(day), broken, event, "REASSIGN_EVENT")
+
+
+def test_delayed_tail_order_must_not_change(day: Day) -> None:
+    """Задержка меняет времена, но не порядок заявок в хвосте."""
+    event = delay_event(day.c1.id, 1800)
+    solution = solve_reassign(day.problem, day.matrix, event)
+    broken = solution.model_copy(update={"routes": _route_replaced(
+        solution, day.c1.id, _stops_after_head(day, day.active1, day.c1,
+                                               [day.x2, day.x1]))})
+    _expect_reassign_code(day_snapshot_of(day), broken, event, "REASSIGN_EVENT")
+
+
+def test_delayed_tail_must_actually_start_later(day: Day) -> None:
+    """Хвост без сдвига на delay_s — задержка не учтена."""
+    event = delay_event(day.c1.id, 7200)
+    solution = solve_reassign(day.problem, day.matrix, event)
+    without_delay = _stops_after_head(day, day.active1, day.c1,
+                                      [day.x1, day.x2])
+    broken = solution.model_copy(update={
+        "routes": _route_replaced(solution, day.c1.id, without_delay)})
+    _expect_reassign_code(day_snapshot_of(day), broken, event, "REASSIGN_EVENT")
+
+
+def test_delayed_survivors_stay_with_the_same_courier(day: Day) -> None:
+    """При задержке заявки другим не переносим: FREE_WINDOW обязателен."""
+    event = delay_event(day.c1.id, 1800)
+    solution = solve_reassign(day.problem, day.matrix, event)
+    broken = solution.model_copy(update={"assignments": _assignments_with(
+        solution, day.x1.id, {"reason_code": ReasonCode.OPTIMIZED})})
+    _expect_reassign_code(day_snapshot_of(day), broken, event, "REASSIGN_EVENT")

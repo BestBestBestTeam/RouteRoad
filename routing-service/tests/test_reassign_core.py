@@ -10,6 +10,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import timedelta
 from itertools import product
+from time import perf_counter
 from typing import Optional, Sequence
 from uuid import UUID, uuid4
 
@@ -17,13 +18,13 @@ import pytest
 from pydantic import ValidationError
 
 from app.core.model import (
-    ActiveRoute, Algorithm, Courier, Office, Order, Problem, Route,
-    SolverConfig, StopType,
+    ActiveRoute, Algorithm, Assignment, Courier, Office, Order, Problem,
+    ReasonCode, Route, SolverConfig, StopType,
 )
 from app.core.reassign import (
-    ReassignEvent, ReassignEventType, ReassignInfeasible,
-    ReassignNotImplemented, affected_couriers, frozen_prefix_len,
-    reassign_client_cancelled, reassign_manual, reassign_zone, solve_reassign,
+    ReassignEvent, ReassignEventType, ReassignInfeasible, affected_couriers,
+    frozen_prefix_len, reassign_client_cancelled, reassign_manual,
+    reassign_zone, run_couriers, solve_reassign,
 )
 from app.core.time_matrix import HaversineMatrix, TravelTimeMatrix
 from app.core.validator import validate_solution
@@ -128,11 +129,49 @@ def _assert_valid(problem: Problem, matrix: TravelTimeMatrix, solution,
     dropped = (list(event.order_ids)
                if event.type == ReassignEventType.CLIENT_CANCELLED
                else list(cancelled))
+    # Зона — по всем, чей маршрут прогон переписал: названным событием и тем,
+    # кто принял перенесённую заявку.
     zone = reassign_zone(problem, cancelled=dropped,
-                         couriers=affected_couriers(problem, event))
-    assert validate_solution(problem, solution, matrix,
-                             must_cover=zone) == []
+                         couriers=run_couriers(problem, event,
+                                               solution.assignments))
+    violations = validate_solution(problem, solution, matrix, must_cover=zone)
+    assert violations == [], [f"{v.code.value}: {v.message}" for v in violations]
     return zone
+
+
+def order_refused_event(courier_id: UUID, *order_ids: UUID) -> ReassignEvent:
+    return ReassignEvent(type="ORDER_REFUSED", courier_id=str(courier_id),
+                         order_ids=[str(oid) for oid in order_ids])
+
+
+def courier_refused_event(courier_id: UUID,
+                          *order_ids: UUID) -> ReassignEvent:
+    return ReassignEvent(type="COURIER_REFUSED", courier_id=str(courier_id),
+                         order_ids=[str(oid) for oid in order_ids])
+
+
+def auto_event(courier_id: UUID, *order_ids: UUID,
+               by_timeout: Optional[bool] = True) -> ReassignEvent:
+    return ReassignEvent(type="AUTO_REASSIGN_REQUEST",
+                         courier_id=str(courier_id),
+                         order_ids=[str(oid) for oid in order_ids],
+                         by_timeout=by_timeout)
+
+
+def delay_event(courier_id: UUID, delay_s: int) -> ReassignEvent:
+    return ReassignEvent(type="COURIER_DELAYED", courier_id=str(courier_id),
+                         delay_s=delay_s)
+
+
+def decisions(solution) -> dict[UUID, Assignment]:
+    return {assignment.order_id: assignment for assignment
+            in solution.assignments}
+
+
+def frozen_head(day: Day, courier_id: UUID) -> list:
+    """Остановки, которые этому представителю положено копировать."""
+    active = day.active1 if courier_id == day.c1.id else day.active2
+    return active.stops[:frozen_prefix_len(active.stops, day.statuses)]
 
 
 # --- разбор активного плана -------------------------------------------------
@@ -384,20 +423,315 @@ def test_solve_reassign_dispatches(day: Day) -> None:
                                                             day.c2.id}
 
 
-def test_other_event_types_are_not_implemented(day: Day) -> None:
-    """Типы приняты контрактом, но расчёт их ещё не делает — не молчим."""
-    events = [
-        ReassignEvent(type="COURIER_REFUSED", courier_id=str(day.c1.id)),
-        ReassignEvent(type="COURIER_DELAYED", courier_id=str(day.c1.id),
-                      delay_s=600),
-        ReassignEvent(type="ORDER_REFUSED", courier_id=str(day.c1.id),
-                      order_ids=[str(day.x1.id)]),
-        ReassignEvent(type="AUTO_REASSIGN_REQUEST", courier_id=str(day.c1.id),
-                      order_ids=[str(day.x1.id)], by_timeout=True),
+# --- ORDER_REFUSED ----------------------------------------------------------
+
+def test_order_refused_moves_order_to_other_courier(day: Day) -> None:
+    event = order_refused_event(day.c1.id, day.x1.id)
+    solution = solve_reassign(day.problem, day.matrix, event)
+    zone = _assert_valid(day.problem, day.matrix, solution, event)
+    assert zone == {day.x1.id, day.x2.id, day.y1.id}
+
+    decision = decisions(solution)[day.x1.id]
+    assert decision.courier_id == day.c2.id
+    assert decision.reason_code == ReasonCode.REASSIGNED_AFTER_REFUSAL
+    assert "перенята после отказа представителя" in decision.reason_text
+    assert set(stopped_orders(route_of(solution, day.c2.id))) == {day.y1.id,
+                                                                 day.x1.id}
+
+
+def test_order_refused_pair_stays_with_refuser(day: Day) -> None:
+    """Пара (заявка, отказавшийся) исключена: заявка не возвращается ему."""
+    solution = solve_reassign(day.problem, day.matrix,
+                              order_refused_event(day.c1.id, day.x1.id))
+    assert decisions(solution)[day.x1.id].courier_id != day.c1.id
+    assert day.x1.id not in stopped_orders(route_of(solution, day.c1.id))
+
+
+def test_order_refused_other_orders_of_refuser_stay(day: Day) -> None:
+    """Отказ от одной заявки не снимает с отказавшегося остальные."""
+    solution = solve_reassign(day.problem, day.matrix,
+                              order_refused_event(day.c1.id, day.x1.id))
+    route = route_of(solution, day.c1.id)
+    assert stopped_orders(route) == [day.o1.id, day.x2.id]
+    assert route.stops[:2] == day.active1.stops[:2]
+    decision = decisions(solution)[day.x2.id]
+    assert decision.courier_id == day.c1.id
+    assert decision.reason_code == ReasonCode.FREE_WINDOW
+
+
+def test_order_refused_without_place_explains_itself(day: Day) -> None:
+    """Единственный кандидат не принимает заявку — свой код причины."""
+    c2 = day.c2.model_copy(
+        update={"shift_end": day.problem.now + timedelta(minutes=10)})
+    problem = day.problem.model_copy(update={"couriers": [day.c1, c2]})
+    event = order_refused_event(day.c1.id, day.x1.id)
+    solution = solve_reassign(problem, day.matrix, event)
+    _assert_valid(problem, day.matrix, solution, event)
+    decision = decisions(solution)[day.x1.id]
+    assert decision.courier_id is None
+    assert decision.reason_code in {ReasonCode.NO_CAPACITY,
+                                    ReasonCode.WINDOW_INFEASIBLE}
+
+
+def test_order_refused_order_of_another_courier_is_infeasible(day: Day) -> None:
+    with pytest.raises(ReassignInfeasible):
+        solve_reassign(day.problem, day.matrix,
+                       order_refused_event(day.c1.id, day.y1.id))
+
+
+def test_order_refused_visited_order_is_infeasible(day: Day) -> None:
+    with pytest.raises(ReassignInfeasible):
+        solve_reassign(day.problem, day.matrix,
+                       order_refused_event(day.c1.id, day.o1.id))
+
+
+# --- COURIER_REFUSED --------------------------------------------------------
+
+def test_courier_refused_redistributes_all_his_orders(day: Day) -> None:
+    event = courier_refused_event(day.c1.id)
+    solution = solve_reassign(day.problem, day.matrix, event)
+    zone = _assert_valid(day.problem, day.matrix, solution, event)
+    assert zone == {day.x1.id, day.x2.id, day.y1.id}
+
+    decided = decisions(solution)
+    for order in (day.x1, day.x2):
+        assert decided[order.id].courier_id == day.c2.id
+        assert decided[order.id].reason_code \
+            == ReasonCode.REASSIGNED_AFTER_REFUSAL
+    assert set(stopped_orders(route_of(solution, day.c2.id))) == {
+        day.y1.id, day.x1.id, day.x2.id}
+
+
+def test_courier_refused_keeps_only_immutable_head(day: Day) -> None:
+    """Отработанные встречи отказавшегося остаются ему, хвост уходит."""
+    solution = solve_reassign(day.problem, day.matrix,
+                              courier_refused_event(day.c1.id))
+    route = route_of(solution, day.c1.id)
+    assert route.stops == frozen_head(day, day.c1.id)
+    assert stopped_orders(route) == [day.o1.id]
+
+
+def test_courier_refused_without_visited_stops_gets_no_route(day: Day) -> None:
+    """Копировать нечего — маршрут не пишем вовсе (снимает его Java)."""
+    event = courier_refused_event(day.c2.id)
+    solution = solve_reassign(day.problem, day.matrix, event)
+    _assert_valid(day.problem, day.matrix, solution, event)
+    assert [route.courier_id for route in solution.routes] == [day.c1.id]
+    decision = decisions(solution)[day.y1.id]
+    assert decision.courier_id == day.c1.id
+    assert decision.reason_code == ReasonCode.REASSIGNED_AFTER_REFUSAL
+
+
+def test_courier_refused_ignores_is_available_flag(day: Day) -> None:
+    """Java ещё не пишет флаг: отказавшийся недоступен на прогон сам по себе."""
+    c1 = day.c1.model_copy(update={"is_available": False})
+    problem = day.problem.model_copy(update={"couriers": [c1, day.c2]})
+    event = courier_refused_event(c1.id)
+    solution = solve_reassign(problem, day.matrix, event)
+    _assert_valid(problem, day.matrix, solution, event)
+    assert all(assignment.courier_id != c1.id
+               for assignment in solution.assignments)
+    # Его маршрут — только скопированное начало, и валидатор его не ругает.
+    assert route_of(solution, c1.id).stops == frozen_head(day, c1.id)
+
+
+def test_courier_refused_without_room_defers_next_day(day: Day) -> None:
+    c2 = day.c2.model_copy(
+        update={"shift_end": day.problem.now + timedelta(minutes=10)})
+    problem = day.problem.model_copy(update={"couriers": [day.c1, c2]})
+    event = courier_refused_event(day.c1.id)
+    solution = solve_reassign(problem, day.matrix, event)
+    _assert_valid(problem, day.matrix, solution, event)
+    decided = decisions(solution)
+    for order in (day.x1, day.x2):
+        assert decided[order.id].courier_id is None
+        assert decided[order.id].reason_code == ReasonCode.DEFER_NEXT_DAY
+        assert "перенос на следующий день" in decided[order.id].reason_text
+
+
+def test_courier_refused_partial_room_places_what_it_can(day: Day) -> None:
+    """Хватает места на одну заявку: она у другого, остальное — на завтра."""
+    c2 = day.c2.model_copy(
+        update={"shift_end": day.problem.now + timedelta(minutes=70)})
+    problem = day.problem.model_copy(update={"couriers": [day.c1, c2]})
+    solution = solve_reassign(problem, day.matrix,
+                             courier_refused_event(day.c1.id, day.x1.id))
+    _assert_valid(problem, day.matrix, solution,
+                  courier_refused_event(day.c1.id, day.x1.id))
+    decided = decisions(solution)
+    assert decided[day.x1.id].courier_id == day.c2.id
+    assert decided[day.x2.id].courier_id is None
+    assert decided[day.x2.id].reason_code == ReasonCode.DEFER_NEXT_DAY
+
+
+def test_courier_refused_order_of_another_courier_is_infeasible(day: Day) -> None:
+    with pytest.raises(ReassignInfeasible):
+        solve_reassign(day.problem, day.matrix,
+                       courier_refused_event(day.c1.id, day.y1.id))
+
+
+def test_courier_refused_event_needs_courier_id() -> None:
+    with pytest.raises(ValidationError):
+        ReassignEvent(type="COURIER_REFUSED")
+
+
+# --- AUTO_REASSIGN_REQUEST --------------------------------------------------
+
+def test_auto_after_timeout_moves_order(day: Day) -> None:
+    event = auto_event(day.c1.id, day.x1.id, by_timeout=True)
+    solution = solve_reassign(day.problem, day.matrix, event)
+    _assert_valid(day.problem, day.matrix, solution, event)
+    decision = decisions(solution)[day.x1.id]
+    assert decision.courier_id == day.c2.id
+    assert decision.reason_code == ReasonCode.AUTO_AFTER_TIMEOUT
+    assert "истекло 10 минут" in decision.reason_text
+
+
+def test_auto_without_timeout_uses_refusal_reason(day: Day) -> None:
+    event = auto_event(day.c1.id, day.x1.id, by_timeout=None)
+    solution = solve_reassign(day.problem, day.matrix, event)
+    _assert_valid(day.problem, day.matrix, solution, event)
+    decision = decisions(solution)[day.x1.id]
+    assert decision.reason_code == ReasonCode.REASSIGNED_AFTER_REFUSAL
+    assert "по запросу перераспределения" in decision.reason_text
+
+
+def test_auto_available_courier_keeps_rest_of_his_tail(day: Day) -> None:
+    """Доступный представитель остаётся с остальными заявками своего хвоста."""
+    solution = solve_reassign(day.problem, day.matrix,
+                              auto_event(day.c1.id, day.x1.id))
+    assert stopped_orders(route_of(solution, day.c1.id)) == [day.o1.id,
+                                                            day.x2.id]
+    assert decisions(solution)[day.x2.id].courier_id == day.c1.id
+
+
+def test_auto_unavailable_courier_loses_whole_tail(day: Day) -> None:
+    """Недоступный на день уводит не только названные заявки."""
+    c1 = day.c1.model_copy(update={"is_available": False})
+    problem = day.problem.model_copy(update={"couriers": [c1, day.c2]})
+    event = auto_event(c1.id, day.x1.id)
+    solution = solve_reassign(problem, day.matrix, event)
+    _assert_valid(problem, day.matrix, solution, event)
+    decided = decisions(solution)
+    assert decided[day.x1.id].courier_id == day.c2.id
+    assert decided[day.x2.id].courier_id == day.c2.id
+    assert route_of(solution, c1.id).stops == frozen_head(day, c1.id)
+
+
+def test_auto_unavailable_without_room_defers(day: Day) -> None:
+    c1 = day.c1.model_copy(update={"is_available": False})
+    c2 = day.c2.model_copy(
+        update={"shift_end": day.problem.now + timedelta(minutes=10)})
+    problem = day.problem.model_copy(update={"couriers": [c1, c2]})
+    solution = solve_reassign(problem, day.matrix, auto_event(c1.id, day.x1.id))
+    _assert_valid(problem, day.matrix, solution, auto_event(c1.id, day.x1.id))
+    for order in (day.x1, day.x2):
+        decision = decisions(solution)[order.id]
+        assert decision.reason_code == ReasonCode.DEFER_NEXT_DAY
+
+
+def test_auto_available_without_place_explains_itself(day: Day) -> None:
+    c2 = day.c2.model_copy(
+        update={"shift_end": day.problem.now + timedelta(minutes=10)})
+    problem = day.problem.model_copy(update={"couriers": [day.c1, c2]})
+    solution = solve_reassign(problem, day.matrix,
+                              auto_event(day.c1.id, day.x1.id))
+    decision = decisions(solution)[day.x1.id]
+    assert decision.reason_code in {ReasonCode.NO_CAPACITY,
+                                    ReasonCode.WINDOW_INFEASIBLE}
+
+
+def test_auto_order_of_another_courier_is_infeasible(day: Day) -> None:
+    with pytest.raises(ReassignInfeasible):
+        solve_reassign(day.problem, day.matrix,
+                       auto_event(day.c1.id, day.y1.id))
+
+
+# --- COURIER_DELAYED --------------------------------------------------------
+
+def test_delayed_keeps_courier_and_order_of_his_tail(day: Day) -> None:
+    event = delay_event(day.c1.id, 1800)
+    solution = solve_reassign(day.problem, day.matrix, event)
+    _assert_valid(day.problem, day.matrix, solution, event)
+    assert [route.courier_id for route in solution.routes] == [day.c1.id]
+    route = route_of(solution, day.c1.id)
+    assert stopped_orders(route) == [day.o1.id, day.x1.id, day.x2.id]
+    assert route.stops[:2] == day.active1.stops[:2]
+    decided = decisions(solution)
+    for order in (day.x1, day.x2):
+        assert decided[order.id].courier_id == day.c1.id
+        assert decided[order.id].reason_code == ReasonCode.FREE_WINDOW
+
+
+def test_delayed_shifts_tail_start_by_delay(day: Day) -> None:
+    """Старт хвоста — max(now, отъезд последней неизменяемой) + delay_s."""
+    delay = 1800
+    route = route_of(solve_reassign(day.problem, day.matrix,
+                                    delay_event(day.c1.id, delay)), day.c1.id)
+    head = day.active1.stops[1]
+    travel = day.matrix.travel_time_s(day.o1, day.x1)
+    assert route.stops[2].arrival_eta == max(
+        day.problem.now, head.departure_eta) \
+        + timedelta(seconds=delay + travel)
+
+
+def test_delayed_shows_new_window_violations(day: Day) -> None:
+    """Окна пересчитываются: задержка обязана быть видна в нарушении окна."""
+    before = {stop.order_id: stop.window_violation_s
+              for stop in day.active1.stops if stop.order_id}
+    route = route_of(solve_reassign(day.problem, day.matrix,
+                                    delay_event(day.c1.id, 7200)), day.c1.id)
+    after = {stop.order_id: stop.window_violation_s
+             for stop in route.stops if stop.order_id}
+    assert before[day.x1.id] == 0
+    assert after[day.x1.id] > 0
+    assert sum(after.values()) > sum(before.values())
+
+
+def test_delayed_beyond_shift_end_is_infeasible(day: Day) -> None:
+    c1 = day.c1.model_copy(
+        update={"shift_end": day.problem.now + timedelta(minutes=45)})
+    problem = day.problem.model_copy(update={"couriers": [c1, day.c2]})
+    with pytest.raises(ReassignInfeasible):
+        solve_reassign(problem, day.matrix, delay_event(c1.id, 3600))
+
+
+def test_delayed_event_requires_delay(day: Day) -> None:
+    with pytest.raises(ValidationError):
+        ReassignEvent(type="COURIER_DELAYED", courier_id=str(day.c1.id))
+
+
+# --- детерминированность ----------------------------------------------------
+
+def _fingerprint(solution) -> list:
+    """Порядок заявок в маршрутах и решения: id маршрутов из uuid4 не сверяем."""
+    return [
+        sorted((str(route.courier_id),
+                [str(stop.order_id) for stop in route.stops
+                 if stop.order_id is not None])
+               for route in solution.routes),
+        sorted((str(a.order_id), str(a.courier_id), a.reason_code.value)
+               for a in solution.assignments),
     ]
-    for event in events:
-        with pytest.raises(ReassignNotImplemented):
-            solve_reassign(day.problem, day.matrix, event)
+
+
+DETERMINISTIC_EVENTS = [
+    (lambda d: order_refused_event(d.c1.id, d.x1.id), "order_refused"),
+    (lambda d: courier_refused_event(d.c1.id), "courier_refused"),
+    (lambda d: auto_event(d.c1.id, d.x1.id), "auto"),
+    (lambda d: delay_event(d.c1.id, 1800), "delayed"),
+]
+
+
+@pytest.mark.parametrize("factory", [factory for factory, _ in
+                                     DETERMINISTIC_EVENTS],
+                         ids=[name for _, name in DETERMINISTIC_EVENTS])
+def test_reassign_is_deterministic(day: Day, factory) -> None:
+    event = factory(day)
+    first = solve_reassign(day.problem, day.matrix, event)
+    second = solve_reassign(day.problem, day.matrix, event)
+    _assert_valid(day.problem, day.matrix, first, event)
+    assert _fingerprint(first) == _fingerprint(second)
 
 
 # --- модель события ---------------------------------------------------------
@@ -557,3 +891,48 @@ def test_generated_manual_reassign_is_valid(seed: int,
                 affected_couriers(day, event)
             moved += 1
     assert moved, "в случайном дне не нашлось выполнимой перестановки"
+
+
+def test_generated_courier_refused_load_60x8() -> None:
+    """Нагрузочная проверка: 60 заявок на 8 представителей, самый загруженный
+    отказывается утром (его хвост ещё весь перераспределяем) — перерасчёт
+    обязан уложиться в секунды и пройти validate_solution."""
+    from app.core.greedy import GreedySolver
+
+    problem = random_problem(11, 60, 8)
+    matrix = HaversineMatrix(problem.config.speed_kmh)
+    planned = GreedySolver().solve(problem, matrix)
+    # Утро: ни одна встреча не начата, весь день перераспределяем.
+    day = problem.model_copy(update={
+        "active_routes": [
+            ActiveRoute(route_id=route.id, courier_id=route.courier_id,
+                        plan_version=PLAN_VERSION, stops=route.stops)
+            for route in planned.routes
+        ],
+        "order_statuses": {order.id: "ASSIGNED" for order in problem.orders},
+    })
+
+    loads = {route.courier_id: sum(1 for stop in route.stops
+                                   if stop.order_id is not None)
+             for route in planned.routes}
+    courier_id = max(loads, key=lambda cid: (loads[cid], str(cid)))
+    event = courier_refused_event(courier_id)
+
+    started = perf_counter()
+    result = solve_reassign(day, matrix, event)
+    elapsed = perf_counter() - started
+
+    zone = _assert_valid(day, matrix, result, event)
+    unassigned = [a for a in result.assignments if a.courier_id is None]
+    # Ни одна снятая заявка не осталась за отказавшимся и не потерялась.
+    assert {a.order_id for a in result.assignments} == zone
+    assert all(a.courier_id != courier_id for a in result.assignments)
+    his = {stop.order_id for active in day.active_routes
+           if active.courier_id == courier_id for stop in active.stops
+           if stop.order_id is not None}
+    assert his <= {a.order_id for a in result.assignments}
+    print(f"\nнагрузочная 60x8: отказ {len(his)} заявок, зона {len(zone)}, "
+          f"назначено {len(zone) - len(unassigned)}, без места "
+          f"{len(unassigned)}, маршрутов {len(result.routes)}, "
+          f"время solve_reassign {elapsed:.2f} с")
+    assert elapsed < 30, "перерасчёт дня на 60 заявок не обязан быть долгим"

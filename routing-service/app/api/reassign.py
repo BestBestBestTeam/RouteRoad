@@ -5,8 +5,8 @@
 сразу после сверки содержания; снимок -> активные маршруты -> расчёт хвоста ->
 validate_solution (по зоне пересчёта) -> check_plan в режиме REASSIGN ->
 write_plan. Ошибки — формат {"error": {"code", "message", "details"}};
-INFEASIBLE — 422 (перераспределение невозможно, БД не тронута), NOT_IMPLEMENTED
-— 501 (тип события контрактом принят, расчёт его ещё не делает).
+INFEASIBLE — 422 (перераспределение невозможно или бессмысленно, БД не
+тронута). Все шесть типов события рассчитаны.
 
 algorithm в запросе принимается любой, но перераспределение считается жадной
 вставкой: в БД уходит фактический GREEDY, ortools отмечается в логе.
@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import logging
 from datetime import date
-from typing import Literal, Optional
+from typing import Iterable, Literal, Optional
 from uuid import UUID
 
 from fastapi import APIRouter, BackgroundTasks, Header, Request
@@ -30,8 +30,8 @@ from app.api.assign import (
 from app.callback import CallbackSettings
 from app.core.model import Problem
 from app.core.reassign import (
-    ReassignEvent, ReassignEventType, ReassignInfeasible,
-    ReassignNotImplemented, affected_couriers, reassign_zone, solve_reassign,
+    ReassignEvent, ReassignEventType, ReassignInfeasible, reassign_zone,
+    run_couriers, solve_reassign,
 )
 from app.core.validator import validate_solution
 from app.db.plan_check import PlanCheckError, check_plan
@@ -148,11 +148,22 @@ def _out(request_id: UUID, *, plan_version: str,
     )
 
 
-def _stored_out(request_id: UUID, stored: StoredPlan) -> ReassignOut:
+def _changed_couriers(couriers: Iterable[UUID], event: ReassignEvent) -> list[UUID]:
+    """Кого прогон изменил. Отказавшийся — всегда: его маршрут перестроен или
+    снят, даже когда нового маршрута ему не пишем."""
+    ids = set(couriers)
+    if event.type == ReassignEventType.COURIER_REFUSED \
+            and event.courier_id is not None:
+        ids.add(event.courier_id)
+    return sorted(ids, key=str)
+
+
+def _stored_out(request_id: UUID, stored: StoredPlan,
+                event: ReassignEvent) -> ReassignOut:
     return _out(
         request_id,
         plan_version=str(stored.plan_version),
-        changed_couriers=list(stored.changed_couriers),
+        changed_couriers=_changed_couriers(stored.changed_couriers, event),
         assignments_written=stored.assignments_count,
         unassigned=[
             (u.order_id, u.reason_code, u.reason_text)
@@ -162,11 +173,12 @@ def _stored_out(request_id: UUID, stored: StoredPlan) -> ReassignOut:
     )
 
 
-def _result_out(request_id: UUID, result: PlanWriteResult) -> ReassignOut:
+def _result_out(request_id: UUID, result: PlanWriteResult,
+                event: ReassignEvent) -> ReassignOut:
     return _out(
         request_id,
         plan_version=result.plan_version,
-        changed_couriers=result.changed_couriers,
+        changed_couriers=_changed_couriers(result.changed_couriers, event),
         assignments_written=result.assignments_written,
         unassigned=[
             (u.order_id, u.reason_code, u.reason_text)
@@ -204,11 +216,13 @@ def _compute_and_write(
     solution = solve_reassign(problem, matrix, body.event)
 
     # Покрытие проверяем по зоне пересчёта: у неизменяемых и незатронутых
-    # заявок решения этого прогона нет намеренно.
+    # заявок решения этого прогона нет намеренно. Маршрут переписывается целым
+    # и у того, кто только принял чужую заявку, — его хвост тоже в зоне.
     cancelled = (body.event.order_ids if body.event.type
                  == ReassignEventType.CLIENT_CANCELLED else [])
     zone = reassign_zone(problem, cancelled=cancelled,
-                         couriers=affected_couriers(problem, body.event))
+                         couriers=run_couriers(problem, body.event,
+                                               solution.assignments))
     violations = validate_solution(problem, solution, matrix,
                                    must_cover=zone)
     if violations:
@@ -286,7 +300,7 @@ def post_reassign(
         _schedule_callback(callback, background_tasks,
                            str(stored.plan_version), x_scenario_id,
                            x_execution_token)
-        return _stored_out(body.request_id, stored)
+        return _stored_out(body.request_id, stored, body.event)
 
     refused = state.try_start(body.request_id)
     if refused is not None:
@@ -303,9 +317,6 @@ def post_reassign(
         logger.error("/reassign: request_id=%s не выполнимо: %s",
                      body.request_id, exc)
         return _error(422, "INFEASIBLE", str(exc))
-    except ReassignNotImplemented as exc:
-        logger.error("/reassign: request_id=%s %s", body.request_id, exc)
-        return _error(501, "NOT_IMPLEMENTED", str(exc))
     except SnapshotError as exc:
         return _map_error(exc.code, str(exc))
     except PlanWriteError as exc:
@@ -323,4 +334,4 @@ def post_reassign(
         state.finish(body.request_id)
     _schedule_callback(callback, background_tasks, result.plan_version,
                        x_scenario_id, x_execution_token)
-    return _result_out(body.request_id, result)
+    return _result_out(body.request_id, result, body.event)

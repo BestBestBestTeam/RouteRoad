@@ -223,16 +223,62 @@ curl -s -b $CJ -X POST "$BASE/api/planning-jobs" \
 
 `POST /reassign` перестраивает остаток дня по одному событию. Тело — те же поля,
 что у `/assign` (`request_id`, `now`, `algorithm`, `scope.date`,
-`config.speed_kmh`, `config.window_mode`), плюс `event`: `type`, `courier_id`,
-`order_ids`, для `MANUAL_REASSIGN` — `target_courier_id`, для задержки —
-необязательные `delay_s` и `by_timeout`. Заголовки `X-Scenario-ID` и
-`X-Execution-Token`, формат ошибок и callback `/plans/ready` — те же, что у
-`/assign`; идемпотентность — по `request_id`. Ответ: `request_id`,
+`config.speed_kmh`, `config.window_mode`), плюс `event`. Заголовки
+`X-Scenario-ID` и `X-Execution-Token`, формат ошибок и callback `/plans/ready` —
+те же, что у `/assign`; идемпотентность — по `request_id`. Ответ: `request_id`,
 `plan_version`, `changed_couriers`, `assignments_written`, `unassigned`,
-`metrics`. Из шести типов события расчёт пока делает два — `CLIENT_CANCELLED` и
-`MANUAL_REASSIGN`; на остальные четыре отвечает `501 NOT_IMPLEMENTED`, ничего не
-записывая. `algorithm` принимается любой, перерасчёт всегда greedy: в БД уходит
-`GREEDY`, а в логе Python — строка «использован greedy».
+`metrics`. `algorithm` принимается `greedy` или `ortools`, перерасчёт всегда
+greedy: в БД уходит `GREEDY`, а в логе Python — строка «использован greedy».
+Расчёт сделан для всех шести типов события — `501` эндпоинт не отвечает.
+
+Заявки и представители в примерах — из активного плана этого дня (`route`,
+`route_stop`, `assignment`); `now` должно быть позже `departure_eta` последних
+посещённых остановок. Тело целиком, кроме `event`:
+
+```bash
+curl -s -X POST "http://127.0.0.1:${ROUTING_PORT:-8000}/reassign" \
+  -H "Content-Type: application/json" \
+  -H "X-Scenario-ID: $SCENARIO" -H "X-Execution-Token: $TOKEN" \
+  -d "{\"request_id\":\"$(python -c 'import uuid;print(uuid.uuid4())')\",
+       \"now\":\"${DATE}T10:15:00Z\",\"algorithm\":\"greedy\",
+       \"scope\":{\"date\":\"$DATE\"},
+       \"config\":{\"speed_kmh\":30,\"window_mode\":\"soft\"},
+       \"event\":$EVENT}"
+```
+
+`event` по типам (`order_ids` — заявки именно `courier_id`):
+
+```jsonc
+{"type":"CLIENT_CANCELLED","courier_id":"...","order_ids":["..."]}
+{"type":"ORDER_REFUSED","courier_id":"...","order_ids":["..."]}
+// пустой order_ids = все его ASSIGNED/EN_ROUTE/ARRIVED
+{"type":"COURIER_REFUSED","courier_id":"...","order_ids":[]}
+{"type":"COURIER_DELAYED","courier_id":"...","order_ids":[],"delay_s":900}
+{"type":"AUTO_REASSIGN_REQUEST","courier_id":"...","order_ids":["..."],"by_timeout":true}
+{"type":"MANUAL_REASSIGN","courier_id":"...","order_ids":["<одна заявка>"],"target_courier_id":"..."}
+```
+
+Что ждать в ответе `200` (`assignments_written` — сколько заявок записано):
+
+- `CLIENT_CANCELLED` — заявки сняты, хвост того же представителя пересобран,
+  `changed_couriers` = `[courier_id]`, поставленные — `FREE_WINDOW`;
+- `ORDER_REFUSED` — заявки встали другим (`REASSIGNED_AFTER_REFUSAL`), без места
+  — `NO_CAPACITY` / `WINDOW_INFEASIBLE`; обратно к `courier_id` не попадут;
+- `COURIER_REFUSED` — заявки раздают другим по `window_to`
+  (`REASSIGNED_AFTER_REFUSAL`), не влезшие — `DEFER_NEXT_DAY` в `unassigned`;
+  `courier_id` в `changed_couriers` всегда, маршрут ему пишется только из
+  посещённых и начатых остановок (без них — не пишется);
+- `COURIER_DELAYED` — исполнитель тот же, порядок хвоста тот же, `arrival_eta`
+  сдвинуты на `delay_s`, новые нарушения окон видны в `window_violation_s`;
+  хвост не влезает до `shift_end` → `422 INFEASIBLE`, ничего не записано;
+- `AUTO_REASSIGN_REQUEST` — как `ORDER_REFUSED`, но код `AUTO_AFTER_TIMEOUT` при
+  `by_timeout: true`; если представитель недоступен, уходят и его остальные
+  неназванные заявки, а без места они получают `DEFER_NEXT_DAY`;
+- `MANUAL_REASSIGN` — заявка у `target_courier_id` с кодом `MANUAL_DISPATCHER`,
+  прежний исполнитель пересобран без неё; нет места в его хвосте → `422`.
+
+Перенесённые заявки идут с `decided_by = DISPATCHER` только при
+`MANUAL_REASSIGN`, в остальных случаях — `SYSTEM`.
 
 Сквозной прогон через браузерный API невозможен: Java `/reassign` ещё не
 вызывает, команды `REASSIGNMENT` в `api_command` не создаёт и
