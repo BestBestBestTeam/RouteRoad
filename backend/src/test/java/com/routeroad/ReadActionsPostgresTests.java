@@ -28,6 +28,7 @@ import static org.assertj.core.api.Assertions.*;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 import static org.mockito.Mockito.when;
 
+@org.springframework.test.context.TestPropertySource(properties="routeroad.reassignment.enabled=true")
 @SpringBootTest
 @ActiveProfiles("local")
 @EnabledIfEnvironmentVariable(named="ROUTEROAD_REPOSITORY_TESTS",matches="true")
@@ -72,14 +73,25 @@ class ReadActionsPostgresTests {
 
     private AlertView group() {return alerts.get(DATE,null,null,null,1,100).items().stream().filter(a->a.id().equals(id(0x800,3))).findFirst().orElseThrow();}
 
-    @Test void pendingGroupBlocksOnlyThePendingMeetingAndPreservesOtherOrders() {
+    @Test void pendingFirstMeetingKeepsLaterMeetingLocked() {
         var blocked=card(5,"repo-representative");
         assertThat(blocked.availableActions()).containsExactly("REPORT_DELAY","REFUSE_ORDER");
         assertThat(scheduled(5,"repo-representative").availableActions()).isEqualTo(blocked.availableActions());
-        assertThat(card(4,"repo-representative").availableActions()).contains("IN_PROGRESS");
-        assertThat(scheduled(4,"repo-representative").availableActions()).contains("IN_PROGRESS");
+        assertThat(card(4,"repo-representative").availableActions()).containsExactly("REPORT_DELAY","REFUSE_ORDER");
+        assertThat(scheduled(4,"repo-representative").availableActions()).isEqualTo(card(4,"repo-representative").availableActions());
         assertThat(group().orders()).extracting(AlertView.OrderEntry::status).containsExactly("resolved","pending");
         assertThat(orders.get(DATE,null,null,null,null,1,100).items()).allSatisfy(o->assertThat(o.availableActions()).doesNotContain("IN_PROGRESS"));
+    }
+
+    @Test void finishingFirstStopUnlocksNextStopInRouteOrder() {
+        var schedule=schedules.get(id(0x200,1),DATE,"repo-representative");
+        // Отказанная первая остановка остаётся в расписании, но не блокирует следующую.
+        assertThat(schedule.orders()).extracting(OrderView::id)
+                .containsExactly(id(0x300,1),id(0x300,5),id(0x300,4),id(0x300,6));
+        assertThat(card(1,"repo-representative").availableActions()).isEmpty();
+        jdbc.update("update service_order set status='COMPLETED' where id=?",id(0x300,5));
+        assertThat(card(4,"repo-representative").availableActions()).contains("IN_PROGRESS");
+        assertThat(scheduled(4,"repo-representative").availableActions()).contains("IN_PROGRESS");
     }
 
     @Test void resolvingOneElementRestoresOnlyItsMeetingAndFullyResolvedGroupHasNoActions() {
@@ -103,7 +115,7 @@ class ReadActionsPostgresTests {
         assertThat(group().availableActions()).isEmpty();
     }
 
-    @Test void changingPendingMemberDoesNotBlockTheWholeCourier() {
+    @Test void alertOnLaterMeetingDoesNotBlockFirstMeeting() {
         jdbc.update("update alert_order set status='RESOLVED',resolved_at=? where alert_id=? and order_id=?",DEADLINE.atOffset(ZoneOffset.UTC),id(0x800,3),id(0x300,5));
         jdbc.update("update alert_order set status='PENDING',resolved_at=null,resolved_by=null,resolution_reason=null where alert_id=? and order_id=?",id(0x800,3),id(0x300,4));
         assertThat(card(4,"repo-representative").availableActions()).doesNotContain("IN_PROGRESS");

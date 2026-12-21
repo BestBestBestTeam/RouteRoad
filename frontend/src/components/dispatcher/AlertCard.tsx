@@ -77,7 +77,10 @@ export function AlertCard({
         )}
       </div>
       <div className="space-y-3">
-        {alert.status === 'open' && (
+        {alert.status === 'open' && !alert.availableActions.length && (
+          <p className="text-sm text-muted">Перераспределение сейчас недоступно.</p>
+        )}
+        {alert.status === 'open' && alert.availableActions.length > 0 && (
           <AlertCountdown
             deadlineAt={alert.deadlineAt}
             serverNow={data.serverNow}

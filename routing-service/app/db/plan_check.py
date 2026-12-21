@@ -17,6 +17,7 @@ from uuid import UUID
 
 from app.core.model import (
     ASSIGNED_REASONS,
+    FROZEN_STATUSES,
     REASSIGNABLE_STATUSES,
     UNASSIGNED_REASONS,
     ActiveRoute,
@@ -115,17 +116,27 @@ def _check_run_identity(
             f"{request_now!r}",
         )
     if reassign:
-        # /reassign считается жадной вставкой всегда: запрос может прийти с
-        # ortools, но в БД уходит фактический GREEDY (решение этапа A).
-        if algorithm not in (Algorithm.GREEDY.value, Algorithm.ORTOOLS.value):
+        # Перерасчёт считается жадной вставкой, но метку алгоритма Java
+        # сверяет с request.algorithm (PartialPlanService.activate): задача,
+        # решение и маршруты помечены алгоритмом запроса.
+        try:
+            want = Algorithm(algorithm)
+        except ValueError:
             _fail("ALGORITHM", f"неизвестный алгоритм запроса {algorithm!r}")
         for label, value in (("задачи", problem.algorithm),
                              ("решения", solution.algorithm)):
-            if value != Algorithm.GREEDY:
+            if value != want:
                 _fail(
                     "ALGORITHM",
-                    f"алгоритм {label} {value.value!r}: перераспределение "
-                    f"всегда greedy",
+                    f"алгоритм {label} {value.value!r} не равен алгоритму "
+                    f"запроса {want.value!r}",
+                )
+        for route in solution.routes:
+            if route.algorithm != want:
+                _fail(
+                    "ALGORITHM",
+                    f"маршрут {route.id} помечен алгоритмом "
+                    f"{route.algorithm.value!r}, ждём {want.value!r}",
                 )
     else:
         # Алгоритм запроса, задачи и решения — один и тот же.
@@ -173,7 +184,18 @@ def _check_orders(
     # assignment.source_order_version. Для /reassign заявок дня больше, чем
     # решений, — проверяем зону пересчёта.
     order_ids = {order.id for order in problem.orders}
-    covered = order_ids if zone is None else zone
+    frozen_on_routes: set[UUID] = set()
+    if zone is not None:
+        # Java требует решение на каждую ORDER-остановку записанного маршрута,
+        # включая скопированное начало (COMPLETED/IN_PROGRESS).
+        for route in solution.routes:
+            for stop in route.stops:
+                if stop.type == StopType.ORDER \
+                        and stop.order_id is not None \
+                        and problem.order_statuses.get(stop.order_id) \
+                        in FROZEN_STATUSES:
+                    frozen_on_routes.add(stop.order_id)
+    covered = order_ids if zone is None else zone | frozen_on_routes
     missing = covered - set(order_versions)
     if missing or (zone is None and set(order_versions) != order_ids):
         extra = set() if zone is not None else set(order_versions) - order_ids
@@ -206,10 +228,11 @@ def _check_orders(
             f"решения по заявкам вне среза: {unknown}",
         )
     if zone is not None:
-        # Решений вне зоны нет: чужие маршруты этим прогоном не решаются.
+        # Решений вне зоны и скопированного начала нет: чужие маршруты этим
+        # прогоном не решаются.
         outside = sorted(
             str(a.order_id) for a in solution.assignments
-            if a.order_id not in zone
+            if a.order_id not in covered
         )
         if outside:
             _fail(
@@ -231,8 +254,13 @@ def _check_assignments(
         _check_reason(assignment)
         if assignment.courier_id is None:
             continue
+        # Неизменяемая часть маршрута остаётся за прежним исполнителем:
+        # отказы и доступность дня к ней не применяются (как в Java).
+        frozen = problem.order_statuses.get(assignment.order_id) \
+            in FROZEN_STATUSES
         # Правило 5: пару с ORDER_REFUSED назначать нельзя.
-        if (assignment.order_id, assignment.courier_id) in excluded_pairs:
+        if not frozen \
+                and (assignment.order_id, assignment.courier_id) in excluded_pairs:
             _fail(
                 "REFUSED_PAIR",
                 f"заявка {assignment.order_id} назначена представителю "
@@ -245,7 +273,7 @@ def _check_assignments(
                 f"назначение ссылкиется на неизвестного представителя "
                 f"{assignment.courier_id}",
             )
-        if not courier.is_available:
+        if not frozen and not courier.is_available:
             _fail(
                 "COURIER_UNAVAILABLE",
                 f"представитель {courier.id} недоступен, но получил заявку",

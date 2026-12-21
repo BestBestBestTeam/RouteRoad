@@ -45,7 +45,7 @@ public class JpaCommandStore implements CommandStore {
         var ids =
                 entities.createNativeQuery(
                                 """
-                select id from api_command where type='INITIAL_PLANNING'
+                select id from api_command where type in ('INITIAL_PLANNING','MANUAL_REASSIGN','COURIER_DELAYED')
                     and request#>>'{resolved,calculation,request_id}'=:request
                 """,
                                 UUID.class)

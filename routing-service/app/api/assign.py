@@ -23,6 +23,7 @@ import logging
 import os
 import threading
 import time
+from contextlib import nullcontext
 from dataclasses import replace
 from datetime import date, datetime
 from typing import Literal, Optional
@@ -51,6 +52,7 @@ from app.db.writing import (
     ensure_replay_matches_command, write_plan,
 )
 from app.osrm.client import OsrmClient, OsrmUnavailable
+from app.osrm.geometry import route_coordinates
 from app.osrm.matrix import build_osrm_matrix, osrm_matrix_enabled
 
 router = APIRouter()
@@ -173,8 +175,8 @@ def _map_error(code: str, message: str,
         return _error(409, "CONFLICT", message, {"stale": True})
     if code == "UNAVAILABLE":
         return _error(503, "UNAVAILABLE", message)
-    if code == "VALIDATION":
-        return _error(400, "VALIDATION", message)
+    if code in ("VALIDATION", "VALIDATION_ERROR"):
+        return _error(400, "VALIDATION_ERROR", message)
     return _error(500, "INTERNAL_ERROR", "внутренняя ошибка сервера")
 
 
@@ -190,19 +192,11 @@ def _ortools_time_limit_s() -> int:
         return ORTOOLS_TIME_LIMIT_DEFAULT_S
 
 
-def _matrix_for(problem: Problem) -> TravelTimeMatrix:
-    """Матрица времени и расстояний: haversine (по умолчанию) или OSRM.
-
-    ROUTEROAD_MATRIX=osrm — таблица на все точки снимка, один раз на расчёт:
-    её же получают солвер и validate_solution (check_plan матрицу не читает и
-    в OSRM не ходит). OsrmMatrix строится и закрывает соединение до расчёта,
-    так что сеть во время солвера не дёргается вовсе. OsrmUnavailable наружу:
-    503, прямой формулой отказ OSRM не подменяется.
-    """
-    if not osrm_matrix_enabled():
+def _matrix_for(problem: Problem, client: OsrmClient | None) -> TravelTimeMatrix:
+    """Солвер и валидатор читают одну готовую матрицу без сетевых вызовов."""
+    if client is None:
         return matrix_for(problem)
-    with OsrmClient.from_env() as client:
-        matrix = build_osrm_matrix(problem, client)
+    matrix = build_osrm_matrix(problem, client)
     logger.info(
         "матрица osrm: %s запрос=%.2f с пар_без_пути=%d",
         matrix.snap_stats.summary(), matrix.request_time_s,
@@ -339,24 +333,24 @@ def _compute_and_write(
         snapshot = load_snapshot(conn, body.scope.date, body.now,
                                  body.algorithm, body.config.speed_kmh)
 
-    # Одна матрица на весь расчёт: её же видят солвер и validate_solution.
-    matrix = _matrix_for(snapshot.problem)
-    problem, solution, algorithm = _solve(body, snapshot.problem, matrix)
-    if algorithm != snapshot.problem.algorithm.value:
-        # Снимок перекладываем под фактический алгоритм — под ним и проверяем.
-        snapshot = replace(snapshot, problem=problem)
-
-    violations = validate_solution(problem, solution, matrix)
-    if violations:
-        # Подробности — только в лог, наружу 500 без деталей.
-        logger.error(
-            "validate_solution: %d нарушений: %s", len(violations),
-            [f"{v.code}: {v.message}" for v in violations[:10]],
-        )
-        raise InvalidSolution("решение не прошло validate_solution")
-
-    # Проверка правил Java до записи: не прошло — 500, БД не тронута.
-    check_plan(snapshot, solution, body.now, algorithm)
+    problem = snapshot.problem
+    with (OsrmClient.from_env() if osrm_matrix_enabled() else nullcontext()) as client:
+        matrix = _matrix_for(problem, client)
+        problem, solution, algorithm = _solve(body, problem, matrix)
+        if algorithm != snapshot.problem.algorithm.value:
+            # Снимок перекладываем под фактический алгоритм — под ним и проверяем.
+            snapshot = replace(snapshot, problem=problem)
+        violations = validate_solution(problem, solution, matrix)
+        if violations:
+            # Подробности — только в лог, наружу 500 без деталей.
+            logger.error(
+                "validate_solution: %d нарушений: %s", len(violations),
+                [f"{v.code}: {v.message}" for v in violations[:10]],
+            )
+            raise InvalidSolution("решение не прошло validate_solution")
+        # Проверка правил Java до записи: не прошло — 500, БД не тронута.
+        check_plan(snapshot, solution, body.now, algorithm)
+        lines = route_coordinates(problem, solution, client) if client else {}
     result = write_plan(
         pool,
         _plan_request(body, actual_algorithm=algorithm),
@@ -364,6 +358,7 @@ def _compute_and_write(
                     execution_token=execution_token),
         snapshot,
         solution,
+        road_coordinates=lines,
     )
     # request_id — UUID расчёта, не секрет; заголовки и секреты в лог не идут.
     # algorithm — фактический: при откате от ortools видно, чем считали.

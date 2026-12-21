@@ -2,25 +2,29 @@
 
 Порядок тот же, что у /assign (контракт — docs/backend-python.md в корне
 репозитория, раздел `POST /reassign`): сохранённый план по request_id уходит
-сразу после сверки содержания; снимок -> активные маршруты -> расчёт хвоста ->
-validate_solution (по зоне пересчёта) -> check_plan в режиме REASSIGN ->
-write_plan. Ошибки — формат {"error": {"code", "message", "details"}};
-INFEASIBLE — 422 (перераспределение невозможно или бессмысленно, БД не
-тронута). Все шесть типов события рассчитаны.
+сразу после сверки содержания; сценарий и активные маршруты дня -> снимок ->
+расчёт хвоста -> validate_solution (по зоне пересчёта) -> check_plan в режиме
+REASSIGN -> write_plan. Ошибки — формат {"error": {"code", "message",
+"details"}}; INFEASIBLE — 422 (перераспределение невозможно или
+бессмысленно, БД не тронута). Все шесть типов события рассчитаны.
 
-algorithm в запросе принимается любой, но перераспределение считается жадной
-вставкой: в БД уходит фактический GREEDY, ortools отмечается в логе.
+Java ReassignmentClient шлёт только request_id, now, algorithm и event:
+дата дня и скорость берутся из singleton scenario_state. Перерасчёт считается
+жадной вставкой, но planning_run/route помечаются algorithm запроса (его Java
+сверяет при активации).
 """
 from __future__ import annotations
 
 import logging
+from contextlib import nullcontext
+from dataclasses import replace
 from datetime import date
 from typing import Iterable, Literal, Optional
 from uuid import UUID
 
 from fastapi import APIRouter, BackgroundTasks, Header, Request
 from fastapi.responses import JSONResponse
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
+from pydantic import AwareDatetime, BaseModel, ConfigDict
 from psycopg_pool import ConnectionPool
 import psycopg
 
@@ -30,27 +34,26 @@ from app.api.assign import (
 from app.callback import CallbackSettings
 from app.core.model import Problem
 from app.core.reassign import (
-    ReassignEvent, ReassignEventType, ReassignInfeasible, reassign_zone,
-    run_couriers, solve_reassign,
+    ReassignEvent, ReassignEventType, ReassignInfeasible, affected_couriers,
+    reassign_zone, run_couriers, solve_reassign,
 )
 from app.core.validator import validate_solution
 from app.db.plan_check import PlanCheckError, check_plan
 from app.db.reading import (
     REASSIGN_STATUSES, SnapshotError, StoredPlan, find_stored_plan,
-    load_active_plan, load_snapshot,
+    load_active_plan, load_scenario_context, load_snapshot,
 )
 from app.db.writing import (
     PlanHeaders, PlanRequest, PlanWriteError, PlanWriteResult,
     ensure_replay_matches_command, write_plan,
 )
-from app.osrm.client import OsrmUnavailable
+from app.osrm.client import OsrmClient, OsrmUnavailable
+from app.osrm.geometry import route_coordinates
+from app.osrm.matrix import osrm_matrix_enabled
 
 router = APIRouter()
 logger = logging.getLogger("app.api.reassign")
 
-# Ручка отвечает кодом, который понимает Java; заголовок команды — тот же,
-# что у /assign.
-COMMAND_TYPE_REASSIGNMENT = "REASSIGNMENT"
 # Кто принял решение по заявкам этого прогона (assignment.decided_by).
 DECIDED_BY_BY_EVENT = {
     ReassignEventType.MANUAL_REASSIGN: "DISPATCHER",
@@ -61,29 +64,14 @@ class InvalidSolution(Exception):
     """Решение не прошло validate_solution (500)."""
 
 
-class ScopeBody(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    date: date
-
-
-class ConfigBody(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    speed_kmh: float = Field(gt=0, le=120)
-    window_mode: Literal["soft"]
-
-
 class ReassignBody(BaseModel):
-    """Тело ReassignRequest: request_id, now, algorithm, scope, config, event."""
+    """Тело Request Java ReassignmentClient: request_id, now, algorithm, event."""
 
     model_config = ConfigDict(extra="forbid")
 
     request_id: UUID
     now: AwareDatetime
     algorithm: Literal["greedy", "ortools"]
-    scope: ScopeBody
-    config: ConfigBody
     event: ReassignEvent
 
 
@@ -114,20 +102,22 @@ class ReassignOut(BaseModel):
 state = AssignState()
 
 
-def _plan_request(body: ReassignBody) -> PlanRequest:
-    """PlanRequest прогона /reassign: событие и тип команды с собой — по ним
-    write_plan сверяет resolved.calculation команды (P02/P03)."""
+def _plan_request(body: ReassignBody, plan_date: date) -> PlanRequest:
+    """PlanRequest прогона /reassign.
+
+    Дата дня приходит из scenario_state (Java её не шлёт), тип команды —
+    имя типа события (ReassignmentOperations.type()). Событие и тип команды
+    write_plan сверяет с resolved.calculation команды (P02/P03).
+    """
     return PlanRequest(
         request_id=body.request_id,
         now=body.now,
         algorithm=body.algorithm,
-        plan_date=body.scope.date,
-        speed_kmh=body.config.speed_kmh,
-        window_mode=body.config.window_mode,
+        plan_date=plan_date,
         run_type="REASSIGN",
         event=body.event,
         decided_by=DECIDED_BY_BY_EVENT.get(body.event.type, "SYSTEM"),
-        command_type=COMMAND_TYPE_REASSIGNMENT,
+        command_type=body.event.type.value,
     )
 
 
@@ -149,12 +139,18 @@ def _out(request_id: UUID, *, plan_version: str,
 
 
 def _changed_couriers(couriers: Iterable[UUID], event: ReassignEvent) -> list[UUID]:
-    """Кого прогон изменил. Отказавшийся — всегда: его маршрут перестроен или
-    снят, даже когда нового маршрута ему не пишем."""
+    """Кого прогон изменил: получивших маршруты и затронутых событием.
+
+    Java PartialPlanService сверяет ответ ровно с affected(event): для
+    MANUAL_REASSIGN это {прежний исполнитель, target}, для COURIER_DELAYED —
+    {courier}; прежний исполнитель входит, даже если его маршрут опустел и
+    новых строк не получил.
+    """
     ids = set(couriers)
-    if event.type == ReassignEventType.COURIER_REFUSED \
-            and event.courier_id is not None:
+    if event.courier_id is not None:
         ids.add(event.courier_id)
+    if event.target_courier_id is not None:
+        ids.add(event.target_courier_id)
     return sorted(ids, key=str)
 
 
@@ -194,13 +190,14 @@ def _compute_and_write(
     scenario_id: UUID,
     execution_token: UUID,
 ) -> PlanWriteResult:
-    """Снимок дня и активных маршрутов -> перестроение хвоста -> запись."""
+    """Сценарий и активные маршруты дня -> снимок -> перестроение -> запись."""
     with pool.connection() as conn:
-        active_routes = load_active_plan(conn, body.scope.date)
-        # Перерасчёт всегда greedy: алгоритм задачи берётся не из запроса.
+        # Java не передаёт scope/config: дата дня и скорость — из scenario_state.
+        ctx = load_scenario_context(conn)
+        active_routes = load_active_plan(conn, ctx.service_date)
         snapshot = load_snapshot(
-            conn, body.scope.date, body.now, "greedy",
-            body.config.speed_kmh,
+            conn, ctx.service_date, body.now, body.algorithm,
+            ctx.speed_kmh,
             allowed_statuses=REASSIGN_STATUSES,
             active_routes=active_routes,
         )
@@ -208,39 +205,52 @@ def _compute_and_write(
     problem: Problem = snapshot.problem
     if body.algorithm != "greedy":
         logger.info(
-            "/reassign: request_id=%s algorithm=%s в запросе, использован "
-            "greedy",
+            "/reassign: request_id=%s algorithm=%s запроса, перерасчёт "
+            "считается жадной вставкой",
             body.request_id, body.algorithm,
         )
-    matrix = _matrix_for(problem)
-    solution = solve_reassign(problem, matrix, body.event)
+    with (OsrmClient.from_env()
+          if osrm_matrix_enabled() else nullcontext()) as client:
+        matrix = _matrix_for(problem, client)
+        solution = solve_reassign(problem, matrix, body.event)
 
-    # Покрытие проверяем по зоне пересчёта: у неизменяемых и незатронутых
-    # заявок решения этого прогона нет намеренно. Маршрут переписывается целым
-    # и у того, кто только принял чужую заявку, — его хвост тоже в зоне.
-    cancelled = (body.event.order_ids if body.event.type
-                 == ReassignEventType.CLIENT_CANCELLED else [])
-    zone = reassign_zone(problem, cancelled=cancelled,
-                         couriers=run_couriers(problem, body.event,
-                                               solution.assignments))
-    violations = validate_solution(problem, solution, matrix,
-                                   must_cover=zone)
-    if violations:
-        logger.error(
-            "validate_solution (/reassign): %d нарушений: %s",
-            len(violations),
-            [f"{v.code}: {v.message}" for v in violations[:10]],
-        )
-        raise InvalidSolution("решение не прошло validate_solution")
+        # Покрытие проверяем по зоне пересчёта: у неизменяемых и незатронутых
+        # заявок решения этого прогона нет намеренно. Маршрут переписывается
+        # целым и у того, кто только принял чужую заявку, — его хвост тоже в
+        # зоне.
+        cancelled = (body.event.order_ids if body.event.type
+                     == ReassignEventType.CLIENT_CANCELLED else [])
+        zone = reassign_zone(problem, cancelled=cancelled,
+                             couriers=run_couriers(problem, body.event,
+                                                   solution.assignments))
+        violations = validate_solution(problem, solution, matrix,
+                                       must_cover=zone)
+        if violations:
+            logger.error(
+                "validate_solution (/reassign): %d нарушений: %s",
+                len(violations),
+                [f"{v.code}: {v.message}" for v in violations[:10]],
+            )
+            raise InvalidSolution("решение не прошло validate_solution")
 
-    check_plan(snapshot, solution, body.now, body.algorithm,
-               run_type="REASSIGN", event=body.event)
+        check_plan(snapshot, solution, body.now, body.algorithm,
+                   run_type="REASSIGN", event=body.event)
+        lines = route_coordinates(problem, solution, client) if client else {}
     result = write_plan(
         pool,
-        _plan_request(body),
+        _plan_request(body, ctx.service_date),
         PlanHeaders(scenario_id=scenario_id, execution_token=execution_token),
         snapshot,
         solution,
+        road_coordinates=lines,
+    )
+    # Затронутые событием входят в changed_couriers, даже если маршрут им не
+    # писался (прежний исполнитель при опустевшем маршруте, отказавшийся).
+    affected = affected_couriers(problem, body.event)
+    result = replace(
+        result,
+        changed_couriers=sorted(
+            set(result.changed_couriers) | affected, key=str),
     )
     logger.info(
         "/reassign: request_id=%s event=%s orders=%d changed_couriers=%s "
@@ -283,7 +293,11 @@ def post_reassign(
         with pool.connection() as conn:
             stored = find_stored_plan(conn, body.request_id)
             if stored is not None:
-                ensure_replay_matches_command(conn, _plan_request(body))
+                ctx = load_scenario_context(conn)
+                ensure_replay_matches_command(
+                    conn, _plan_request(body, ctx.service_date))
+    except SnapshotError as exc:
+        return _map_error(exc.code, str(exc))
     except PlanWriteError as exc:
         logger.error("/reassign: request_id=%s повтор отвергнут (%s): %s",
                      body.request_id, exc.code, exc)

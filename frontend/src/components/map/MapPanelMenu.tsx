@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { KeyboardEvent, PointerEvent, ReactNode } from 'react';
 
 interface MapPanelMenuProps {
@@ -43,7 +43,6 @@ export function MapPanelMenu({
   const press = useRef<{ id: number; x: number; y: number; timeout: number } | null>(null);
   const suppressClick = useRef(false);
   const [menu, setMenu] = useState<MenuPosition | null>(null);
-  const hintId = useId();
 
   const clearPress = useCallback(() => {
     if (press.current) {
@@ -165,7 +164,7 @@ export function MapPanelMenu({
       ref={wrapper}
       role="group"
       aria-label="Карта и панели представителя"
-      aria-describedby={hintId}
+      aria-keyshortcuts="Shift+F10"
       tabIndex={0}
       className="relative isolate rounded-2xl"
       onContextMenu={(event) => {
@@ -215,9 +214,6 @@ export function MapPanelMenu({
       }}
     >
       {children}
-      <p id={hintId} className="mt-2 text-[11px] leading-relaxed text-muted">
-        Панели карты: правый клик или долгое нажатие. С клавиатуры — Shift+F10.
-      </p>
       {menu && (
         <div
           ref={menuElement}

@@ -45,7 +45,7 @@ public class PlanningReadyService {
         if (command.status() == ApiCommandStatus.SUCCEEDED
                 && token.toString().equals(execution.get("completed_token"))
                 && command.result()
-                        .get("plan_version")
+                        .path("plan_version")
                         .asString()
                         .equals(Long.toString(planVersion))) {
             return;
@@ -62,7 +62,7 @@ public class PlanningReadyService {
                 var latest = store.find(command.id()).orElseThrow();
                 if (latest.status() == ApiCommandStatus.SUCCEEDED
                         && latest.result()
-                                .get("plan_version")
+                                .path("plan_version")
                                 .asString()
                                 .equals(Long.toString(planVersion))
                         && token.toString()

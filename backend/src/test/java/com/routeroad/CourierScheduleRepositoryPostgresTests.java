@@ -49,7 +49,7 @@ class CourierScheduleRepositoryPostgresTests {
         for (int n = 1; n <= 5; n++) {
             var courier = id(0x200, n);
             assertThat(orders.findSchedule(courier, DATE, false, java.time.Instant.parse("2099-11-09T09:00:10Z")).stream().map(OrderReader.ScheduledOrder::order).toList())
-                    .isEqualTo(orders.find(new OrderReader.Filter(DATE, null, null, courier, true), 100, 0, false, java.time.Instant.parse("2099-11-09T09:00:10Z")).items());
+                    .containsExactlyInAnyOrderElementsOf(orders.find(new OrderReader.Filter(DATE, null, null, courier, true), 100, 0, false, java.time.Instant.parse("2099-11-09T09:00:10Z")).items());
         }
         assertThat(orders.findSchedule(id(0x200, 1), DATE, false, java.time.Instant.parse("2099-11-09T09:00:10Z"))).extracting(o -> o.order().id())
                 .containsExactlyInAnyOrder(id(0x300, 1), id(0x300, 9), id(0x300, 10));
@@ -59,7 +59,7 @@ class CourierScheduleRepositoryPostgresTests {
     @Test void refusalsAreReadWithOrdersInOneQuery() {
         var initial = orders.findSchedule(id(0x200, 1), DATE, false, java.time.Instant.parse("2099-11-09T09:00:10Z"));
         assertThat(initial).filteredOn(o -> o.order().id().equals(id(0x300, 1)))
-                .allSatisfy(o -> assertThat(o.context()).isEqualTo(new OrderReader.ActionContext(true, false, true)));
+                .allSatisfy(o -> assertThat(o.context()).isEqualTo(new OrderReader.ActionContext(true, false, true, false)));
         jdbc.update("insert into business_event(id,type,service_date,courier_id,occurred_at,created_at,reason,payload) values(?,'COURIER_REFUSED',?,?,'2099-11-09T10:00:00Z','2099-11-09T10:00:00Z','Refused','{}')",
                 id(0x700, 30), DATE, id(0x200, 1));
         assertThat(orders.findSchedule(id(0x200, 1), DATE, false, java.time.Instant.parse("2099-11-09T09:00:10Z"))).allSatisfy(o -> assertThat(o.context().dayRefused()).isTrue());

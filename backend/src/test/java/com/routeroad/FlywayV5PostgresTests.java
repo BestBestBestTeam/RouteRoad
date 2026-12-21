@@ -24,7 +24,7 @@ class FlywayV5PostgresTests {
 
     @Test void freshSchemaIsValidatedAndRepeatMigrationDoesNothing() {
         flyway.validate();
-        assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("5");
+        assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("6");
         assertThat(flyway.migrate().migrationsExecuted).isZero();
         assertThat(jdbc.queryForObject("select count(*) from information_schema.tables where table_schema=current_schema() and table_name<>'flyway_schema_history'",Integer.class)).isEqualTo(13);
     }
@@ -49,7 +49,7 @@ class FlywayV5PostgresTests {
                     var commands=db.queryForList("select * from api_command order by id");
                     var sequence=db.queryForMap("select last_value,is_called from planning_run_plan_version_seq");
                     var oldWinner=db.queryForObject("select id from business_event where type='PLAN_ACTIVATED' order by created_at desc,id desc limit 1",UUID.class);
-                    var v5=Flyway.configure().dataSource(dataSource).schemas(schema).load();
+                    var v5=Flyway.configure().dataSource(dataSource).schemas(schema).target("5").load();
                     assertThat(v5.migrate().migrationsExecuted).isEqualTo(1);
                     assertThat(db.queryForList("select id,login,password_hash,name,role,courier_id from app_user order by id")).isEqualTo(authors);
                     assertThat(db.queryForList("select * from api_command order by id")).isEqualTo(commands);
@@ -67,6 +67,14 @@ class FlywayV5PostgresTests {
                     assertThatThrownBy(()->db.update("update app_user set enabled=true where role='REPRESENTATIVE'")).isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
                     assertThat(db.queryForList("select * from api_command order by id")).isEqualTo(commands);
                     assertThat(v5.migrate().migrationsExecuted).isZero();
+                    var v6=Flyway.configure().dataSource(dataSource).schemas(schema).target("6").load();
+                    assertThat(v6.migrate().migrationsExecuted).isEqualTo(1);
+                    assertThat(db.queryForObject("select bool_and(road_coordinates is null) from route",Boolean.class)).isTrue();
+                    for (String invalid : java.util.List.of("[]", "[[82,55]]", "[[82,55],null]",
+                            "[[82,55],[82,91]]", "[[82,55],[181,55]]", "[[82,55],[82,55,1]]")) {
+                        assertThatThrownBy(() -> db.update("update route set road_coordinates=cast(? as jsonb)",invalid))
+                                .isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
+                    }
                 } finally { c.setSchema("public"); }
             }
         } finally { jdbc.execute("drop schema if exists "+schema+" cascade"); }

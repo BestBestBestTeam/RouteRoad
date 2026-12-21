@@ -3,7 +3,6 @@ import { useState } from 'react';
 import { useLogout } from '@/hooks/useSession';
 import { useRepresentativeDay } from '@/hooks/useRepresentativeDay';
 import { useWorkdayCommand } from '@/hooks/useWorkdayCommand';
-import { apiConfig } from '@/config/api';
 import { workdayApi } from '@/api/workdayApi';
 import { errorMessage } from '@/api/http';
 import { Avatar } from '@/components/ui/Avatar';
@@ -68,13 +67,14 @@ export default function ProfilePage() {
               <p className="mt-3 text-sm">{office.address}</p>
             </section>
           ))}
-          {!offline &&
-            apiConfig.mocking &&
-            data.representative.availableActions?.includes('REFUSE_WORKDAY') && (
-              <Button className="mt-6 w-full" variant="danger" onClick={() => setRefuse(true)}>
-                Отказаться от оставшихся встреч
-              </Button>
-            )}
+          {data.representative.isAvailable === false && (
+            <p className="mt-4 text-sm text-muted">Новые назначения на сегодня недоступны.</p>
+          )}
+          {!offline && data.representative.availableActions?.includes('REFUSE_WORKDAY') && (
+            <Button className="mt-6 w-full" variant="danger" onClick={() => setRefuse(true)}>
+              Отказаться от оставшихся встреч
+            </Button>
+          )}
         </>
       )}
       {offline ? (
@@ -115,8 +115,7 @@ export default function ProfilePage() {
             }}
           >
             <p className="text-sm text-muted">
-              Начатую встречу можно завершить. Остальные затронутые заявки передаются на решение
-              диспетчеру.
+              Начатую встречу можно завершить. Диспетчер увидит отказ от остальных встреч.
             </p>
             <label className="grid gap-2 text-sm">
               Причина
@@ -135,7 +134,11 @@ export default function ProfilePage() {
                 {refusal.errorText}
               </p>
             )}
-            <Button type="submit" disabled={refusal.isPending} variant="danger">
+            <Button
+              type="submit"
+              disabled={refusal.isPending || reason.trim().length < 3}
+              variant="danger"
+            >
               {refusal.isPending ? 'Сохраняем…' : 'Подтвердить отказ'}
             </Button>
           </form>

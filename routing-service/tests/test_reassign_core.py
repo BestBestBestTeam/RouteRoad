@@ -209,7 +209,10 @@ def test_client_cancelled_drops_stop_and_rebuilds_tail(day: Day) -> None:
     assert stopped_orders(route) == [day.o1.id, day.x2.id]
     assert len(solution.routes) == 1
     decided = {a.order_id: a for a in solution.assignments}
-    assert set(decided) == {day.x2.id}
+    # Посещённая встреча скопированного начала тоже получает решение прогона.
+    assert set(decided) == {day.o1.id, day.x2.id}
+    assert decided[day.o1.id].courier_id == day.c1.id
+    assert decided[day.o1.id].reason_code == ReasonCode.FREE_WINDOW
     assert decided[day.x2.id].courier_id == day.c1.id
     # Отменённая заявка не попала ни в остановки, ни в решения.
     assert day.x1.id not in {stop.order_id for stop in route.stops}
@@ -244,9 +247,13 @@ def test_client_cancelled_two_orders_at_once(day: Day) -> None:
     solution = reassign_client_cancelled(day.problem, day.matrix, event)
     _assert_valid(day.problem, day.matrix, solution, event)
     route = route_of(solution, day.c1.id)
+    # После снятия обеих заявок остаётся офис и посещённая встреча.
     assert [stop.type for stop in route.stops] == [StopType.OFFICE,
                                                    StopType.ORDER]
-    assert solution.assignments == []
+    assert stopped_orders(route) == [day.o1.id]
+    decided = {a.order_id: a for a in solution.assignments}
+    assert set(decided) == {day.o1.id}
+    assert decided[day.o1.id].reason_code == ReasonCode.FREE_WINDOW
 
 
 def test_client_cancelled_other_courier_route_untouched(day: Day) -> None:
@@ -287,21 +294,30 @@ def test_manual_moves_order_into_target_tail(day: Day) -> None:
     _assert_valid(day.problem, day.matrix, solution, event)
 
     target = route_of(solution, day.c1.id)
-    source = route_of(solution, day.c2.id)
     assert day.y1.id in {stop.order_id for stop in target.stops}
-    assert [stop.type for stop in source.stops] == [StopType.OFFICE]
-    decision = next(a for a in solution.assignments if a.order_id == day.y1.id)
+    # У прежнего исполнителя после передачи остаётся только офис — новый
+    # маршрут ему не пишем (Java деактивирует прежний подтверждённый).
+    assert day.c2.id not in {route.courier_id for route in solution.routes}
+    decided = {a.order_id: a for a in solution.assignments}
+    decision = decided[day.y1.id]
     assert decision.courier_id == day.c1.id
+    assert decision.reason_code == ReasonCode.MANUAL_DISPATCHER
     assert "по решению диспетчера" in decision.reason_text
+    # Неизменяемое начало целевого маршрута тоже решено этим прогоном.
+    assert decided[day.o1.id].courier_id == day.c1.id
+    assert decided[day.o1.id].reason_code == ReasonCode.FREE_WINDOW
 
 
 def test_manual_copies_immutable_heads_of_both_routes(day: Day) -> None:
-    solution = reassign_manual(day.problem, day.matrix,
-                               manual_event(day.y1.id, day.c1.id))
-    target = route_of(solution, day.c1.id)
-    assert target.stops[:2] == day.active1.stops[:2]
-    source = route_of(solution, day.c2.id)
-    assert source.stops[:1] == day.active2.stops[:1]
+    """Заявка переносится, у обоих маршрутов скопированное начало совпадает."""
+    event = manual_event(day.x1.id, day.c2.id)
+    solution = reassign_manual(day.problem, day.matrix, event)
+    _assert_valid(day.problem, day.matrix, solution, event)
+    target = route_of(solution, day.c2.id)
+    assert target.stops[:1] == day.active2.stops[:1]
+    source = route_of(solution, day.c1.id)
+    assert source.stops[:2] == day.active1.stops[:2]
+    assert stopped_orders(source) == [day.o1.id, day.x2.id]
 
 
 def test_manual_keeps_survivors_of_both_tails(day: Day) -> None:
@@ -310,7 +326,10 @@ def test_manual_keeps_survivors_of_both_tails(day: Day) -> None:
     zone = _assert_valid(day.problem, day.matrix, solution, event)
     assert zone == {day.x1.id, day.x2.id, day.y1.id}
     decided = {a.order_id: a for a in solution.assignments}
-    assert set(decided) == zone
+    # Плюс решение по скопированному началу C1 — посещённая встреча O1.
+    assert set(decided) == zone | {day.o1.id}
+    assert decided[day.o1.id].courier_id == day.c1.id
+    assert decided[day.o1.id].reason_code == ReasonCode.FREE_WINDOW
     # Уцелевшие заявки перестроенных хвостов остаются у своих исполнителей.
     assert decided[day.x1.id].courier_id == day.c1.id
     assert decided[day.y1.id].courier_id == day.c2.id
@@ -400,9 +419,13 @@ def test_manual_without_place_in_tail_is_infeasible(day: Day) -> None:
 def test_manual_event_without_courier_id_uses_active_plan(day: Day) -> None:
     """courier_id в событии необязателен: прежний исполнитель берётся из плана."""
     solution = reassign_manual(day.problem, day.matrix,
-                               manual_event(day.y1.id, day.c1.id))
+                               manual_event(day.x1.id, day.c2.id))
     assert {route.courier_id for route in solution.routes} == {day.c1.id,
                                                                day.c2.id}
+    # Прежний исполнитель X1 найден по активному маршруту, а не по событию.
+    assert decisions(solution)[day.x1.id].courier_id == day.c2.id
+    assert stopped_orders(route_of(solution, day.c1.id)) == [day.o1.id,
+                                                             day.x2.id]
 
 
 def test_manual_event_naming_other_courier_is_infeasible(day: Day) -> None:
@@ -418,7 +441,7 @@ def test_solve_reassign_dispatches(day: Day) -> None:
                                cancel_event(day.c1.id, day.x1.id))
     assert [route.courier_id for route in cancelled.routes] == [day.c1.id]
     moved = solve_reassign(day.problem, day.matrix,
-                           manual_event(day.y1.id, day.c1.id))
+                           manual_event(day.x1.id, day.c2.id))
     assert {route.courier_id for route in moved.routes} == {day.c1.id,
                                                             day.c2.id}
 
@@ -529,8 +552,12 @@ def test_courier_refused_ignores_is_available_flag(day: Day) -> None:
     event = courier_refused_event(c1.id)
     solution = solve_reassign(problem, day.matrix, event)
     _assert_valid(problem, day.matrix, solution, event)
-    assert all(assignment.courier_id != c1.id
-               for assignment in solution.assignments)
+    decided = decisions(solution)
+    for order in (day.x1, day.x2):
+        assert decided[order.id].courier_id == day.c2.id
+    # Посещённая встреча остаётся за отказавшимся: решение FREE_WINDOW.
+    assert decided[day.o1.id].courier_id == c1.id
+    assert decided[day.o1.id].reason_code == ReasonCode.FREE_WINDOW
     # Его маршрут — только скопированное начало, и валидатор его не ругает.
     assert route_of(solution, c1.id).stops == frozen_head(day, c1.id)
 

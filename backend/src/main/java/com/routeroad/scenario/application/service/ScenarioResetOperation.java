@@ -53,7 +53,7 @@ public class ScenarioResetOperation implements CommandHandler {
     }
 
     @Override
-    public Map<String, Object> resolve(LogicalCommand input, Clock current) {
+    public Map<String, Object> resolve(LogicalCommand input, Clock current, Actor actor) {
         settings.requireEnabled();
         return Map.of();
     }

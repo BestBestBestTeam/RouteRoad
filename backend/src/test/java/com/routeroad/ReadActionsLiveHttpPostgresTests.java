@@ -25,6 +25,7 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
 import static org.mockito.Mockito.when;
 
 /** Проверяет HTTP по TCP со встроенным Tomcat, сессиями на cookie и PostgreSQL. Записанные тестовые данные удаляются в finally. */
+@org.springframework.test.context.TestPropertySource(properties="routeroad.reassignment.enabled=true")
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @ActiveProfiles("local")
 @EnabledIfEnvironmentVariable(named = "ROUTEROAD_REPOSITORY_TESTS", matches = "true")
@@ -199,7 +200,8 @@ class ReadActionsLiveHttpPostgresTests {
                 assertThat(own.get("order").get("available_actions").toString()).isEqualTo("[\"REPORT_DELAY\",\"REFUSE_ORDER\"]");
                 var ownSchedule=read(representative,"/api/couriers/"+COURIER+"/schedule",200);
                 assertThat(orderIn(ownSchedule.get("orders"),ORDER).get("available_actions")).isEqualTo(own.get("order").get("available_actions"));
-                assertThat(orderIn(ownSchedule.get("orders"),OTHER).get("available_actions").toString()).contains("IN_PROGRESS");
+                var later = orderIn(ownSchedule.get("orders"), OTHER);
+                assertThat(later.get("available_actions").toString()).isEqualTo("[\"REPORT_DELAY\",\"REFUSE_ORDER\"]");
                 get(representative,"/api/orders/a0f8d300-0000-4000-8000-000000000002",403);
                 for(int offset:new int[]{-1,0,1}) {
                     clock(DEADLINE.plusSeconds(offset),1);
@@ -228,6 +230,20 @@ class ReadActionsLiveHttpPostgresTests {
                 var resolved=read(representative,"/api/orders/"+ORDER,200);
                 assertThat(resolved.get("order").get("available_actions").toString()).contains("IN_PROGRESS");
                 assertThat(read(dispatcher,"/api/alerts?status=open",200).get("items").get(0).get("available_actions").isEmpty()).isTrue();
+                org.mockito.Mockito.doCallRealMethod().when(orderReader).findOne(
+                        org.mockito.ArgumentMatchers.any(),org.mockito.ArgumentMatchers.any(),
+                        org.mockito.ArgumentMatchers.anyBoolean(),org.mockito.ArgumentMatchers.any());
+                var skip = HttpRequest.newBuilder(URI.create(origin()+"/api/orders/"+OTHER+"/status"))
+                        .header("Origin",origin()).header("X-CSRF-Token",representativeToken)
+                        .header("X-Scenario-ID","a0f8db00-0000-4000-8000-000000000001")
+                        .header("Idempotency-Key",UUID.randomUUID().toString()).header("Content-Type","application/json")
+                        .POST(HttpRequest.BodyPublishers.ofString(json.writeValueAsString(Map.of(
+                                "status", "IN_PROGRESS", "occurred_at", resolved.get("clock").get("now").asString(),
+                                "base_version", later.get("version").asString())))).build();
+                var skipped = representative.send(skip, HttpResponse.BodyHandlers.ofString());
+                assertThat(skipped.statusCode()).isEqualTo(409);
+                assertThat(json.readTree(skipped.body()).at("/error/code").asString())
+                        .isEqualTo("INVALID_STATUS_TRANSITION");
                 post(representative,"/api/auth/logout",representativeToken,"",null,204);
                 get(representative,"/api/me",401);
                 post(dispatcher,"/api/auth/logout",dispatcherToken,"",null,204);
@@ -242,6 +258,11 @@ class ReadActionsLiveHttpPostgresTests {
                             : (switch(table) { case "route_stop" -> "route_id"; case "assignment" -> "order_id";
                                 case "alert_order" -> "alert_id"; case "scenario_state" -> "scenario_id"; default -> "id"; })
                                 + "::text like 'a0f8d%'";
+                    // Случайные ID новых событий и квитанций принадлежат только авторам фикстуры.
+                    // События удаляются после алертов, команды — до аккаунтов: сохраняем порядок FK.
+                    if (table.equals("business_event") || table.equals("api_command")) {
+                        where = "(" + where + ") or actor_id in (select id from app_user where id::text like 'a0f8d%')";
+                    }
                     jdbc.update("delete from "+table+" where "+where);
                 }
             });

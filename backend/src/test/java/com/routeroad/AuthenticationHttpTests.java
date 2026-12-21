@@ -1,6 +1,7 @@
 package com.routeroad;
 
 import com.routeroad.auth.infrastructure.bootstrap.DispatcherBootstrap;
+import com.routeroad.couriers.infrastructure.entity.CourierEntity;
 import com.routeroad.couriers.infrastructure.repository.CourierRepository;
 import com.routeroad.shared.domain.AppUserRole;
 import com.routeroad.shared.infrastructure.entity.AppUserEntity;
@@ -73,6 +74,8 @@ class AuthenticationHttpTests {
     @MockitoBean CourierRepository couriers;
     @MockitoBean ScenarioStateRepository scenarios;
     private final Map<String, AppUserEntity> accounts = new HashMap<>();
+    private final CourierEntity courier = mock(CourierEntity.class);
+    private final CourierEntity freeCourier = mock(CourierEntity.class);
 
     @BeforeEach void setup() {
         if (hash == null) hash = passwords.encode(PASSWORD);
@@ -84,6 +87,8 @@ class AuthenticationHttpTests {
         when(users.existsByLogin(anyString())).thenAnswer(call -> accounts.containsKey(call.getArgument(0)));
         when(users.existsByCourierId(any())).thenAnswer(call -> COURIER.equals(call.getArgument(0)));
         when(couriers.existsById(any())).thenAnswer(call -> COURIER.equals(call.getArgument(0)) || FREE_COURIER.equals(call.getArgument(0)));
+        when(couriers.findById(COURIER)).thenReturn(Optional.of(courier));
+        when(couriers.findById(FREE_COURIER)).thenReturn(Optional.of(freeCourier));
         when(scenarios.findByScenarioId(any())).thenAnswer(call -> SCENARIO.equals(call.getArgument(0))
                 ? Optional.of(mock(ScenarioStateEntity.class)) : Optional.empty());
         when(users.saveAndFlush(any())).thenAnswer(call -> {
@@ -152,14 +157,16 @@ class AuthenticationHttpTests {
         mvc.perform(get("/api/health")).andExpect(status().isOk()).andExpect(jsonPath("$.status").value("UP"));
     }
 
-    @Test void meUsesSessionAndProfileRenamesOnlyAccount() throws Exception {
+    @Test void meUsesSessionAndProfileRenamesLinkedCourier() throws Exception {
         var client = login("representative");
         mvc.perform(get("/api/me").session(client.session())).andExpect(status().isOk())
                 .andExpect(jsonPath("$.role").value("representative")).andExpect(jsonPath("$.courier_id").value(COURIER.toString()));
         var result = mvc.perform(patch("/api/me").session(client.session()).header("X-CSRF-Token", client.token())
                 .contentType("application/json").content("{\"name\":\"Новое имя\"}"))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.name").value("Новое имя")).andReturn();
-        assertSafe(result); verifyNoInteractions(couriers);
+        assertSafe(result);
+        verify(courier).rename("Новое имя");
+        verifyNoInteractions(freeCourier);
     }
 
     @Test void profileRejectsUnknownAndProtectedFields() throws Exception {
@@ -200,6 +207,7 @@ class AuthenticationHttpTests {
         var result = register(client, "new", FREE_COURIER, SCENARIO).andExpect(status().isCreated())
                 .andExpect(jsonPath("$.role").value("representative")).andExpect(jsonPath("$.login").value("new")).andReturn();
         assertSafe(result);
+        verify(freeCourier).rename("Новый пользователь");
         assertThat(passwords.matches(PASSWORD, accounts.get("new").getPasswordHash())).isTrue();
         assertThat(accounts.get("new").getPasswordHash()).startsWith("{pbkdf2@SpringSecurity_v5_8}").isNotEqualTo(PASSWORD);
         mvc.perform(get("/api/me").session(client.session())).andExpect(status().isOk())

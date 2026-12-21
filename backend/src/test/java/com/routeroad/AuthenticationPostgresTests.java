@@ -74,11 +74,19 @@ class AuthenticationPostgresTests {
 
     @Test void fullLifecycleUsesPostgresAndKeepsDispatcherSession() throws Exception {
         var client = login("repo-dispatcher");
+        mvc.perform(get("/api/couriers").session(client.session()).param("search", "Repo courier B"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[0].id").value(FREE_COURIER.toString()));
+
         var created = register(client, "auth-test-new", FREE_COURIER, SCENARIO).andExpect(status().isCreated())
                 .andExpect(jsonPath("$.role").value("representative")).andReturn();
         assertThat(created.getResponse().getContentAsString()).doesNotContain(password, "password_hash", "password");
         var persisted = users.findByLogin("auth-test-new").orElseThrow();
         assertThat(passwords.matches(password, persisted.getPasswordHash())).isTrue();
+        users.flush();
+        assertThat(jdbc.queryForObject("select name from courier where id = ?", String.class, FREE_COURIER))
+                .isEqualTo(persisted.getName());
+
         mvc.perform(get("/api/me").session(client.session())).andExpect(status().isOk())
                 .andExpect(jsonPath("$.role").value("dispatcher"));
         var representative = login("auth-test-new");
@@ -87,11 +95,39 @@ class AuthenticationPostgresTests {
                 .andExpect(status().isOk()).andExpect(jsonPath("$.name").value("Новое имя"));
         users.flush();
         assertThat(jdbc.queryForObject("select name from app_user where login = 'auth-test-new'", String.class)).isEqualTo("Новое имя");
-        assertThat(jdbc.queryForObject("select name from courier where id = ?", String.class, FREE_COURIER)).isEqualTo("Repo courier B");
+        assertThat(jdbc.queryForObject("select name from courier where id = ?", String.class, FREE_COURIER))
+                .isEqualTo("Новое имя");
+        mvc.perform(get("/api/couriers").session(client.session()).param("search", "новое имя"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.total").value(1))
+                .andExpect(jsonPath("$.items[0].id").value(FREE_COURIER.toString()))
+                .andExpect(jsonPath("$.items[0].name").value("Новое имя"));
+        mvc.perform(get("/api/couriers").session(client.session()).param("search", "Repo courier B"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.total").value(0));
+
         mvc.perform(post("/api/auth/logout").session(representative.session()).header("X-CSRF-Token", representative.token()))
                 .andExpect(status().isNoContent());
         assertThat(representative.session().isInvalid()).isTrue();
         mvc.perform(get("/api/me")).andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void dispatcherCanRenameOwnProfileWithoutRenamingAnyCourier() throws Exception {
+        var client = login("repo-dispatcher");
+        var names = jdbc.queryForList("select name from courier order by id", String.class);
+
+        mvc.perform(patch("/api/me")
+                        .session(client.session())
+                        .header("X-CSRF-Token", client.token())
+                        .contentType("application/json")
+                        .content("{\"name\":\"Имя диспетчера\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.name").value("Имя диспетчера"));
+        users.flush();
+
+        assertThat(jdbc.queryForList("select name from courier order by id", String.class))
+                .containsExactlyElementsOf(names);
     }
 
     @Test void databaseLookupsProtectRegistrationAndMissingScenario() throws Exception {

@@ -43,7 +43,7 @@ import static org.mockito.Mockito.*;
 
 /** Реальный Java HTTP + production RestClient + PostgreSQL. TCP-сервис и writer строго тестовые, не Python. */
 @SpringBootTest(webEnvironment=SpringBootTest.WebEnvironment.RANDOM_PORT, properties={
-    "routeroad.planning.enabled=true", "routeroad.commands.worker.enabled=false",
+    "routeroad.planning.enabled=true", "routeroad.commands.worker.enabled=false", "routeroad.reassignment.enabled=true",
     "routeroad.demo.enabled=true", "routeroad.demo.workday-start=08:00",
     "routeroad.planning.read-timeout=PT5S", "routeroad.planning.callback-token=planning-test-secret-at-least-32-characters"
 })
@@ -60,6 +60,7 @@ class InitialPlanningPostgresTests {
     private static HttpServer server;
     private static ExecutorService serverThreads;
     private static volatile Function<Call, Reply> behavior;
+    private static volatile Function<ReassignmentClient.Request, Reply> recalculation;
     private static final List<Call> CALLS = new CopyOnWriteArrayList<>();
     record Call(AssignRequest request, UUID scenario, UUID token) {}
     record Reply(int status, String body) {}
@@ -84,6 +85,16 @@ class InitialPlanningPostgresTests {
                 exchange.getResponseBody().write(bytes);
             } finally { exchange.close(); }
         });
+        server.createContext("/reassign", exchange -> {
+            try (exchange) {
+                var request = JSON.readValue(exchange.getRequestBody().readAllBytes(), ReassignmentClient.Request.class);
+                var reply = recalculation.apply(request);
+                byte[] bytes = reply.body().getBytes(StandardCharsets.UTF_8);
+                exchange.getResponseHeaders().set("Content-Type","application/json");
+                exchange.sendResponseHeaders(reply.status(),bytes.length);
+                exchange.getResponseBody().write(bytes);
+            }
+        });
         server.start();
         props.add("routeroad.planning.base-url", () -> "http://localhost:" + server.getAddress().getPort());
     }
@@ -97,6 +108,7 @@ class InitialPlanningPostgresTests {
     @Autowired ScenarioMutationGuard guard;
     @Autowired ScenarioWriter writer;
     @Autowired ScenarioClockQuery clocks;
+    @Autowired ScenarioClockService clockChanges;
     @Autowired PlatformTransactionManager transactions;
     @Autowired AccountService accounts;
     @MockitoSpyBean BusinessEventWriter events;
@@ -488,6 +500,233 @@ class InitialPlanningPostgresTests {
         start(UUID.randomUUID(),"greedy",409);
         assertThat(count("api_command")).isZero();
         assertThat(CALLS).isEmpty();
+    }
+
+    private JsonNode post(String path, Map<String, ?> body, UUID key, int expected) throws Exception {
+        return JSON.readTree(send("POST", "/api/" + path, JSON.writeValueAsString(body), Map.of(
+                "X-CSRF-Token",csrf, "X-Scenario-ID",generation.toString(),
+                "Idempotency-Key",key.toString()), expected).body());
+    }
+
+    private void switchLogin(String name) throws Exception {
+        browser.close();
+        browser = HttpClient.newBuilder().cookieHandler(new CookieManager(null,CookiePolicy.ACCEPT_ALL)).build();
+        login(name,password);
+    }
+
+    private String prepareMeeting() throws Exception {
+        start(UUID.randomUUID(),"greedy",202);
+        execute();
+        var courier = input.couriers().getFirst().id();
+        accounts.register(generation,"test-rep",password,"Представитель",courier);
+        switchLogin("test-rep");
+        return "orders/"+input.orders().getFirst().id()+"/";
+    }
+
+    @Test void executesMeetingOnceAndAllowsCompletionAfterDayRefusal() throws Exception {
+        String path = prepareMeeting();
+        var invalid = Map.of("occurred_at",NOW,"status","ARRIVED","base_version","2");
+        assertThat(post(path+"status",invalid,UUID.randomUUID(),409).at("/error/code").asString())
+                .isEqualTo("INVALID_STATUS_TRANSITION");
+        int version = 2;
+        for (String status : List.of("EN_ROUTE","ARRIVED","IN_PROGRESS","COMPLETED")) {
+            if (status.equals("COMPLETED")) {
+                var refusal=post("couriers/"+input.couriers().getFirst().id()+"/refusal",
+                        Map.of("date",DATE,"occurred_at",NOW,"reason","Конец смены"),UUID.randomUUID(),200);
+                assertThat(refusal.get("alert").isNull()).isTrue();
+                assertThat(refusal.get("affected_order_ids").size()).isZero();
+                assertThat(refusal.at("/courier/is_available").asBoolean()).isFalse();
+            }
+            UUID key=UUID.randomUUID();
+            var body=Map.of("occurred_at",NOW,"status",status,"base_version",String.valueOf(version));
+            var response=post(path+"status",body,key,200);
+            assertThat(response.get("result").asString()).isEqualTo("APPLIED");
+            assertThat(response.at("/order/version").asString()).isEqualTo(String.valueOf(++version));
+            assertThat(post(path+"status",body,key,200).get("result").asString()).isEqualTo("DUPLICATE");
+            assertThat(post(path+"status",body,UUID.randomUUID(),409).at("/error/code").asString()).isEqualTo("VERSION_CONFLICT");
+        }
+        assertThat(jdbc.queryForObject("select count(*) from business_event where type='STATUS_CHANGED'",Integer.class)).isEqualTo(4);
+    }
+
+    /** Имитирует запись расчётчика в общую БД до ответа на /reassign. */
+    private Reply partialPlan(ReassignmentClient.Request request, UUID target, boolean delayed) {
+        return new TransactionTemplate(transactions).execute(tx -> {
+            guard.lock();
+            var item = input.orders().getFirst();
+            var courier = input.couriers().getFirst();
+            var now = java.sql.Timestamp.from(request.now());
+            long version = jdbc.queryForObject("select nextval('planning_run_plan_version_seq')",Long.class);
+            var metrics = new com.routeroad.planning.infrastructure.entity.PlanningMetrics(100,delayed?1:0,0,3);
+            jdbc.update("""
+                insert into planning_run(plan_version,request_id,run_type,event_type,algorithm,plan_date,model_now,created_at,metrics)
+                values (?,?,'REASSIGN',?,'GREEDY',?,?,?,cast(? as jsonb))
+                """,version,request.requestId(),request.event().type().name(),DATE,now,now,JSON.writeValueAsString(metrics));
+            var route=UUID.randomUUID();
+            jdbc.update("""
+                insert into route(id,courier_id,plan_date,plan_version,is_active,algorithm,total_distance_m,violated_windows,created_at)
+                values (?,?,?,?,false,'GREEDY',100,?,?)
+                """,route,target,DATE,version,delayed?1:0,now);
+            var departure=java.sql.Timestamp.from(courier.shiftStart());
+            jdbc.update("insert into route_stop values (?,1,'OFFICE',null,?,?,?,0,0)",route,courier.officeId(),departure,departure);
+            var start=delayed?item.windowTo().plusSeconds(600):item.windowFrom();
+            jdbc.update("insert into route_stop values (?,2,'ORDER',?,null,?,?,100,?)",route,item.id(),
+                    java.sql.Timestamp.from(start),java.sql.Timestamp.from(start.plusSeconds(item.serviceDurationS())),delayed?600:0);
+            jdbc.update("""
+                insert into assignment(order_id,courier_id,route_id,plan_version,source_order_version,reason_code,reason_text,decided_by,created_at)
+                values (?,?,?,?,?,?,'Проверка',?,?)
+                """,item.id(),target,route,version,delayed?2:3,delayed?"NEAREST":"MANUAL_DISPATCHER",delayed?"SYSTEM":"DISPATCHER",now);
+            return new Reply(200,JSON.writeValueAsString(new ReassignmentClient.Response(request.requestId(),Long.toString(version),
+                    delayed?List.of(target):List.of(courier.id(),target),1,List.of(),metrics)));
+        });
+    }
+
+    @ParameterizedTest @ValueSource(strings={"success","stale","error"})
+    void manualTransferOnlyClosesAlertAfterActivation(String mode) throws Exception {
+        String path=prepareMeeting();
+        var refusal=post(path+"refusal",Map.of("reason","Нет возможности","occurred_at",NOW,"base_version","2"),UUID.randomUUID(),200);
+        var target=UUID.randomUUID();
+        jdbc.update("""
+            insert into courier(id,name,office_id,shift_start,shift_end,is_available)
+            select ?,'Новый исполнитель',office_id,shift_start,shift_end,true from courier
+            """,target);
+        switchLogin("planning-dispatcher");
+        var body=Map.of("base_version","3","target_courier_id",target,"alert_id",refusal.at("/alert/id").asString());
+        var operationId=UUID.fromString(post(path+"reassignment",body,UUID.randomUUID(),202).get("operation_id").asString());
+        recalculation=request -> {
+            if(mode.equals("error")) return new Reply(400,"{}");
+            var reply=partialPlan(request,target,false);
+            if(mode.equals("stale")) jdbc.update("update service_order set version=version+1 where id=?",input.orders().getFirst().id());
+            return reply;
+        };
+        commands.execute(commands.claim(Set.of("MANUAL_REASSIGN")).orElseThrow());
+        var outcome=operation(operationId);
+        boolean success=mode.equals("success");
+        assertThat(outcome.get("status").asString()).as(outcome.toString()).isEqualTo(success?"succeeded":"failed");
+        assertThat(jdbc.queryForObject("select status from alert",String.class)).isEqualTo(success?"RESOLVED":"OPEN");
+        assertThat(jdbc.queryForObject("select courier_id from route where is_active",UUID.class))
+                .isEqualTo(success?target:input.couriers().getFirst().id());
+        send("GET","/api/workday/map",null,Map.of(),200);
+        send("GET","/api/couriers/"+target+"/schedule",null,Map.of(),200);
+        switchLogin("test-rep");
+        send("GET","/api/orders/"+input.orders().getFirst().id(),null,Map.of(),success?403:200);
+    }
+
+    @Test void delayActivatesPlanAndReportsWindowViolation() throws Exception {
+        String path=prepareMeeting();
+        recalculation=request -> partialPlan(request,input.couriers().getFirst().id(),true);
+        var accepted=post(path+"delay", Map.of("base_version","2","delay_s",7800,"occurred_at",NOW), UUID.randomUUID(),202);
+        commands.execute(commands.claim(Set.of("COURIER_DELAYED")).orElseThrow());
+        var outcome=operation(UUID.fromString(accepted.get("operation_id").asString()));
+        assertThat(outcome.at("/result/eta_recalculated").asBoolean()).as(outcome.toString()).isTrue();
+        assertThat(outcome.at("/result/alert_id").asString()).isEqualTo(jdbc.queryForObject("select id::text from alert",String.class));
+    }
+
+    @Test void positionIsOwnedMonotonicAndVisibleInExistingGets() throws Exception {
+        prepareMeeting();
+        UUID courier=input.couriers().getFirst().id();
+        var headers=new HashMap<>(Map.of("X-CSRF-Token",csrf,"X-Scenario-ID",generation.toString(),
+                "Idempotency-Key",UUID.randomUUID().toString()));
+        var path="/api/couriers/"+courier+"/position";
+        var body=JSON.writeValueAsString(Map.of("lat",55.1,"lon",82.9,"at",NOW));
+        send("POST",path,body,headers,204);
+        send("POST",path,body,headers,204);
+        headers.put("Idempotency-Key",UUID.randomUUID().toString());
+        send("POST",path,JSON.writeValueAsString(Map.of("lat",54.0,"lon",81.0,"at",NOW.minusSeconds(1))),headers,204);
+        var schedule=JSON.readTree(send("GET","/api/couriers/"+courier+"/schedule",null,Map.of(),200).body());
+        assertThat(schedule.at("/courier/position/lat").asDouble()).isEqualTo(55.1);
+        assertThat(schedule.at("/courier/position/at").asString()).isEqualTo(NOW.toString());
+        headers.put("Idempotency-Key",UUID.randomUUID().toString());
+        send("POST","/api/couriers/"+UUID.randomUUID()+"/position",body,headers,403);
+        send("POST",path,JSON.writeValueAsString(Map.of("lat",91,"lon",82,"at",NOW)),headers,400);
+        send("POST",path,JSON.writeValueAsString(Map.of("lat",55,"lon",82,"at",NOW.plusSeconds(5))),headers,409);
+        var badGeneration=new HashMap<>(headers); badGeneration.put("X-Scenario-ID",UUID.randomUUID().toString());
+        send("POST",path,body,badGeneration,409);
+        send("POST",path,body,Map.of("X-Scenario-ID",generation.toString(),"Idempotency-Key",UUID.randomUUID().toString()),403);
+        switchLogin("planning-dispatcher");
+        var list=JSON.readTree(send("GET","/api/couriers",null,Map.of(),200).body());
+        assertThat(list.at("/items/0/position/lat").asDouble()).isEqualTo(55.1);
+        var map=JSON.readTree(send("GET","/api/workday/map",null,Map.of(),200).body());
+        assertThat(map.at("/couriers/0/position/lon").asDouble()).isEqualTo(82.9);
+        headers.put("X-CSRF-Token",csrf);
+        send("POST",path,body,headers,403);
+        browser.close(); browser=HttpClient.newBuilder().cookieHandler(new CookieManager(null,CookiePolicy.ACCEPT_ALL)).build();
+        var anonymous=send("GET","/api/me",null,Map.of(),401);
+        headers.put("X-CSRF-Token",anonymous.headers().firstValue("X-CSRF-Token").orElseThrow());
+        send("POST",path,body,headers,401);
+    }
+
+    @Test void directStatusKeepsPredecessorInIdempotencyAndDoesNotMaskOtherChanges() throws Exception {
+        var path=prepareMeeting()+"status";
+        UUID previous=UUID.randomUUID(), next=UUID.randomUUID();
+        post(path,Map.of("status","EN_ROUTE","occurred_at",NOW,"base_version","2"),previous,200);
+        var linked=Map.of("status","ARRIVED","occurred_at",NOW,"base_version","2","previous_action_id",previous);
+        assertThat(post(path,linked,next,200).at("/order/version").asString()).isEqualTo("4");
+        assertThat(post(path,linked,next,200).get("result").asString()).isEqualTo("DUPLICATE");
+        var modified=new HashMap<String,Object>(linked);modified.put("previous_action_id",UUID.randomUUID());
+        assertThat(post(path,modified,next,409).at("/error/code").asString()).isEqualTo("IDEMPOTENCY_KEY_REUSED");
+        assertThat(post(path,modified,UUID.randomUUID(),409).at("/error/code").asString()).isEqualTo("OFFLINE_CHAIN_INVALID");
+        jdbc.update("update service_order set version=version+1 where id=?",input.orders().getFirst().id());
+        assertThat(post(path,Map.of("status","IN_PROGRESS","occurred_at",NOW,"base_version","2","previous_action_id",next),UUID.randomUUID(),409)
+                .at("/error/code").asString()).isEqualTo("VERSION_CONFLICT");
+    }
+
+    @Test void individualRefusalKeepsOwnershipButBlocksActionsAndIsIdempotent() throws Exception {
+        String path=prepareMeeting();
+        UUID key=UUID.randomUUID();
+        var body=Map.of("reason","Невозможно приехать","occurred_at",NOW,"base_version","2");
+        var response=post(path+"refusal",body,key,200);
+        var replay=post(path+"refusal",body,key,200);
+        assertThat(replay).isEqualTo(response);
+        assertThat(count("alert")).isEqualTo(1);
+        assertThat(count("alert_order")).isEqualTo(1);
+        var card=JSON.readTree(send("GET","/api/"+path.substring(0,path.length()-1),null,Map.of(),200).body());
+        assertThat(card.at("/order/available_actions").size()).isZero();
+        assertThat(card.at("/order/assignment/courier_id").asString()).isEqualTo(input.couriers().getFirst().id().toString());
+        assertThat(post(path+"status",Map.of("status","EN_ROUTE","occurred_at",NOW,"base_version","3"),UUID.randomUUID(),409)
+                .at("/error/code").asString()).isEqualTo("REFUSAL_ALREADY_ACCEPTED");
+        assertThat(jdbc.queryForObject("select deadline_at-created_at=interval '10 minutes' from alert",Boolean.class)).isTrue();
+    }
+
+    @Test void eventFailureRollsBackStatusVersionAndCommandReceipt() throws Exception {
+        String path=prepareMeeting();
+        long before=count("api_command");
+        doThrow(new com.routeroad.shared.application.exception.CommandException(409,"CONFLICT","Тестовый отказ записи события"))
+                .when(org.springframework.test.util.AopTestUtils.<BusinessEventWriter>getUltimateTargetObject(events)).append(eq(BusinessEventType.STATUS_CHANGED),any(),any(),any(),any(),any(),any(),any(),any());
+        post(path+"status",Map.of("status","EN_ROUTE","occurred_at",NOW,"base_version","2"),UUID.randomUUID(),409);
+        assertThat(jdbc.queryForObject("select version from service_order where id=?",Long.class,input.orders().getFirst().id())).isEqualTo(2);
+        assertThat(jdbc.queryForObject("select status from service_order where id=?",String.class,input.orders().getFirst().id())).isEqualTo("ASSIGNED");
+        assertThat(count("api_command")).isEqualTo(before);
+        assertThat(jdbc.queryForObject("select count(*) from business_event where type='STATUS_CHANGED'",Integer.class)).isZero();
+    }
+
+    @Test void clockSpeedUsesPersistedAnchorsAndRequiresCurrentDispatcher() throws Exception {
+        var original=clocks.get(null).orElseThrow().clock();
+        var running=clockChanges.changeSpeed(dispatcher,generation,2);
+        assertThat(running.now()).isEqualTo(original.now());
+        assertThat(running.revision()).isEqualTo(original.revision()+1);
+        jdbc.update("update scenario_state set real_anchor_at=real_anchor_at-interval '5 seconds'");
+        var paused=clockChanges.changeSpeed(dispatcher,generation,0);
+        assertThat(paused.now()).isAfterOrEqualTo(NOW.plusSeconds(10));
+        assertThat(clocks.get(null).orElseThrow().clock().now()).isEqualTo(paused.now());
+        assertThat(clockChanges.changeSpeed(dispatcher,generation,0).revision()).isEqualTo(paused.revision());
+        assertThatThrownBy(()->clockChanges.changeSpeed(dispatcher,UUID.randomUUID(),1))
+                .isInstanceOf(com.routeroad.shared.application.exception.CommandException.class);
+        assertThatThrownBy(()->clockChanges.changeSpeed(dispatcher,generation,Double.NaN))
+                .isInstanceOf(com.routeroad.shared.application.exception.CommandException.class);
+        var courier=input.couriers().getFirst().id();
+        accounts.register(generation,"clock-representative",password,"Представитель",courier);
+        UUID rep=jdbc.queryForObject("select id from app_user where login='clock-representative'",UUID.class);
+        assertThatThrownBy(()->clockChanges.changeSpeed(rep,generation,1))
+                .isInstanceOf(com.routeroad.shared.application.exception.CommandException.class);
+        assertThat(jdbc.queryForObject("select speed from scenario_state",Double.class)).isZero();
+    }
+
+    @ParameterizedTest @ValueSource(strings={"[]","[[1,2]]","[[181,0],[1,2]]","[[1,91],[2,3]]","[[1],[2,3]]","[[1,2,3],[2,3]]","[[null,2],[2,3]]","[[\"1\",2],[2,3]]","[{},[1,2]]","{}"})
+    void v6RejectsMalformedRoadCoordinates(String value) throws Exception {
+        start(UUID.randomUUID(),"greedy",202); execute();
+        assertThatThrownBy(()->jdbc.update("update route set road_coordinates=cast(? as jsonb)",value))
+                .isInstanceOf(org.springframework.dao.DataAccessException.class);
+        assertThat(jdbc.queryForObject("select count(*) from route where road_coordinates is not null",Integer.class)).isZero();
     }
 
     @Test void productionWorkerRunsSavedPendingPlanningCommand() throws Exception {

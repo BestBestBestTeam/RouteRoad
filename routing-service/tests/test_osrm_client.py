@@ -99,6 +99,41 @@ def lon_of(index: int) -> float:
     return round(82.92 + index * 0.001, 6)
 
 
+def test_route_keeps_intermediate_vertices_and_overlaps_long_blocks() -> None:
+    calls: list[httpx.Request] = []
+    bend = (82.923456, 55.031234)
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        coords = requested_coords(request)
+        return httpx.Response(200, json={"code": "Ok", "routes": [{"geometry": {
+            "type": "LineString", "coordinates": [coords[0], bend, *coords[1:]]
+        }}]})
+
+    line = client_answering(answer, calls).route(points(101))
+    assert len(calls) == 2
+    assert calls[0].url.path.startswith("/route/v1/driving/82.920000,55.030000;")
+    assert calls[0].url.params["overview"] == "full"
+    assert calls[0].url.params["geometries"] == "geojson"
+    assert calls[0].url.params["continue_straight"] == "false"
+    assert requested_coords(calls[0])[-1] == requested_coords(calls[1])[0]
+    assert len(line) == 103
+    assert line[1] == line[-2] == bend
+    assert line[-1] == (83.02, 55.13)
+
+
+@pytest.mark.parametrize("geometry", [
+    None, {"type": "Point", "coordinates": [[82, 55], [83, 55]]},
+    {"type": "LineString", "coordinates": [[82, 55]]},
+    {"type": "LineString", "coordinates": [[82, 55], [83, 91]]},
+    {"type": "LineString", "coordinates": [[82, 55], ["83", 55]]},
+])
+def test_route_rejects_bad_geometry(geometry: Any) -> None:
+    response = httpx.Response(200, json={
+        "code": "Ok", "routes": [{"geometry": geometry}]})
+    with pytest.raises(OsrmUnavailable):
+        client_answering(lambda _: response, []).route(points(2))
+
+
 def global_indices(request: httpx.Request) -> tuple[list[int], list[int]]:
     """Глобальные номера точек запроса: сервер-двойник считает значения по ним.
 

@@ -7,6 +7,7 @@ import contextlib
 import json
 import logging
 import threading
+from datetime import date
 from types import SimpleNamespace
 from typing import Any, Iterator
 from uuid import UUID, uuid4
@@ -18,8 +19,10 @@ import app.api.assign as assign
 import app.api.reassign as reassign
 from app.api.main import app
 from app.callback import MODE_AFTER_RESPONSE, MODE_BEFORE_RESPONSE
-from app.core.model import Order
-from app.db.reading import Snapshot, StoredPlan, StoredUnassigned
+from app.core.model import Algorithm, Order
+from app.db.reading import (
+    ScenarioContext, Snapshot, StoredPlan, StoredUnassigned,
+)
 from app.db.writing import PlanWriteError, PlanWriteResult, UnassignedItem
 from app.osrm.client import OsrmUnavailable
 from tests.test_api_assign import (
@@ -68,8 +71,6 @@ def body(event: dict[str, Any], now: str = NOW,
         "request_id": str(uuid4()),
         "now": now,
         "algorithm": "greedy",
-        "scope": {"date": PLAN_DATE},
-        "config": {"speed_kmh": 40.0, "window_mode": "soft"},
         "event": event,
     }
     doc.update(overrides)
@@ -125,12 +126,19 @@ def fake_db(monkeypatch: pytest.MonkeyPatch, day: Day) -> dict[str, Any]:
         captured["active_date"] = service_date
         return [day.active1, day.active2]
 
+    def fake_ctx(conn: Any) -> ScenarioContext:
+        return ScenarioContext(
+            scenario_id=uuid4(), service_date=date.fromisoformat(PLAN_DATE),
+            speed_kmh=40.0)
+
     def fake_load(conn: Any, scope_date: Any, now: Any, algorithm: Any,
                   speed_kmh: Any, **kwargs: Any) -> Snapshot:
         captured["algorithm"] = algorithm
+        captured["speed_kmh"] = speed_kmh
         captured["allowed_statuses"] = kwargs.get("allowed_statuses")
         captured["active_routes"] = kwargs.get("active_routes")
-        problem = day.problem.model_copy(update={"now": now})
+        problem = day.problem.model_copy(
+            update={"now": now, "algorithm": Algorithm(algorithm)})
         return Snapshot(
             scenario_id=uuid4(),
             problem=problem,
@@ -141,9 +149,11 @@ def fake_db(monkeypatch: pytest.MonkeyPatch, day: Day) -> dict[str, Any]:
 
     def fake_write(pool: Any, request: Any, req_headers: Any,
                    snapshot: Any, solution: Any,
-                   lock_timeout: str = "5s") -> PlanWriteResult:
+                   lock_timeout: str = "5s", *,
+                   road_coordinates: Any = None) -> PlanWriteResult:
         captured["request"] = request
         captured["headers"] = req_headers
+        captured["road_coordinates"] = road_coordinates
         return PlanWriteResult(
             plan_version="42",
             routes_written=len(solution.routes),
@@ -156,6 +166,7 @@ def fake_db(monkeypatch: pytest.MonkeyPatch, day: Day) -> dict[str, Any]:
             changed_couriers=[r.courier_id for r in solution.routes],
         )
 
+    monkeypatch.setattr(reassign, "load_scenario_context", fake_ctx)
     monkeypatch.setattr(reassign, "load_active_plan", fake_active)
     monkeypatch.setattr(reassign, "load_snapshot", fake_load)
     monkeypatch.setattr(reassign, "find_stored_plan",
@@ -164,7 +175,8 @@ def fake_db(monkeypatch: pytest.MonkeyPatch, day: Day) -> dict[str, Any]:
                         lambda conn, request: None)
     monkeypatch.setattr(reassign, "write_plan", fake_write)
     # Матрица дня та же, что у солвера и валидатора в тестах core.
-    monkeypatch.setattr(reassign, "_matrix_for", lambda problem: day.matrix)
+    monkeypatch.setattr(reassign, "_matrix_for",
+                        lambda problem, client=None: day.matrix)
     captured["day"] = day
     return captured
 
@@ -205,14 +217,14 @@ def test_reassign_ok_and_exact_response(fake_db) -> None:
 
 
 def test_request_to_write_plan_reassign_flavoured(fake_db) -> None:
-    """PlanRequest прогона: REASSIGN, REASSIGNMENT, событие, decided_by SYSTEM."""
+    """PlanRequest прогона: REASSIGN, тип команды — тип события, SYSTEM."""
     day = fake_db["day"]
     doc = body(cancel_doc(day))
     assert client.post("/reassign", json=doc,
                        headers=headers()).status_code == 200
     request = fake_db["request"]
     assert request.run_type == "REASSIGN"
-    assert request.command_type == "REASSIGNMENT"
+    assert request.command_type == "CLIENT_CANCELLED"
     assert request.decided_by == "SYSTEM"
     assert request.event is not None
     assert request.event.type.value == "CLIENT_CANCELLED"
@@ -237,8 +249,8 @@ def test_manual_reassign_decided_by_dispatcher(fake_db) -> None:
 
 def test_ortools_request_accepted_but_greedy_logged(
         fake_db, caplog: pytest.LogCaptureFixture) -> None:
-    """Запрос с ortools принимается: в БД уходит фактический GREEDY, лог — что
-    алгоритм из запроса не использован; секреты в лог не попадают."""
+    """Запрос с ortools принимается: метка алгоритма — из запроса, перерасчёт
+    жадной вставкой; секреты в лог не попадают."""
     day = fake_db["day"]
     sent = headers()
     with caplog.at_level(logging.INFO):
@@ -247,10 +259,10 @@ def test_ortools_request_accepted_but_greedy_logged(
                                headers=sent)
     assert response.status_code == 200, response.text
     assert fake_db["request"].algorithm == "ortools"
-    assert fake_db["algorithm"] == "greedy"  # снимок считают для greedy
+    assert fake_db["algorithm"] == "ortools"  # метка задачи — алгоритм запроса
     text = "\n".join(r.getMessage() for r in caplog.records
                      if r.levelno >= logging.INFO)
-    assert "использован greedy" in text
+    assert "перерасчёт считается жадной вставкой" in text
     assert sent["X-Execution-Token"] not in text
     assert "c" * 32 not in text
 
@@ -269,7 +281,10 @@ def test_changed_couriers_from_stored_plan_pass_through(
     assert response.status_code == 200, response.text
     data = response.json()
     assert data["plan_version"] == "43"
-    assert data["changed_couriers"] == [str(day.c2.id)]
+    # Прежний исполнитель (courier_id события) входит в changed_couriers
+    # всегда, поэтому ответ объединяет его с тем, что вернула запись.
+    assert sorted(data["changed_couriers"]) == sorted(
+        [str(day.c1.id), str(day.c2.id)])
     assert data["assignments_written"] == 2
 
 
@@ -576,7 +591,7 @@ def test_osrm_unavailable_is_503(fake_db,
     day = fake_db["day"]
     _no_write(monkeypatch)
 
-    def down(problem: Any) -> Any:
+    def down(problem: Any, client: Any = None) -> Any:
         raise OsrmUnavailable("osrm molchit")
 
     monkeypatch.setattr(reassign, "_matrix_for", down)

@@ -20,11 +20,18 @@ public final class ReassignmentReadSql {
             WHERE ao.order_id = o.id AND
             """
                     + OPEN_PENDING;
+    // Пока проверяются окна, нельзя начать другую встречу того же представителя.
+    public static final String DELAY_PENDING =
+            """
+        EXISTS (SELECT 1 FROM api_command cmd WHERE cmd.type='COURIER_DELAYED'
+            AND cmd.status IN ('PENDING','RUNNING') AND cmd.request#>>'{resolved,courier_id}'=cast(:courierId as text))
+        """;
     public static final String AWAITING_DECISION =
             """
             EXISTS (SELECT 1 FROM alert_order ao JOIN alert al ON al.id = ao.alert_id
                 WHERE ao.order_id = :orderId AND
             """
                     + OPEN_PENDING
-                    + ")";
+                    + ") OR "
+                    + DELAY_PENDING;
 }

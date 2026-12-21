@@ -72,7 +72,7 @@
 | `request_id`   | UUID         | Уникальный идентификатор запроса; повтор возвращает прежний результат без нового плана |
 | `run_type`     | перечисление | `ASSIGN` или `REASSIGN`                                                                |
 | `event_type`   | перечисление | Тип события для `REASSIGN`, иначе пусто                                                |
-| `algorithm`    | перечисление | `greedy` или `ortools`                                                                 |
+| `algorithm`    | перечисление | `GREEDY` или `ORTOOLS` (после V4); у `/reassign` — `algorithm` запроса, хотя считается жадная вставка |
 | `plan_date`    | дата         | Рассчитанный день                                                                      |
 | `model_now`    | время        | Модельное время запроса (`now`)                                                        |
 | `created_at`   | время        | Время создания записи, модельное                                                       |
@@ -96,6 +96,15 @@
 | `total_distance_m` | целое        | Суммарное расстояние маршрута                                  |
 | `violated_windows` | целое        | Количество нарушенных временных окон                           |
 | `created_at`       | время        | Время построения                                               |
+| `road_coordinates` | jsonb, NULL  | Линия OSRM, массив пар [долгота, широта] в порядке движения    |
+
+После миграции V6 при `ROUTEROAD_MATRIX=osrm` Python получает полную геометрию
+`/route` по проверенным остановкам до открытия транзакции записи. В массиве
+минимум две точки WGS84. Для маршрутов с одной остановкой, режима `haversine`
+и планов до V6 значение равно SQL NULL. Ошибка OSRM при построении матрицы
+или линии даёт `503 UNAVAILABLE` на `/assign` и `/reassign`, план не
+записывается. Ответ `/assign`/`/reassign` и callback не меняются. Повтор для
+сохранённого `request_id` использует тот же план без обращения к OSRM.
 
 Не больше одного активного маршрута на `(courier_id, plan_date)`:
 частичный уникальный индекс `WHERE is_active`.
@@ -224,17 +233,51 @@ Python читает БД, считает и записывает план.
 
 ### `POST /reassign`
 
-Запрос: `request_id`, `now`, `algorithm`, `scope.date`, `config.speed_kmh`,
-`config.window_mode` (`soft`) и `event`. Обязательные заголовки
-`X-Scenario-ID` и `X-Execution-Token`. `algorithm` принимается `greedy` или
-`ortools`: перерасчёт всегда жадная вставка, и в `planning_run` уходит
-`GREEDY`. Python читает текущие активные маршруты и записывает перестроенные
-маршруты затронутых представителей.
+Java-main (`ReassignmentOperations`, `ReassignmentClient.Request`) реализует две
+операции: `MANUAL_REASSIGN` (диспетчер) и `COURIER_DELAYED` (представитель).
+Остальные четыре типа события (`CLIENT_CANCELLED`, `ORDER_REFUSED`,
+`COURIER_REFUSED`, `AUTO_REASSIGN_REQUEST`) Python рассчитывает по этому же
+контракту, но Java-main их пока не вызывает и не активирует. Для проверки
+включают первоначальное планирование и `ROUTEROAD_REASSIGNMENT_ENABLED=true`.
+Обязательные заголовки `X-Scenario-ID` и `X-Execution-Token`, проверка команды и
+порядок записи те же, что для `/assign`.
 
-Ответ: `request_id`, `plan_version`, `changed_couriers`, `assignments_written`,
-`unassigned`, `metrics`. `changed_couriers` — представители, чей план прогон
-переписал; отказавшийся представитель (`COURIER_REFUSED`) в нём всегда, даже
-когда маршрут ему не пишется: прежний план с него снят.
+Запрос: `request_id`, `now`, `algorithm`, `event` — без `scope` и `config`
+(Java шлёт только эти поля; лишние поля — `400 VALIDATION_ERROR`). День и скорость
+Python берёт из singleton `scenario_state`: `service_date` и `config.speed_kmh`
+(число `0 < speed_kmh <= 120`). `algorithm` — `greedy` или `ortools`; перерасчёт
+считается жадной вставкой, но `planning_run.algorithm` и `route.algorithm`
+помечаются алгоритмом запроса: `PartialPlanService.activate` сверяет
+`run.algorithm` с `request.algorithm` и требует у маршрута тот же алгоритм. Тип
+команды в `api_command` — имя типа события (`MANUAL_REASSIGN`, `COURIER_DELAYED`,
+...), в её `resolved.calculation` лежат `request_id`, `now`, `algorithm` и
+`event`, а в `resolved.order_versions` — версии заявок подтверждённого расписания
+затронутых представителей (сверяются по этим ключам). Роль автора команды:
+`DISPATCHER` для `MANUAL_REASSIGN`, `REPRESENTATIVE` для `COURIER_DELAYED`.
+
+Событие (`ReassignmentClient.Event`, поля с `null` Java не шлёт, лишние поля
+запрещены): `type`, `courier_id`, `order_ids`, `target_courier_id`, `delay_s`.
+`MANUAL_REASSIGN` — `courier_id` (текущий исполнитель заявки), `order_ids` из
+одного ID, `target_courier_id`. `COURIER_DELAYED` — `courier_id` (представитель),
+`order_ids` из одного ID, `delay_s` (на входе Java `MeetingController.Delay`
+ограничен `60..14400` секунд; в `Event` Python проверяет `delay_s > 0`).
+`by_timeout` Java-main не передаёт: для `AUTO_REASSIGN_REQUEST` отсутствие поля
+равно `false`.
+
+Ответ: `request_id`, `plan_version` (строка), `changed_couriers` (массив UUID),
+`assignments_written`, `unassigned`, `metrics`. `PartialPlanService.activate`
+требует, чтобы `changed_couriers` совпадал с затронутыми событием: для
+`MANUAL_REASSIGN` — `{прежний исполнитель, target_courier_id}`, для
+`COURIER_DELAYED` — `{courier_id}`. Прежний исполнитель входит и при опустевшем
+маршруте (остался только офис), когда новые строки `route`/`assignment` ему не
+пишутся: Java деактивирует его прежний подтверждённый маршрут. Для
+`COURIER_REFUSED` отказавшийся в `changed_couriers` всегда. В `assignment` входят
+все ORDER-остановки записанных маршрутов, включая скопированное начало
+(`COMPLETED`/`IN_PROGRESS` получают `FREE_WINDOW` и версию из снимка):
+`assignments_written` равно числу записанных назначений. Для двух живых операций
+`unassigned` пуст (`unassigned_count = 0`), как требует
+`PartialPlanService.activate`; у остальных четырёх типов решения без исполнителя
+допустимы по таблице ниже.
 
 | `event.type`            | Что перестраиваем                                                                                                                                     | Код назначенной заявки                       | Заявка без места                                                            |
 | ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------- | ---------------------------------------------------------------------------- |
@@ -245,10 +288,14 @@ Python читает БД, считает и записывает план.
 | `AUTO_REASSIGN_REQUEST` | Названные заявки уходят от `courier_id`, пара (заявка, он же) исключена; если представитель недоступен, уходят и его остальные перераспределяемые заявки, а у него остаётся неизменяемая часть | `AUTO_AFTER_TIMEOUT` при `by_timeout=true`, иначе `REASSIGNED_AFTER_REFUSAL` | `DEFER_NEXT_DAY`, если представитель недоступен на день; иначе `NO_CAPACITY` или `WINDOW_INFEASIBLE` |
 | `MANUAL_REASSIGN`       | Заявка встаёт в лучшее место хвоста `target_courier_id`, прежний исполнитель пересобирается без неё                                                     | `MANUAL_DISPATCHER`                          | `422 INFEASIBLE` — в хвосте целевого нет места до конца смены                 |
 
-`assignment.decided_by` — `DISPATCHER` для `MANUAL_REASSIGN`, `SYSTEM` для
-остальных типов.
+`assignment.decided_by` — `DISPATCHER` для всех решений прогона
+`MANUAL_REASSIGN`, `SYSTEM` для остальных типов; Java при активации проверяет
+`DISPATCHER` у перенесённой заявки ручного события (причина
+`MANUAL_DISPATCHER`).
 Общие поля `event`: `type`, `courier_id`, `order_ids` и `target_courier_id`
-для `MANUAL_REASSIGN`. Для одной заявки `order_ids` содержит один ID, в том числе
+для `MANUAL_REASSIGN`. Для `MANUAL_REASSIGN` `courier_id` — текущий исполнитель
+заявки (Java шлёт его; если поле отсутствует, Python берёт владельца из
+активного маршрута). Для одной заявки `order_ids` содержит один ID, в том числе
 для ручного события. Отказ одной заявки — `ORDER_REFUSED`, а `COURIER_REFUSED`
 сохраняет отдельный смысл полной недоступности представителя.
 
@@ -258,7 +305,7 @@ Python читает БД, считает и записывает план.
 | Поле         | Тип    | Значение                                                                       |
 | ------------ | ------ | ------------------------------------------------------------------------------ |
 | `delay_s`    | целое  | Задержка в секундах, больше нуля; обязательна для `COURIER_DELAYED`             |
-| `by_timeout` | да/нет | `true`, если перераспределение запустил истёкший дедлайн, а не диспетчер       |
+| `by_timeout` | да/нет | `true`, если перераспределение запустил истёкший дедлайн, а не диспетчер; Java-main поле не передаёт (отсутствие = `false`) |
 
 Лишние поля и поля не того типа — `400 VALIDATION_ERROR`.
 
@@ -269,7 +316,9 @@ Python читает БД, считает и записывает план.
 - неизменяемая часть — начало маршрута до первой пересобираемой остановки: офис и
   остановки заявок в статусах `COMPLETED` и `IN_PROGRESS`. Она копируется из
   прочитанного активного маршрута дословно, те же `sequence`, `arrival_eta`,
-  `departure_eta`, `distance_from_prev_m` и `window_violation_s`;
+  `departure_eta`, `distance_from_prev_m` и `window_violation_s`; на её
+  ORDER-остановки пишутся `assignment` с причиной `FREE_WINDOW` (Java требует
+  решение на каждую остановку маршрута);
 - остановка, снятая перерасчётом, делает пересобираемыми все остановки после неё:
   переносить встречу, вставшую за снятой точкой, не во что, а другого порядка
   данные не дают;
@@ -278,7 +327,9 @@ Python читает БД, считает и записывает план.
   представителя) в момент `max(now, departure_eta` последней неизменяемой
   остановки`)`; при `COURIER_DELAYED` к этому моменту добавляется `delay_s`;
 - у незатронутых представителей активный маршрут остаётся прежним: новые маршруты
-  создаются только у затронутых.
+  создаются только у затронутых; если у затронутого после перерасчёта остался
+  только офис, новых строк `route`/`route_stop`/`assignment` ему не пишется —
+  Java деактивирует его прежний подтверждённый маршрут.
 
 Java сохраняет отказ в `business_event` и повышает `service_order.version`;
 Python читает исключение пары заявка/представитель из общей БД при любом расчёте.
@@ -301,7 +352,9 @@ Python читает исключение пары заявка/представ�
 заявок изменились после снимка, активный маршрут затронутого представителя
 перестроен после снимка, повтор `request_id` с другим событием
 (`details.reason = request_mismatch`). `501` эндпоинт не отвечает: все шесть типов
-события считаются.
+события считаются. Битый `scenario_state` (`service_date`/`speed_kmh`) —
+`400 VALIDATION_ERROR`; другая операция Java-клиента (`MANUAL_REASSIGN`/
+`COURIER_DELAYED`) с чужим `algorithm` активируется по `request.algorithm`.
 
 ## Запись и активация плана
 
@@ -334,7 +387,7 @@ Python читает исключение пары заявка/представ�
 | Задать модельное время   | `PUT /sim/clock`: `now`, `speed`                                                                               | Симулятор                                      |
 | Загрузить сценарий       | `POST /demo/scenarios`: `date`, необязательный `seed`                                                          | Диспетчер / симулятор с соответствующим правом |
 | Очистить сценарий        | `POST /demo/reset`                                                                                             | Диспетчер / симулятор с соответствующим правом |
-| Сменить статус           | `POST /orders/{id}/status`: `status`, `courier_id`, `occurred_at`, `base_version`; заголовок `Idempotency-Key` | PWA, симулятор                                 |
+| Сменить статус           | `POST /orders/{id}/status`: `status`, `occurred_at`, `base_version`; заголовок `Idempotency-Key` | PWA, симулятор                                 |
 | Отправить позицию        | `POST /couriers/{id}/position`: `lat`, `lon`, `at`                                                             | PWA, симулятор                                 |
 | Отказ от одной заявки    | `POST /orders/{id}/refusal`: `reason`, `occurred_at`, `base_version`; `Idempotency-Key`                        | PWA, симулятор                                 |
 | Задержка                 | `POST /orders/{id}/delay`: `delay_s`, `occurred_at`, `base_version`; `Idempotency-Key`                         | PWA, симулятор                                 |

@@ -6,7 +6,9 @@ export const algorithmSchema = z.enum(['greedy', 'ortools']);
 
 export const geometrySchema = z.object({
   type: z.literal('LineString'),
-  coordinates: z.array(z.tuple([z.number(), z.number()])),
+  coordinates: z
+    .array(z.tuple([z.number().min(-180).max(180), z.number().min(-90).max(90)]))
+    .min(2),
 });
 
 export const stopSchema = z.object({

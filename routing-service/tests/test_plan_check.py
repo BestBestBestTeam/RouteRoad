@@ -389,14 +389,29 @@ def test_reassign_without_event_is_rejected(day_snapshot, day) -> None:
     assert excinfo.value.code == "EVENT_TYPE"
 
 
-def test_reassign_accepts_ortools_request_but_wants_greedy_solution(
-        day_snapshot, day) -> None:
-    """Запрос с ortools принимается: алгоритм прогона в БД всё равно GREEDY."""
+def test_reassign_labels_follow_request_algorithm(day_snapshot, day) -> None:
+    """Метка алгоритма /reassign — алгоритм запроса, хотя вставка жадная.
+
+    Java PartialPlanService.activate сверяет run.algorithm и route.algorithm с
+    request.algorithm: решение, помеченное greedy, на запрос ortools не
+    принимается, а задача, решение и маршруты, помеченные ortools, — проходят.
+    """
     event, solution = _cancelled_plan(day)
-    _reassign(day_snapshot, solution, event, algorithm="ortools")
+    _reassign(day_snapshot, solution, event)
     with pytest.raises(PlanCheckError) as excinfo:
-        _reassign(day_snapshot, solution.model_copy(
-            update={"algorithm": Algorithm.ORTOOLS}), event)
+        _reassign(day_snapshot, solution, event, algorithm="ortools")
+    assert excinfo.value.code == "ALGORITHM"
+
+    labeled = solution.model_copy(update={
+        "algorithm": Algorithm.ORTOOLS,
+        "routes": [route.model_copy(update={"algorithm": Algorithm.ORTOOLS})
+                   for route in solution.routes],
+    })
+    snap = _problem_with(day_snapshot, {"algorithm": Algorithm.ORTOOLS})
+    _reassign(snap, labeled, event, algorithm="ortools")
+    # Greedy-решение на ortools-задаче тоже не принимается.
+    with pytest.raises(PlanCheckError) as excinfo:
+        _reassign(snap, solution, event, algorithm="ortools")
     assert excinfo.value.code == "ALGORITHM"
 
 
@@ -422,13 +437,41 @@ def test_reassign_route_of_unaffected_courier(day_snapshot, day) -> None:
 
 def test_reassign_affected_courier_must_get_a_route(day_snapshot,
                                                    day) -> None:
-    """Прежний исполнитель MANUAL_REASSIGN остаётся в прогоне без заявки."""
+    """У прежнего исполнителя остались заявки — маршрут ему обязателен.
+
+    MANUAL_REASSIGN переносит X1 к C2: у C1 в скопированном начале O1 и в
+    хвосте X2, поэтому C1 — затронутый и обязан получить маршрут.
+    """
+    event = manual_event(day.x1.id, day.c2.id)
+    solution = solve_reassign(day.problem, day.matrix, event)
+    # Убрали маршрут C1 и её решения, а X2 отдали в перестроенный маршрут C2:
+    # покрытие зоны и ссылки назначений сходятся, но C1 маршрута не получил.
+    target_stops = _stops_after_head(day, day.active2, day.c2,
+                                     [day.y1, day.x1, day.x2])
+    route = Route(id=uuid4(), courier_id=day.c2.id, plan_date=MONDAY,
+                  algorithm=Algorithm.GREEDY, stops=target_stops)
+    assignments = []
+    for assignment in solution.assignments:
+        if assignment.order_id == day.o1.id:
+            continue
+        update = {"courier_id": day.c2.id, "route_id": route.id}
+        if assignment.order_id == day.x2.id:
+            # X2 был у C1 в хвосте — решаем как FREE_WINDOW у принявшего C2.
+            assignment = assignment.model_copy(
+                update={"reason_code": ReasonCode.FREE_WINDOW})
+        assignments.append(assignment.model_copy(update=update))
+    broken = solution.model_copy(update={
+        "routes": [route], "assignments": assignments})
+    _expect_reassign_code(day_snapshot, broken, event, "REASSIGN_COURIERS")
+
+
+def test_reassign_manual_last_order_drops_empty_source_route(day_snapshot,
+                                                              day) -> None:
+    """После ручной передачи последней заявки C2 маршрут ей не пишется."""
     event = manual_event(day.y1.id, day.c1.id)
     solution = solve_reassign(day.problem, day.matrix, event)
-    # У C2 других заявок в хвосте не было — снимаем её пустой маршрут.
-    broken = solution.model_copy(update={
-        "routes": [r for r in solution.routes if r.courier_id != day.c2.id]})
-    _expect_reassign_code(day_snapshot, broken, event, "REASSIGN_COURIERS")
+    assert day.c2.id not in {route.courier_id for route in solution.routes}
+    _reassign(day_snapshot, solution, event)
 
 
 def test_reassign_route_with_foreign_order(day_snapshot, day) -> None:
@@ -451,7 +494,10 @@ def test_reassign_frozen_prefix_must_be_copied(day_snapshot, day) -> None:
             for index, stop in enumerate(
                 (s for s in route.stops if s.order_id != day.o1.id), start=1)]
     broken = solution.model_copy(update={
-        "routes": _route_replaced(solution, day.c1.id, kept)})
+        "routes": _route_replaced(solution, day.c1.id, kept),
+        "assignments": [a for a in solution.assignments
+                        if a.order_id != day.o1.id],
+    })
     _expect_reassign_code(day_snapshot, broken, event, "FROZEN_PREFIX")
 
 
@@ -573,8 +619,13 @@ def test_courier_refused_with_visited_stops_must_keep_route(day: Day) -> None:
     """У отказавшегося есть посещённые встречи — перестроенный маршрут обязателен."""
     event = courier_refused_event(day.c1.id)
     solution = solve_reassign(day.problem, day.matrix, event)
+    # Сняли маршрут C1 и решение по её посещённой встрече — покрытие зоны
+    # сходится, а обязательного маршрута с началом C1 прогон не записал.
     broken = solution.model_copy(update={
-        "routes": [r for r in solution.routes if r.courier_id != day.c1.id]})
+        "routes": [r for r in solution.routes if r.courier_id != day.c1.id],
+        "assignments": [a for a in solution.assignments
+                        if a.order_id != day.o1.id],
+    })
     _expect_reassign_code(day_snapshot_of(day), broken, event,
                           "REASSIGN_COURIERS")
 

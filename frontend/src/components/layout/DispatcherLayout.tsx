@@ -198,20 +198,19 @@ export function DispatcherLayout() {
             <Icon name="calendar" className="size-[18px]" />
             {serviceDate ? formatServiceDate(serviceDate) : 'Дата загружается'}
           </span>
-          <span className="ml-auto rounded-md bg-accent-soft px-2 py-1 text-[10px] font-medium text-[#786715]">
-            {apiConfig.mocking ? 'Мок API' : null}
-          </span>
-          <Link
-            to="/dispatcher/alerts"
-            className="relative hidden rounded-lg p-2 sm:block"
-            aria-label={`Предупреждения: ${attention}`}
-          >
-            <Icon name="bell" />
-            {attention > 0 && (
-              <span className="absolute right-1 top-1 size-1.5 rounded-full bg-danger" />
-            )}
-          </Link>
-          <ProfileMenu />
+          <div className="ml-auto flex items-center gap-3 md:gap-5">
+            <Link
+              to="/dispatcher/alerts"
+              className="relative hidden rounded-lg p-2 sm:block"
+              aria-label={`Предупреждения: ${attention}`}
+            >
+              <Icon name="bell" />
+              {attention > 0 && (
+                <span className="absolute right-1 top-1 size-1.5 rounded-full bg-danger" />
+              )}
+            </Link>
+            <ProfileMenu />
+          </div>
         </header>
         <main id="main">
           <Outlet />

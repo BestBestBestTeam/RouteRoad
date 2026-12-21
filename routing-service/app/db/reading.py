@@ -7,6 +7,7 @@
 """
 from __future__ import annotations
 
+import math
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import date, datetime
@@ -33,8 +34,8 @@ from app.core.model import (
 # Статусы дня, которые принимает /reassign: заявка может быть в любой фазе
 # жизни, пересобираются только ASSIGNED/EN_ROUTE/ARRIVED (см. app/core/reassign).
 REASSIGN_STATUSES = frozenset({
-    "NEW", "ASSIGNED", "EN_ROUTE", "ARRIVED", "IN_PROGRESS", "COMPLETED",
-    "CANCELLED", "RESCHEDULED",
+    "NEW", "ASSIGNED", "UNASSIGNED", "EN_ROUTE", "ARRIVED", "IN_PROGRESS",
+    "COMPLETED", "CANCELLED", "RESCHEDULED",
 })
 
 
@@ -66,6 +67,15 @@ class Snapshot:
     # /assign) — write_plan сверяет их под advisory lock.
     order_statuses: dict[UUID, str] = field(default_factory=dict)
     active_routes: list[ActiveRoute] = field(default_factory=list)
+
+
+@dataclass(frozen=True)
+class ScenarioContext:
+    """Сценарий дня из singleton scenario_state: дата, id, скорость."""
+
+    scenario_id: UUID
+    service_date: date
+    speed_kmh: float
 
 
 @dataclass(frozen=True)
@@ -263,6 +273,7 @@ _ACTIVE_ROUTES_SQL = """
     where r.plan_date = %s and r.is_active
       and exists (select 1 from business_event e
                   where e.type = 'PLAN_ACTIVATED'
+                    and e.service_date = r.plan_date
                     and e.payload ->> 'plan_version' = r.plan_version::text)
     order by r.courier_id, s.sequence
 """
@@ -291,6 +302,33 @@ def read_active_routes(conn: Connection[Any],
     ]
 
 
+def load_scenario_context(conn: Connection[Any]) -> ScenarioContext:
+    """Дата дня и скорость из scenario_state для /reassign.
+
+    Java ReassignmentClient.Request не передаёт scope/config: дата берётся из
+    сценария, скорость — из config.speed_kmh (как InitialPlanningOperation).
+    """
+    with _read_tx(conn, repeatable=True):
+        rows = conn.execute(
+            """select scenario_id, service_date, config
+               from scenario_state""").fetchall()
+    if len(rows) != 1:
+        raise SnapshotError(
+            "CONFLICT", "в scenario_state должна быть ровно одна строка")
+    scenario_id, service_date, config = rows[0]
+    raw_speed = config.get("speed_kmh") if isinstance(config, dict) else None
+    if (isinstance(raw_speed, bool)
+            or not isinstance(raw_speed, (int, float))
+            or not math.isfinite(raw_speed)
+            or not 0 < raw_speed <= 120):
+        raise SnapshotError(
+            "VALIDATION_ERROR",
+            "в scenario_state.config.speed_kmh нет числа 0 < speed <= 120")
+    return ScenarioContext(scenario_id=scenario_id,
+                           service_date=service_date,
+                           speed_kmh=float(raw_speed))
+
+
 def load_active_plan(conn: Connection[Any],
                      scope_date: date) -> list[ActiveRoute]:
     """Активные маршруты дня одним согласованным срезом (для /reassign)."""
@@ -301,7 +339,8 @@ def load_active_plan(conn: Connection[Any],
 def find_command(conn: Connection[Any], request_id: UUID,
                  command_type: str = "INITIAL_PLANNING") -> CommandInfo | None:
     """Команда расчёта по request_id из api_command (как Java
-    JpaCommandStore.findPlanningRequest); для /reassign тип REASSIGNMENT."""
+    JpaCommandStore.findPlanningRequest); для /reassign тип — имя события
+    (MANUAL_REASSIGN, COURIER_DELAYED и т. д., см. ReassignmentOperations)."""
     with _read_tx(conn, repeatable=False):
         row = conn.execute(
             """select id, status,

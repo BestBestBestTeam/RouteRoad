@@ -16,6 +16,7 @@ from typing import Collection, Optional
 from uuid import UUID
 
 from app.core.model import (
+    FROZEN_STATUSES,
     Courier,
     Office,
     Order,
@@ -164,7 +165,9 @@ def validate_solution(
     """must_cover — заявки, обязанные иметь решение в этом ответе.
 
     Для /assign это все заявки дня (None). Для /reassign — зона пересчёта:
-    у неизменяемых и незатронутых заявок решения этого прогона нет намеренно.
+    у незатронутых заявок решений этого прогона нет намеренно, а у
+    неизменяемых остановок записанных маршрутов решения есть (их добавляет
+    расчёт, см. _frozen_assignments).
     """
     violations: list[Violation] = []
 
@@ -265,7 +268,9 @@ def _validate_assignments(
                 order_id=assignment.order_id,
             )
         # Запрет после ORDER_REFUSED: этот курьер больше не берёт эту заявку.
-        if (assignment.order_id, assignment.courier_id) in problem.excluded_pairs:
+        # Неизменяемая часть маршрута остаётся исторической и не перепроверяется.
+        if problem.order_statuses.get(assignment.order_id) not in FROZEN_STATUSES \
+                and (assignment.order_id, assignment.courier_id) in problem.excluded_pairs:
             add(
                 ViolationCode.FORBIDDEN_PAIR,
                 "assignment breaks a pair excluded after ORDER_REFUSED",

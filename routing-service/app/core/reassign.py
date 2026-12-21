@@ -315,12 +315,20 @@ def reassign_expected_couriers(problem: Problem,
 
     Отошедший на день обязан им быть, только если в неизменяемой части его
     маршрута есть посещённые или начатые встречи: писать нечего — не пишем.
+    При ручной передаче последней заявки прежнему исполнителю тоже нечего
+    писать — его прежний маршрут только деактивируется.
     """
     expected = affected_couriers(problem, event)
     courier_id = event.courier_id
     if courier_id is not None and event_day_left(problem, event) \
             and not refused_keeps_route(problem, courier_id):
         expected.discard(courier_id)
+    if event.type == ReassignEventType.MANUAL_REASSIGN \
+            and not manual_source_keeps_route(problem, event):
+        source_id = (current_owner(problem, event.order_ids[0])
+                     if event.order_ids else None)
+        if source_id is not None:
+            expected.discard(source_id)
     return expected
 
 
@@ -377,6 +385,51 @@ def _carry_assignment(order: Order, courier: Courier, route: Route, *,
     )
 
 
+def _frozen_assignments(problem: Problem, route: Route,
+                        frozen: Sequence[FrozenStop]) -> list[Assignment]:
+    """Решения по ORDER-остановкам неизменяемой части маршрута.
+
+    Java PartialPlanService требует решение на каждую ORDER-остановку
+    записанного маршрута (seen == decisions.keySet()), включая посещённые и
+    начатые встречи: исполнитель и маршрут у них прежние.
+    """
+    courier = next((c for c in problem.couriers if c.id == route.courier_id),
+                   None)
+    if courier is None:
+        return []
+    orders = {order.id: order for order in problem.orders}
+    result: list[Assignment] = []
+    for stop, _ in frozen:
+        if stop.type != StopType.ORDER or stop.order_id is None:
+            continue
+        order = orders.get(stop.order_id)
+        if order is None:
+            continue
+        result.append(_carry_assignment(
+            order, courier, route,
+            note="посещённая или начатая встреча, неизменяемая часть маршрута"))
+    return result
+
+
+def manual_source_keeps_route(problem: Problem, event: ReassignEvent) -> bool:
+    """Останется ли у прежнего исполнителя хоть одна заявка после передачи.
+
+    Если от его маршрута остаётся только офис, новый маршрут не пишем: Java
+    деактивирует прежний подтверждённый маршрут, новых строк нет.
+    """
+    if event.type != ReassignEventType.MANUAL_REASSIGN or not event.order_ids:
+        return True
+    focus = event.order_ids[0]
+    from_id = current_owner(problem, focus)
+    if from_id is None:
+        return True
+    active = active_route_for(problem, from_id)
+    if active is None:
+        return False
+    frozen, tail = split_frozen(problem, active, drop={focus})
+    return any(stop.type == StopType.ORDER for stop, _ in frozen) or bool(tail)
+
+
 def _defer_text(order: Order, why: str) -> str:
     """DEFER_NEXT_DAY: Python только сообщает причину, день сдвигает Java."""
     return f"{order.client_name} ({order.address}): перенос на следующий день: {why}"
@@ -411,13 +464,15 @@ def reassign_client_cancelled(problem: Problem, matrix: TravelTimeMatrix,
             f"хвост маршрута представителя {courier.id} не помещается до "
             f"конца смены"
         )
+    algorithm = problem.algorithm
     route = Route(
         id=uuid4(), courier_id=courier.id, plan_date=problem.plan_date,
-        algorithm=Algorithm.GREEDY, stops=stops,
+        algorithm=algorithm, stops=stops,
     )
+    assignments = _frozen_assignments(problem, route, frozen)
+    assignments += [_carry_assignment(order, courier, route) for order in tail]
     return Solution(
-        algorithm=Algorithm.GREEDY, routes=[route],
-        assignments=[_carry_assignment(order, courier, route) for order in tail],
+        algorithm=algorithm, routes=[route], assignments=assignments,
         solve_time_ms=int((perf_counter() - started) * 1000),
     )
 
@@ -477,9 +532,10 @@ def reassign_manual(problem: Problem, matrix: TravelTimeMatrix,
             f"в хвосте маршрута представителя {target.id} нет места для "
             f"заявки до конца смены"
         )
+    algorithm = problem.algorithm
     route_target = Route(
         id=uuid4(), courier_id=target.id, plan_date=problem.plan_date,
-        algorithm=Algorithm.GREEDY, stops=insert.stops,
+        algorithm=algorithm, stops=insert.stops,
     )
 
     # Прежний исполнитель остаётся без заявки; его хвост пересобирается целиком.
@@ -494,13 +550,18 @@ def reassign_manual(problem: Problem, matrix: TravelTimeMatrix,
             f"хвост маршрута представителя {source.id} не помещается до конца "
             f"смены"
         )
-    route_source = Route(
-        id=uuid4(), courier_id=source.id, plan_date=problem.plan_date,
-        algorithm=Algorithm.GREEDY, stops=stops_source,
-    )
+    # Пустой маршрут после передачи последней заявки только деактивируется:
+    # новых строк route/assignment для прежнего исполнителя не пишем.
+    route_source: Optional[Route] = None
+    if any(stop.type == StopType.ORDER for stop in stops_source):
+        route_source = Route(
+            id=uuid4(), courier_id=source.id, plan_date=problem.plan_date,
+            algorithm=algorithm, stops=stops_source,
+        )
 
     moved = _stop_of(route_target, order_id)
-    assignments = [Assignment(
+    assignments = _frozen_assignments(problem, route_target, frozen_target)
+    assignments.append(Assignment(
         order_id=order.id, courier_id=target.id, route_id=route_target.id,
         reason_code=ReasonCode.MANUAL_DISPATCHER,
         reason_text=(
@@ -508,14 +569,17 @@ def reassign_manual(problem: Problem, matrix: TravelTimeMatrix,
             f"диспетчера, +{round(insert.extra_time_s / 60)} мин к маршруту, "
             f"{_window_tail(moved)}"
         ),
-    )]
+    ))
     assignments += [_carry_assignment(o, target, route_target)
                     for o in tail_target]
-    assignments += [_carry_assignment(o, source, route_source)
-                    for o in tail_source]
+    routes = [route_target]
+    if route_source is not None:
+        routes.append(route_source)
+        assignments += _frozen_assignments(problem, route_source, frozen_source)
+        assignments += [_carry_assignment(o, source, route_source)
+                        for o in tail_source]
     return Solution(
-        algorithm=Algorithm.GREEDY, routes=[route_target, route_source],
-        assignments=assignments,
+        algorithm=algorithm, routes=routes, assignments=assignments,
         solve_time_ms=int((perf_counter() - started) * 1000),
     )
 
@@ -534,12 +598,13 @@ class _State:
     frozen: list[FrozenStop]
     tail: list[Order]
     stops: list[RouteStop]
+    algorithm: Algorithm
     moved: set[UUID] = field(default_factory=set)
     notes: dict[UUID, str] = field(default_factory=dict)
 
     def route(self, plan_date: date) -> Route:
         return Route(id=uuid4(), courier_id=self.courier.id,
-                     plan_date=plan_date, algorithm=Algorithm.GREEDY,
+                     plan_date=plan_date, algorithm=self.algorithm,
                      stops=self.stops)
 
 
@@ -573,7 +638,8 @@ def _state_of(problem: Problem, matrix: TravelTimeMatrix, courier: Courier,
                         courier.shift_end, frozen)
     if stops is None:
         return None
-    return _State(courier=courier, frozen=frozen, tail=list(tail), stops=stops)
+    return _State(courier=courier, frozen=frozen, tail=list(tail), stops=stops,
+                  algorithm=problem.algorithm)
 
 
 def _subjects_on_route(problem: Problem, event: ReassignEvent,
@@ -693,6 +759,7 @@ def _solution_of(problem: Problem, pool: dict[UUID, _State], taken: set[UUID],
         state = pool[courier_id]
         route = state.route(problem.plan_date)
         routes.append(route)
+        assignments.extend(_frozen_assignments(problem, route, state.frozen))
         for order in state.tail:
             assignments.append(_carry_assignment(
                 order, state.courier, route,
@@ -706,7 +773,7 @@ def _solution_of(problem: Problem, pool: dict[UUID, _State], taken: set[UUID],
         for item in sorted(unplaced, key=lambda u: str(u.order.id))
     )
     return Solution(
-        algorithm=Algorithm.GREEDY, routes=routes, assignments=assignments,
+        algorithm=problem.algorithm, routes=routes, assignments=assignments,
         solve_time_ms=int((perf_counter() - started) * 1000),
     )
 
@@ -750,7 +817,8 @@ def _move_from(problem: Problem, matrix: TravelTimeMatrix,
         frozen_stops = [stop for stop, _ in frozen]
         if any(stop.type == StopType.ORDER for stop in frozen_stops):
             pool[courier.id] = _State(courier=courier, frozen=frozen, tail=[],
-                                      stops=frozen_stops)
+                                      stops=frozen_stops,
+                                      algorithm=problem.algorithm)
             taken.add(courier.id)
     else:
         state = _state_of(problem, matrix, courier, drop=chosen)

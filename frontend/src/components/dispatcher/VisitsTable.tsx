@@ -46,7 +46,7 @@ export function VisitsTable({ visits, representatives, onSelectVisit }: VisitsTa
                 onClick={() => onSelectVisit(visit)}
               >
                 <th scope="row" className="py-4 pr-4 font-medium">
-                  #{visit.number}
+                  {visit.number}
                 </th>
                 <td className="px-3 py-4">
                   <p>{visit.address}</p>

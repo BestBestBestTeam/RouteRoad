@@ -2,7 +2,8 @@
 
 Java в этих тестах играет фикстура: пишет начальный план, активирует его
 (is_active + PLAN_ACTIVATED), переводит заявки в состояние середины дня и
-заводит REASSIGNMENT-команду с токеном и арендой. Дальше работает только
+заводит команду типа события (MANUAL_REASSIGN, COURIER_DELAYED и т. д.) с
+токеном и арендой. Дальше работает только
 расчётчик: записанный план при обратном чтении проходит check_plan в режиме
 REASSIGN, повтор request_id не плодит план, повтор с другим событием —
 CONFLICT/request_mismatch, а правка затронутого маршрута или затронутой заявки
@@ -19,6 +20,7 @@ import pytest
 
 pytest.importorskip("psycopg", reason="нужен psycopg (extra db)")
 
+from app.core.model import FROZEN_STATUSES
 from app.core.reassign import (
     ReassignEvent, ReassignInfeasible, affected_couriers, reassign_zone,
     run_couriers, solve_reassign,
@@ -73,7 +75,7 @@ def _order_versions(conn) -> dict[UUID, int]:
 
 @dataclass
 class Prepared:
-    """Снимок середины дня под событие + команда REASSIGNMENT."""
+    """Снимок середины дня под событие + команда типа события."""
 
     snapshot: Snapshot
     by_courier: dict[UUID, list[UUID]]
@@ -147,12 +149,12 @@ def _activate_initial_plan(conn, pool) -> tuple[int, dict[UUID, list[UUID]]]:
     return plan_version, by_courier
 
 
-def _snapshot(conn) -> Snapshot:
+def _snapshot(conn, algorithm: str = "greedy") -> Snapshot:
     """Снимок дня целиком плюс прочитанные активные маршруты."""
     active = load_active_plan(conn, PLAN_DATE)
     assert active, "активный план дня не прочитался"
     return load_snapshot(
-        conn, PLAN_DATE, MID_NOW, "greedy", SPEED_KMH,
+        conn, PLAN_DATE, MID_NOW, algorithm, SPEED_KMH,
         allowed_statuses=REASSIGN_STATUSES, active_routes=active,
     )
 
@@ -186,11 +188,16 @@ def _manual_candidate(snapshot: Snapshot,
 
 
 def _prepare(conn, pool, pick: Callable[[Snapshot, dict], ReassignEvent], *,
-             algorithm: str = "greedy", command_type: str = "REASSIGNMENT",
+             algorithm: str = "greedy",
              lease_until: datetime | None = None,
              journal: Callable[[object, ReassignEvent], None]
              | None = None) -> Prepared:
     """День середины + команда того же поколения под это событие.
+
+    Тип команды — имя типа события (ReassignmentOperations.type()), роль
+    автора — как в Java authorize: REPRESENTATIVE для COURIER_DELAYED,
+    DISPATCHER для остальных. Command-type выборки события и снимок под тот же
+    algorithm, что шлёт Java.
 
     journal — что Java успела записать в бизнес-журнал до нашего среза (отказ
     от заявки, отказ представителя). Вызывается ДО load_snapshot: по записям
@@ -202,18 +209,22 @@ def _prepare(conn, pool, pick: Callable[[Snapshot, dict], ReassignEvent], *,
     if journal is not None:
         event = pick(None, by_courier)
         journal(conn, event)
-    snapshot = _snapshot(conn)
+    snapshot = _snapshot(conn, algorithm)
     if event is None:
         event = pick(snapshot, by_courier)
     scenario_id = conn.execute(
         "select scenario_id from scenario_state").fetchone()[0]
     request_id, token = uuid4(), uuid4()
+    role = ("REPRESENTATIVE" if event.type.value == "COURIER_DELAYED"
+            else "DISPATCHER")
     insert_command(
         conn, scenario_id=scenario_id, request_id=request_id, token=token,
         lease_until=lease_until or future_lease(),
         order_versions=_order_versions(conn),
         now=MID_NOW, speed_kmh=SPEED_KMH, algorithm=algorithm,
-        command_type=command_type, event=_event_dict(event),
+        role=role,
+        courier_id=event.courier_id if role == "REPRESENTATIVE" else None,
+        command_type=event.type.value, event=_event_dict(event),
     )
     return Prepared(snapshot, by_courier, event, request_id, token,
                     scenario_id, initial_version)
@@ -224,9 +235,9 @@ def _request(request_id: UUID, event: ReassignEvent,
     decided_by = ("DISPATCHER" if event.type.value == "MANUAL_REASSIGN"
                   else "SYSTEM")
     return PlanRequest(request_id, MID_NOW, algorithm, PLAN_DATE,
-                       speed_kmh=SPEED_KMH, window_mode="soft",
                        run_type="REASSIGN", event=event,
-                       decided_by=decided_by, command_type="REASSIGNMENT")
+                       decided_by=decided_by,
+                       command_type=event.type.value)
 
 
 def _solution(prepared: Prepared):
@@ -286,6 +297,19 @@ def test_client_cancelled_plan_passes_rules_on_read_back(
         ).fetchone()[0]
         assert (stopped, decided) == (0, 0)
 
+        # Посещённая встреча скопированного начала тоже решена прогоном:
+        # Java PartialPlanService требует решение на каждую ORDER-остановку
+        # записанного маршрута.
+        frozen_order = prepared.by_courier[event.courier_id][0]
+        frozen_row = conn.execute(
+            """select courier_id, reason_code from assignment
+               where plan_version = %s and order_id = %s""",
+            (new_version, frozen_order),
+        ).fetchone()
+        assert frozen_row is not None
+        assert frozen_row[0] == event.courier_id
+        assert str(frozen_row[1]) == "FREE_WINDOW"
+
         # Правила Java на том, что реально легло в БД.
         rebuilt, model_now = _rebuild_solution(conn, new_version)
         check_plan(prepared.snapshot, rebuilt, model_now, "greedy",
@@ -305,15 +329,16 @@ def test_client_cancelled_plan_passes_rules_on_read_back(
         ).fetchone()[0] == 0
 
 
-def test_manual_reassign_writes_dispatcher_decisions_and_greedy_run(
+def test_manual_reassign_writes_dispatcher_decisions_and_request_algorithm(
         make_db, pg_server) -> None:
     conn = make_db()
     with pool_for(pg_server, conn) as pool:
-        # Java кладывает в команду тело запроса как есть — и algorithm=ortools.
+        # Java кладёт в команду тело запроса как есть — и algorithm=ortools.
         prepared = _prepare(conn, pool, _manual_candidate,
                             algorithm="ortools")
         event = prepared.event
-        # Запрос с ortools принимается: в БД уходит фактический GREEDY.
+        # Расчёт жадный, но метка прогона и маршрутов — algorithm запроса:
+        # Java PartialPlanService сверяет её с request.algorithm.
         result = write_plan(pool,
                             _request(prepared.request_id, event, "ortools"),
                             _headers(prepared), prepared.snapshot,
@@ -325,7 +350,12 @@ def test_manual_reassign_writes_dispatcher_decisions_and_greedy_run(
             (new_version,),
         ).fetchone()
         assert [str(part) for part in run] == ["REASSIGN", "MANUAL_REASSIGN",
-                                               "GREEDY"]
+                                               "ORTOOLS"]
+        route_algorithms = {str(row[0]) for row in conn.execute(
+            "select algorithm from route where plan_version = %s",
+            (new_version,),
+        ).fetchall()}
+        assert route_algorithms == {"ORTOOLS"}
         moved = event.order_ids[0]
         row = conn.execute(
             """select courier_id, reason_code, decided_by from assignment
@@ -343,7 +373,7 @@ def test_manual_reassign_writes_dispatcher_decisions_and_greedy_run(
         ).fetchall()}
         assert others == {"DISPATCHER"}
         rebuilt, model_now = _rebuild_solution(conn, new_version)
-        check_plan(prepared.snapshot, rebuilt, model_now, "greedy",
+        check_plan(prepared.snapshot, rebuilt, model_now, "ortools",
                    run_type="REASSIGN", event=event)
 
 
@@ -394,25 +424,28 @@ def test_frozen_prefix_is_written_verbatim(make_db, pg_server) -> None:
 
 
 def test_zone_orders_are_the_only_decisions(make_db, pg_server) -> None:
-    """Решения прогона — ровно зона пересчёта, чужие заявки молчат."""
+    """Решения прогона — зона пересчёта и неизменяемое начало, чужие молчат."""
     conn = make_db()
     with pool_for(pg_server, conn) as pool:
         prepared = _prepare(conn, pool,
                             lambda snap, by: _cancel_candidate(by))
         event = prepared.event
+        solution = _solution(prepared)
         result = write_plan(pool, _request(prepared.request_id, event),
-                            _headers(prepared), prepared.snapshot,
-                            _solution(prepared))
+                            _headers(prepared), prepared.snapshot, solution)
         zone = reassign_zone(prepared.snapshot.problem,
                              cancelled=event.order_ids,
                              couriers=affected_couriers(
                                  prepared.snapshot.problem, event))
+        # ORDER-остановки скопированного начала (первая встреча COMPLETED)
+        # тоже получают решения прогона — как требует Java.
+        frozen = _frozen_on_routes(prepared, solution)
         decided = {row[0] for row in conn.execute(
             "select order_id from assignment where plan_version = %s",
             (int(result.plan_version),),
         ).fetchall()}
-        assert decided == zone
-        assert int(result.assignments_written) == len(zone)
+        assert decided == zone | frozen
+        assert int(result.assignments_written) == len(zone | frozen)
 
 
 def test_changed_couriers_are_affected_ones(make_db, pg_server) -> None:
@@ -627,6 +660,14 @@ def _journal_order_refused(conn, event: ReassignEvent) -> None:
                    order_id=event.order_ids[0], courier_id=event.courier_id)
 
 
+def _frozen_on_routes(prepared: Prepared, solution) -> set[UUID]:
+    """ORDER-остановки скопированного начала записанных маршрутов."""
+    statuses = prepared.snapshot.problem.order_statuses
+    return {stop.order_id for route in solution.routes for stop in route.stops
+            if stop.order_id is not None
+            and statuses.get(stop.order_id) in FROZEN_STATUSES}
+
+
 def _decision_rows(conn, plan_version: int,
                    order_ids: list[UUID]) -> list[tuple[UUID, UUID | None,
                                                         str]]:
@@ -672,14 +713,16 @@ def test_courier_refused_keeps_head_and_moves_his_orders(
             else:
                 assert code == "REASSIGNED_AFTER_REFUSAL"
 
-        # Решения прогона — ровно зона пересчёта (отказавшийся + получившие).
+        # Решения прогона — зона пересчёта (отказавшийся + получившие) и
+        # скопированные начала перестроенных маршрутов.
         zone = reassign_zone(problem, couriers=run_couriers(
             problem, event, solution.assignments))
+        frozen = _frozen_on_routes(prepared, solution)
         decided = {row[0] for row in conn.execute(
             "select order_id from assignment where plan_version = %s",
             (new_version,),
         ).fetchall()}
-        assert decided == zone
+        assert decided == zone | frozen
 
         # Отказавшийся — в changed_couriers: его маршрут прогон переписал.
         assert event.courier_id in result.changed_couriers
@@ -712,14 +755,21 @@ def test_courier_refused_route_change_after_snapshot_is_conflict(
         assert _reassign_runs(conn) == 0
 
 
-def test_courier_refused_other_route_change_does_not_block(
+def test_other_courier_route_change_does_not_block_auto(
         make_db, pg_server) -> None:
-    """Маршрут представителя, которого отказ не касался, править можно."""
+    """Маршрут представителя, которого прогон не коснулся, править можно.
+
+    Отказ на день может перестроить маршруты и получателям, а автоперенос
+    одной заявки — только источнику и одному принявшему: третий представитель
+    остаётся незатронутым, его правка записи не мешает.
+    """
     conn = make_db()
     with pool_for(pg_server, conn) as pool:
-        prepared = _prepare(conn, pool, _courier_refused_candidate,
-                            journal=_journal_courier_refused)
-        affected = affected_couriers(prepared.snapshot.problem, prepared.event)
+        prepared = _prepare(conn, pool, _auto_candidate)
+        event = prepared.event
+        solution = _solution(prepared)
+        affected = (affected_couriers(prepared.snapshot.problem, event)
+                    | {route.courier_id for route in solution.routes})
         untouched = next(cid for cid in prepared.by_courier
                          if cid not in affected)
         conn.execute(
@@ -730,9 +780,8 @@ def test_courier_refused_other_route_change_does_not_block(
                  and r.courier_id = %s and s.sequence > 1""",
             (prepared.initial_version, untouched),
         )
-        result = write_plan(pool, _request(prepared.request_id, prepared.event),
-                            _headers(prepared), prepared.snapshot,
-                            _solution(prepared))
+        result = write_plan(pool, _request(prepared.request_id, event),
+                            _headers(prepared), prepared.snapshot, solution)
         assert int(result.plan_version) > prepared.initial_version
 
 
@@ -844,10 +893,10 @@ def test_repeat_with_other_event_type_is_conflict(make_db,
         assert _reassign_runs(conn) == 1
 
 
-# --- команда REASSIGNMENT (P03, P01) ----------------------------------------
+# --- команда типа события (P03, P01) ----------------------------------------
 
 def test_reassign_without_command_refuses(make_db, pg_server) -> None:
-    """Нет REASSIGNMENT-команды с живой арендой — не пишем (P03)."""
+    """Нет команды нужного типа с живой арендой — не пишем (P03)."""
     conn = make_db()
     with pool_for(pg_server, conn) as pool:
         prepared = _prepare(conn, pool,

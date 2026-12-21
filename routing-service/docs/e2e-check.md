@@ -88,7 +88,7 @@ docker compose ps                 # ждём healthy у всех трёх
 curl -s "http://127.0.0.1:${ROUTING_PORT:-8000}/health"   # {"status":"ok"}
 ```
 
-## 2а. Время и расстояние по реальным дорогам (OSRM)
+## 2а. Время, расстояние и линии по реальным дорогам (OSRM)
 
 Проверка проходит и без OSRM — по умолчанию `ROUTEROAD_MATRIX=haversine`. Если
 хочется посмотреть план на настоящих улицах, нужно один раз подготовить граф и
@@ -100,7 +100,7 @@ curl -s "http://127.0.0.1:${ROUTING_PORT:-8000}/health"   # {"status":"ok"}
 # 1. граф Новосибирска (идемпотентно: повторный запуск — 0 с)
 routing-service/scripts/osrm_prepare.sh                 # Windows: osrm_prepare.ps1
 # 2. вся система вместе с OSRM
-ROUTEROAD_MATRIX=osrm docker compose --profile osrm up -d --build
+ROUTEROAD_MATRIX=osrm docker compose --profile osrm up -d --build --wait
 docker compose --profile osrm ps                        # osrm должен быть healthy
 ```
 
@@ -124,9 +124,12 @@ curl -s "http://127.0.0.1:${OSRM_PORT:-5000}/table/v1/driving/82.920,55.030;82.9
   /assign` отвечает `503 UNAVAILABLE` с текстом про сервер дорог: прямой
   формулой отказ не подменяется; то же, если `ROUTEROAD_MATRIX=osrm`, а профиль
   не поднят;
-* сравнить два плана на одном дне удобно по метрикам `/assign`: пересоздавать
-  сценарий не нужно, достаточно `ROUTEROAD_MATRIX=haversine docker compose
-  --profile osrm up -d routing` и заказать план заново (новый `request_id`).
+* после активации сравните `routes[]` из `GET /api/workday/map` и `route` из
+  `GET /api/couriers/{id}/schedule`. Для одного маршрута должны совпасть
+  `id`, `stops`, `geometry_kind=road` и все координаты `geometry`, включая
+  изгибы дорог. Остановка OSRM после активации не мешает чтению плана;
+* для сравнения с `haversine` используйте отдельный учебный день с теми же
+  параметрами и seed. Переключение переменной не меняет уже активированный план.
 
 ## 3. Вход: cookie и CSRF
 

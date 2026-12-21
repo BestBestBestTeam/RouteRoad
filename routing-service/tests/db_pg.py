@@ -166,13 +166,20 @@ def load_scenario(conn: psycopg.Connection, scenario, scenario_id: UUID,
              f"NO-{index:04d}", order.address, order.district,
              order.product),
         )
+    config = scenario.config
     conn.execute(
         """insert into scenario_state (scenario_id, seed, config,
                service_date, model_anchor_at, real_anchor_at, speed,
                revision)
-           values (%s, %s, '{}'::jsonb, %s, %s, %s, %s, 0)""",
-        (scenario_id, scenario.seed, scenario.date, NOW,
-         datetime.now(timezone.utc), scenario.config.speed_kmh),
+           values (%s, %s, %s::jsonb, %s, %s, %s, %s, 0)""",
+        (scenario_id, scenario.seed, Jsonb({
+            "n_orders": config.n_orders,
+            "n_couriers": config.n_couriers,
+            "window_width": config.window_width,
+            "n_offices": config.n_offices,
+            "speed_kmh": config.speed_kmh,
+            "point_source": config.point_source,
+        }), scenario.date, NOW, datetime.now(timezone.utc), config.speed_kmh),
     )
 
 
@@ -208,7 +215,8 @@ def insert_command(
     status: str = "RUNNING", algorithm: str = "greedy", now: datetime = NOW,
     plan_date: date = PLAN_DATE, speed_kmh: float = 30.0,
     window_mode: str = "soft", role: str = "DISPATCHER", enabled: bool = True,
-    actor_id: UUID | None = None, command_type: str = "INITIAL_PLANNING",
+    actor_id: UUID | None = None, courier_id: UUID | None = None,
+    command_type: str = "INITIAL_PLANNING",
     event: dict[str, Any] | None = None,
 ) -> UUID:
     """Команда как пишет Java: снимок и полномочия в request jsonb.
@@ -221,27 +229,32 @@ def insert_command(
 
     Значения по умолчанию совпадают с телом, которое шлют db-тесты (greedy,
     NOW, PLAN_DATE, 30.0, soft) — повтор того же запроса проходит сверку, а
-    намеренно ломают её сами тесты. Для /reassign передаются command_type
-    ('REASSIGNMENT') и event — событие тоже часть расчёта.
+    намеренно ломают её сами тесты. Для /reassign command_type — имя типа
+    события (ReassignmentOperations.type()), а calculation, как у Java-main,
+    состоит только из request_id, now, algorithm и event — без scope/config.
 
-    Актор создаётся сам (роль и включённость — из параметров); если передан
-    actor_id, считается, что пользователя создал вызывающий код.
+    Актор создаётся сам (роль, включённость и courier_id — из параметров;
+    CHECK app_user_role_courier_check требует courier_id у REPRESENTATIVE и
+    NULL у DISPATCHER); если передан actor_id, считается, что пользователя
+    создал вызывающий код.
     """
     if actor_id is None:
         actor_id = uuid4()
         conn.execute(
             """insert into app_user (id, login, password_hash, name, role,
-                   enabled)
-               values (%s, %s, 'test-only-hash', 'Test dispatcher', %s, %s)""",
-            (actor_id, f"dispatcher-{actor_id}", role, enabled),
+                   courier_id, enabled)
+               values (%s, %s, 'test-only-hash', 'Test actor', %s, %s, %s)""",
+            (actor_id, f"actor-{actor_id}", role, courier_id, enabled),
         )
     calculation: dict[str, Any] = {
         "request_id": str(request_id),
         "now": now.isoformat(),
         "algorithm": algorithm,
-        "scope": {"date": str(plan_date)},
-        "config": {"speed_kmh": speed_kmh, "window_mode": window_mode},
     }
+    if command_type == "INITIAL_PLANNING":
+        calculation["scope"] = {"date": str(plan_date)}
+        calculation["config"] = {"speed_kmh": speed_kmh,
+                                 "window_mode": window_mode}
     if event is not None:
         calculation["event"] = event
     request_doc = {

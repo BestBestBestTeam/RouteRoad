@@ -3,6 +3,7 @@ import { readWithClock } from '../read';
 import { startOperation } from '../operations';
 import { mapOffice, mapRoute, mapStatus } from '../mappers';
 import { formatInitials } from '@/utils/profile';
+import { formatVisitNumber } from '@/utils/visitNumber';
 import type {
   WorkdaySummary,
   WorkdayMapData,
@@ -37,7 +38,7 @@ export const workdayResourceApi = {
     return {
       visits: response.orders.map((order) => ({
         id: order.id,
-        number: order.number,
+        number: formatVisitNumber(order.number),
         client: order.client_name,
         address: order.address,
         location: { lat: order.lat, lon: order.lon },

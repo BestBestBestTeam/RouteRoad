@@ -11,7 +11,6 @@ import { DEFAULT_HISTORY_QUERY, DEFAULT_REPRESENTATIVE_QUERY } from '@/utils/wor
 import { Dialog } from '@/components/ui/Dialog';
 import { Pagination, QueryFeedback } from '@/components/ui/QueryControls';
 import { ReassignDrawer } from './ReassignDrawer';
-import { apiConfig } from '@/config/api';
 
 function AssignmentDetails({ id, onClose }: { id: string; onClose: () => void }) {
   const busy = useIsMutating({ mutationKey: ['workday-command'] }) > 0;
@@ -19,8 +18,13 @@ function AssignmentDetails({ id, onClose }: { id: string; onClose: () => void })
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
   const details = result.details;
-  const canAssign =
-    apiConfig.mocking && Boolean(details?.visit.availableActions.includes('REASSIGN'));
+  const alert = details?.alerts.find(
+    (a) =>
+      a.status === 'open' &&
+      a.availableActions.includes('REASSIGN') &&
+      a.orders.some((o) => o.orderId === id && o.status === 'pending'),
+  );
+  const canAssign = Boolean(alert && details?.visit.availableActions.includes('REASSIGN'));
   const candidates = useInfiniteRepresentatives(
     { ...DEFAULT_REPRESENTATIVE_QUERY, availability: 'available', search },
     canAssign,
@@ -41,9 +45,6 @@ function AssignmentDetails({ id, onClose }: { id: string; onClose: () => void })
         signal,
       ),
     'Назначение обновлено.',
-  );
-  const alert = details?.alerts.find(
-    (a) => a.status === 'open' && a.orders.some((o) => o.orderId === id && o.status === 'pending'),
   );
 
   if (!details) {

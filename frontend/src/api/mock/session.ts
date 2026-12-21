@@ -70,9 +70,22 @@ export function handleSessionRequest(
 
   if (path === '/me' && method === 'PATCH') {
     const { name } = z.object({ name: z.string().trim().min(2).max(64) }).parse(raw);
+    const account = mockState.activeAccount;
 
-    if (mockState.activeAccount) {
-      mockState.activeAccount.name = name;
+    if (account) {
+      account.name = name;
+
+      const courier = mockState.couriers.find((item) => item.id === account.courier_id);
+
+      if (courier) {
+        courier.name = name;
+
+        for (const order of mockState.orders) {
+          if (order.assignment?.courier_id === courier.id) {
+            order.assignment.courier_name = name;
+          }
+        }
+      }
     }
 
     return { status: 200, body: getMockUser() };
