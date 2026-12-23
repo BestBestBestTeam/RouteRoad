@@ -81,7 +81,7 @@ public class ScenarioLoadOperation implements CommandHandler {
     }
 
     @Override
-    public Map<String, Object> resolve(LogicalCommand input, Clock current) {
+    public Map<String, Object> resolve(LogicalCommand input, Clock current, Actor actor) {
         settings.requireEnabled();
         requireEmpty();
         if (commands.unfinished(input.scenarioId(), type())) {
@@ -111,6 +111,8 @@ public class ScenarioLoadOperation implements CommandHandler {
         // В командах, принятых до разделения настроек, в config ещё мог храниться алгоритм
         // планирования.
         config.remove("algorithm");
+        // Ранее принятые команды ещё не содержали источник координат генератора.
+        config.putIfAbsent("point_source", ScenarioGeneratorConfig.DEFAULT_POINT_SOURCE);
         return new ScenarioGenerationRequest(
                 LocalDate.parse(value.get("date").toString()),
                 ((Number) value.get("seed")).intValue(),

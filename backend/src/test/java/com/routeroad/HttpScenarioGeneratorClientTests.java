@@ -95,7 +95,8 @@ class HttpScenarioGeneratorClientTests {
         var wire = received.poll(2, TimeUnit.SECONDS).split("\n", 2);
         assertThat(wire[0]).isEqualTo("POST /generate-scenario application/json");
         assertThat(json.readTree(wire[1])).isEqualTo(json.valueToTree(request));
-        assertThat(json.readTree(wire[1]).get("config").size()).isEqualTo(5);
+        assertThat(json.readTree(wire[1]).get("config").size()).isEqualTo(6);
+        assertThat(json.readTree(wire[1]).get("config").get("point_source").asString()).isEqualTo("roads");
         assertThat(result.orders().getFirst().version()).isEqualTo(1);
         assertThat(result.couriers().getFirst().position()).isNull();
         assertThat(result.orders().getFirst().windowFrom())

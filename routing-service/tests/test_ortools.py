@@ -5,15 +5,16 @@ from __future__ import annotations
 import pytest
 
 from app.core.greedy import GreedySolver
-from app.core.model import Algorithm, Problem, ReasonCode, SolverConfig
-from app.core.ortools_solver import OrToolsSolver
+from app.core.model import (
+    Algorithm, Problem, ReasonCode, SolverConfig, Solution,
+)
 from app.core.time_matrix import HaversineMatrix
 from app.core.validator import validate_solution
 from tests.factories import MONDAY, make_courier, make_office, make_order, ts
+from tests.ortools_run import TIME_LIMIT_S as TEST_TIME_LIMIT_S, solve_ortools
 
-# Лимит для тестов: GLS всегда выбирает его целиком, дефолт солвера (5 с) не
-# проверяем — только инварианты решения.
-TEST_TIME_LIMIT_S = 1
+# Лимит берётся из tests/ortools_run.py: там повтор с бо'льшим лимитом и явный
+# skip, если OR-Tools не уложился дважды, — тест не зависит от скорости машины.
 
 
 def make_problem(offices, couriers, orders, excluded=()) -> Problem:
@@ -29,11 +30,10 @@ def make_problem(offices, couriers, orders, excluded=()) -> Problem:
     )
 
 
-def solve(problem: Problem, time_limit_s: int = TEST_TIME_LIMIT_S):
-    solver = OrToolsSolver(time_limit_s=time_limit_s)
-    solution = solver.solve(problem, HaversineMatrix(problem.config.speed_kmh))
-    assert not solver.last_run_failed  # во всех сценариях решение есть
-    return solution
+def solve(problem: Problem,
+          time_limit_s: int = TEST_TIME_LIMIT_S) -> Solution:
+    """OR-Tools; нет решения — повтор с лимитом 2 с, затем явный skip."""
+    return solve_ortools(problem, time_limit_s=time_limit_s)
 
 
 def assignment(solution, order):

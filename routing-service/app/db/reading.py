@@ -7,25 +7,36 @@
 """
 from __future__ import annotations
 
+import math
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import date, datetime
-from typing import Any, Iterator
+from typing import Any, Collection, Iterator, Sequence
 from uuid import UUID
 
 from psycopg import Connection
 
 from app.core.common import DISPLAY_TZ
 from app.core.model import (
+    ActiveRoute,
     Algorithm,
     Courier,
     CourierPosition,
     Office,
     Order,
     Problem,
+    RouteStop,
     SolverConfig,
+    StopType,
     WindowMode,
 )
+
+# Статусы дня, которые принимает /reassign: заявка может быть в любой фазе
+# жизни, пересобираются только ASSIGNED/EN_ROUTE/ARRIVED (см. app/core/reassign).
+REASSIGN_STATUSES = frozenset({
+    "NEW", "ASSIGNED", "UNASSIGNED", "EN_ROUTE", "ARRIVED", "IN_PROGRESS",
+    "COMPLETED", "CANCELLED", "RESCHEDULED",
+})
 
 
 class SnapshotError(Exception):
@@ -52,6 +63,19 @@ class Snapshot:
     # что новых отказов не появилось.
     refused_pairs: set[tuple[UUID, UUID]] = field(default_factory=set)
     refused_couriers: set[UUID] = field(default_factory=set)
+    # /reassign: статусы заявок и прочитанные активные маршруты дня (пусто для
+    # /assign) — write_plan сверяет их под advisory lock.
+    order_statuses: dict[UUID, str] = field(default_factory=dict)
+    active_routes: list[ActiveRoute] = field(default_factory=list)
+
+
+@dataclass(frozen=True)
+class ScenarioContext:
+    """Сценарий дня из singleton scenario_state: дата, id, скорость."""
+
+    scenario_id: UUID
+    service_date: date
+    speed_kmh: float
 
 
 @dataclass(frozen=True)
@@ -81,6 +105,10 @@ class StoredPlan:
     routes_count: int
     assignments_count: int
     unassigned: list[StoredUnassigned]
+    # Тип прогона: повтор в /assign не должен получить план /reassign.
+    run_type: str = "ASSIGN"
+    # Представители, получившие маршруты этого прогона (ответ /reassign).
+    changed_couriers: list[UUID] = field(default_factory=list)
 
 
 @contextmanager
@@ -103,9 +131,18 @@ def _read_tx(conn: Connection[Any], *, repeatable: bool) -> Iterator[None]:
 
 
 def load_snapshot(conn: Connection[Any], scope_date: date, now: datetime,
-                  algorithm: str, speed_kmh: float) -> Snapshot:
+                  algorithm: str, speed_kmh: float,
+                  *,
+                  allowed_statuses: Collection[str] = frozenset({"NEW"}),
+                  active_routes: Sequence[ActiveRoute] = ()) -> Snapshot:
     """Офисы, представители, заявки дня и отказы -> Problem того же вида,
-    что строит генератор."""
+    что строит генератор.
+
+    allowed_statuses — какие статусы заявок допустимы в срезе: /assign требует
+    NEW, /reassign смотрит день целиком (REASSIGN_STATUSES). active_routes —
+    прочитанные активные маршруты дня: они ложатся в Problem и нужны только
+    перерасчёту.
+    """
     try:
         algo = Algorithm(algorithm)
     except ValueError as invalid:
@@ -165,12 +202,15 @@ def load_snapshot(conn: Connection[Any], scope_date: date, now: datetime,
 
         if not orders:
             raise SnapshotError("CONFLICT", "в дне нет ни одной заявки")
-        not_new = sorted(
-            str(oid) for oid, st in statuses.items() if st != "NEW")
-        if not_new:
+        allowed = set(allowed_statuses)
+        bad = sorted(f"{oid}={statuses[oid]}" for oid in statuses
+                     if statuses[oid] not in allowed)
+        if bad:
+            word = ("не в статусе NEW" if allowed == {"NEW"}
+                    else "в недопустимом статусе")
             raise SnapshotError(
                 "CONFLICT",
-                f"заявки не в статусе NEW: {', '.join(not_new[:5])}")
+                f"заявки {word}: {', '.join(bad[:5])}")
         if not couriers:
             raise SnapshotError("CONFLICT", "в сценарии нет представителей")
 
@@ -209,18 +249,98 @@ def load_snapshot(conn: Connection[Any], scope_date: date, now: datetime,
             couriers=couriers,
             orders=orders,
             excluded_pairs=excluded_pairs,
+            active_routes=list(active_routes),
+            order_statuses=statuses,
         )
     return Snapshot(
         scenario_id=scenario_id, problem=problem,
         order_versions=order_versions,
         refused_pairs=set(excluded_pairs),
         refused_couriers=refused_courier_ids,
+        order_statuses=statuses,
+        active_routes=list(active_routes),
     )
 
 
-def find_command(conn: Connection[Any], request_id: UUID) -> CommandInfo | None:
-    """Команда INITIAL_PLANNING по request_id из api_command (как Java
-    JpaCommandStore.findPlanningRequest)."""
+# Признак «подтверждённого» маршрута Java (ConfirmedRouteSql): активен И по его
+# plan_version есть событие PLAN_ACTIVATED.
+_ACTIVE_ROUTES_SQL = """
+    select r.id, r.courier_id, r.plan_version, s.sequence, s.type, s.order_id,
+           s.office_id, s.arrival_eta, s.departure_eta,
+           s.distance_from_prev_m, s.window_violation_s
+    from route r
+    join route_stop s on s.route_id = r.id
+    where r.plan_date = %s and r.is_active
+      and exists (select 1 from business_event e
+                  where e.type = 'PLAN_ACTIVATED'
+                    and e.service_date = r.plan_date
+                    and e.payload ->> 'plan_version' = r.plan_version::text)
+    order by r.courier_id, s.sequence
+"""
+
+
+def read_active_routes(conn: Connection[Any],
+                       scope_date: date) -> list[ActiveRoute]:
+    """Подтверждённые активные маршруты дня без своей транзакции.
+
+    Вызывается и из load_active_plan (срез для API), и из write_plan (сверка
+    под advisory lock) — поэтому транзакцию открывает вызывающий код.
+    """
+    seen: dict[UUID, tuple[tuple[UUID, int], list[RouteStop]]] = {}
+    for r in conn.execute(_ACTIVE_ROUTES_SQL, (scope_date,)).fetchall():
+        route_id: UUID = r[0]
+        _, stops = seen.setdefault(route_id, ((r[1], int(r[2])), []))
+        stops.append(RouteStop(
+            sequence=r[3], type=StopType(r[4]), order_id=r[5], office_id=r[6],
+            arrival_eta=_local(r[7]), departure_eta=_local(r[8]),
+            distance_from_prev_m=r[9], window_violation_s=r[10],
+        ))
+    return [
+        ActiveRoute(route_id=route_id, courier_id=courier_id,
+                    plan_version=plan_version, stops=stops)
+        for route_id, ((courier_id, plan_version), stops) in seen.items()
+    ]
+
+
+def load_scenario_context(conn: Connection[Any]) -> ScenarioContext:
+    """Дата дня и скорость из scenario_state для /reassign.
+
+    Java ReassignmentClient.Request не передаёт scope/config: дата берётся из
+    сценария, скорость — из config.speed_kmh (как InitialPlanningOperation).
+    """
+    with _read_tx(conn, repeatable=True):
+        rows = conn.execute(
+            """select scenario_id, service_date, config
+               from scenario_state""").fetchall()
+    if len(rows) != 1:
+        raise SnapshotError(
+            "CONFLICT", "в scenario_state должна быть ровно одна строка")
+    scenario_id, service_date, config = rows[0]
+    raw_speed = config.get("speed_kmh") if isinstance(config, dict) else None
+    if (isinstance(raw_speed, bool)
+            or not isinstance(raw_speed, (int, float))
+            or not math.isfinite(raw_speed)
+            or not 0 < raw_speed <= 120):
+        raise SnapshotError(
+            "VALIDATION_ERROR",
+            "в scenario_state.config.speed_kmh нет числа 0 < speed <= 120")
+    return ScenarioContext(scenario_id=scenario_id,
+                           service_date=service_date,
+                           speed_kmh=float(raw_speed))
+
+
+def load_active_plan(conn: Connection[Any],
+                     scope_date: date) -> list[ActiveRoute]:
+    """Активные маршруты дня одним согласованным срезом (для /reassign)."""
+    with _read_tx(conn, repeatable=True):
+        return read_active_routes(conn, scope_date)
+
+
+def find_command(conn: Connection[Any], request_id: UUID,
+                 command_type: str = "INITIAL_PLANNING") -> CommandInfo | None:
+    """Команда расчёта по request_id из api_command (как Java
+    JpaCommandStore.findPlanningRequest); для /reassign тип — имя события
+    (MANUAL_REASSIGN, COURIER_DELAYED и т. д., см. ReassignmentOperations)."""
     with _read_tx(conn, repeatable=False):
         row = conn.execute(
             """select id, status,
@@ -228,9 +348,9 @@ def find_command(conn: Connection[Any], request_id: UUID) -> CommandInfo | None:
                       request#>>'{execution,lease_until}',
                       request#>'{resolved,order_versions}'
                from api_command
-               where type = 'INITIAL_PLANNING'
+               where type = %s
                  and request#>>'{resolved,calculation,request_id}' = %s""",
-            (str(request_id),),
+            (command_type, str(request_id)),
         ).fetchone()
     if row is None:
         return None
@@ -249,7 +369,7 @@ def find_stored_plan(conn: Connection[Any],
     """Уже сохранённый расчёт по request_id — для идемпотентного ответа."""
     with _read_tx(conn, repeatable=False):
         run = conn.execute(
-            "select plan_version, metrics from planning_run "
+            "select plan_version, metrics, run_type from planning_run "
             "where request_id = %s",
             (request_id,),
         ).fetchone()
@@ -262,6 +382,13 @@ def find_stored_plan(conn: Connection[Any],
             "select count(*) from route where plan_version = %s",
             (plan_version,),
         ).fetchone() or (0,))[0]
+        changed_couriers = [
+            row[0] for row in conn.execute(
+                """select distinct courier_id from route
+                   where plan_version = %s order by courier_id""",
+                (plan_version,),
+            ).fetchall()
+        ]
         decisions = conn.execute(
             """select order_id, courier_id, reason_code, reason_text
                from assignment where plan_version = %s order by order_id""",
@@ -277,4 +404,6 @@ def find_stored_plan(conn: Connection[Any],
         routes_count=int(routes_count),
         assignments_count=len(decisions),
         unassigned=unassigned,
+        run_type=str(run[2]),
+        changed_couriers=changed_couriers,
     )

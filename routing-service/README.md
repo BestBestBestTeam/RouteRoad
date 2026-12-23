@@ -8,9 +8,8 @@
 Два алгоритма на одной модели: `greedy` (дешёвая вставка заявка за заявкой)
 и `ortools` (VRPTW через OR-Tools RoutingModel). Числа обоих пересчитывает
 общий код (`app/core/common.py`), поэтому остановки, ETA, расстояния и
-нарушения окон сходятся с валидатором. Контракт модели и правил —
-[docs/contract-python.md](docs/contract-python.md).
-Общие документы проекта находятся в корне. Границы Java и Python описаны в
+нарушения окон сходятся с валидатором. Модель, правила расчёта и коды причин описаны в
+общих документах проекта в корне репозитория. Границы Java и Python — в
 [docs/backend-python.md](../docs/backend-python.md), актуальный HTTP-контракт браузера и Java —
 в [docs/backend-frontend.md](../docs/backend-frontend.md).
 
@@ -321,7 +320,7 @@ down` останавливает его наравне с остальными, 
 | --- | --- | --- |
 | `ROUTEROAD_MATRIX` | `haversine` | `haversine` — прямая формула, `osrm` — реальные дороги |
 | `ROUTEROAD_OSRM_URL` | `http://osrm:5000` | адрес OSRM; внутри compose так и есть, локально и в `pytest -m osrm` — `http://localhost:5000` |
-| `ROUTEROAD_OSRM_TIMEOUT_S` | `10` | таймаут одного запроса `/table`; в контейнере действует, только если добавить переменную в блок `routing` в `compose.yaml` |
+| `ROUTEROAD_OSRM_TIMEOUT_S` | `10` | таймаут запроса `/table` или `/route`, секунды |
 | `OSRM_PORT` | `5000` | порт OSRM на хосте (слушает только `127.0.0.1`) |
 
 Запуск всей системы с дорогами (профиль `osrm` плюс та же переменная в `.env`
@@ -339,6 +338,16 @@ ROUTEROAD_MATRIX=osrm docker compose --profile osrm up -d --build
 до расчёта, дальше из неё только читают — солвер, `validate_solution` и
 `check_plan` видят одни и те же числа и в OSRM повторно не ходят. Точек больше
 500 (лимит `--max-table-size`) — таблица собирается блоками 250×250.
+
+После проверки решения `app/osrm/geometry.py` запрашивает у того же OSRM
+`/route/v1/driving` с `geometries=geojson&overview=full&continue_straight=false`.
+Остановки идут в порядке решения, включая заезды в офис. Для маршрута от двух
+до 100 остановок нужен один запрос, более длинные разбиваются на части
+с общей граничной остановкой. ETA и метрики остаются из матрицы.
+Геометрия записывается вместе с планом по [контракту БД](../docs/backend-python.md#route--маршрут-представителя-на-день).
+Перед запуском новой версии расчётчика примените миграцию V6 при старте Java.
+Чтения карты и расписания не вызывают OSRM. Если линия не получена или повреждена,
+`/assign` возвращает `503 UNAVAILABLE` до записи плана.
 
 Правила, о которых стоит помнить при чтении логов и метрик:
 
@@ -461,7 +470,8 @@ app/db/
     plan_check.py      — проверка решения правилами Java до записи
     writing.py         — транзакция записи плана (advisory lock, guards)
 app/osrm/
-    client.py          — HTTP /table: блоки по 500 точек, повторы, OsrmUnavailable
+    client.py          — HTTP /table и /route, блоки, повторы, OsrmUnavailable
+    geometry.py        — геометрия маршрутов проверенного решения
     matrix.py          — OsrmMatrix (TravelTimeMatrix): округление, null-пары, привязки
 app/logging_setup.py   — логи app.* (ROUTEROAD_LOG_LEVEL) и фильтр upgrade-шума
 app/callback.py        — POST /plans/ready на Java (повторы, режимы)
@@ -471,10 +481,10 @@ app/api/
 benchmarks/
     run.py             — бенчмарк: сетка прогонов, runs.csv, summary.md
 docs/
-    contract-python.md — контракт ядра (модель, правила, reason codes)
-    contract-api.md    — снимок контракта API для разработки ядра
-    assign-request.md  — AssignRequest/AssignResponse между Java и расчётчиком
     e2e-check.md       — сквозная проверка Java + PostgreSQL + Python для команды
+Контракты (модель, таблицы, правила расчёта, коды причин, HTTP-ручки) лежат в
+корневом [`../docs/`](../docs): backend-python.md, backend-frontend.md,
+status-sync.md, decisions.md.
 scripts/
     demo.py            — демо обоих алгоритмов в консоли
     scenario_stats.py  — статистика сложности случайных сценариев

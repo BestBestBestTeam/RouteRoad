@@ -50,7 +50,7 @@ class CourierScheduleServiceTests {
     private OrderReader.ScheduledOrder order(ServiceOrderStatus status, boolean refused, boolean dayRefused) {
         return new OrderReader.ScheduledOrder(new OrderView(UUID.randomUUID(), "1", "Client", "Address", null, "Card",
                 55, 82, NOW, NOW.plusSeconds(3600), 600, status, DATE, 1L, status, null, List.of("REASSIGN")),
-                new OrderReader.ActionContext(refused, dayRefused, false));
+                new OrderReader.ActionContext(refused, dayRefused, false, false));
     }
 
     @Test void foreignCourierIsDeniedBeforeReadingAnyScheduleOrScenarioData() {

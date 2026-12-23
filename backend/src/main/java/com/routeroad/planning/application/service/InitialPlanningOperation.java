@@ -83,7 +83,7 @@ public class InitialPlanningOperation implements CommandHandler {
     }
 
     @Override
-    public Map<String, Object> resolve(LogicalCommand command, Clock clock) {
+    public Map<String, Object> resolve(LogicalCommand command, Clock clock, Actor actor) {
         var state = scenarios.findCurrent().orElseThrow();
         var date = LocalDate.parse(command.parameters().get("date").toString());
         var algorithm = command.parameters().get("algorithm").toString();

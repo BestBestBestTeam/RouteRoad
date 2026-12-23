@@ -85,15 +85,7 @@ public class BusinessCommandService {
                     var existing = store.find(actorId, key);
                     if (existing.isPresent()) {
                         var c = existing.get();
-                        if (!c.requestHash().equals(hash)
-                                || !documents
-                                        .tree(documents.section(c.request(), "logical"))
-                                        .equals(documents.tree(logical))) {
-                            throw new CommandException(
-                                    409,
-                                    "IDEMPOTENCY_KEY_REUSED",
-                                    "Ключ уже использован для другой команды");
-                        }
+                        checkReplay(c, hash, logical);
                         handler(c.type()).authorize(actor);
                         return new OperationAccepted(c.id(), savedClock(c));
                     }
@@ -104,7 +96,7 @@ public class BusinessCommandService {
                     }
                     var handler = handler(input.type());
                     handler.authorize(actor);
-                    var resolved = handler.resolve(input, context.clock());
+                    var resolved = handler.resolve(input, context.clock(), actor);
 
                     var execution = new LinkedHashMap<String, Object>();
                     execution.put("accepted_clock", documents.object(context.clock()));
@@ -128,6 +120,195 @@ public class BusinessCommandService {
                                     context.clock().now());
                     store.save(c);
                     return new OperationAccepted(c.id(), context.clock());
+                });
+    }
+
+    private void checkReplay(CommandRecord c, String hash, Map<String, Object> logical) {
+        if (!c.requestHash().equals(hash)
+                || !documents
+                        .tree(documents.section(c.request(), "logical"))
+                        .equals(documents.tree(logical))) {
+            throw new CommandException(
+                    409, "IDEMPOTENCY_KEY_REUSED", "Ключ уже использован для другой команды");
+        }
+    }
+
+    @FunctionalInterface
+    public interface ImmediateAction {
+        Object apply(Actor actor, Clock clock, UUID commandId);
+    }
+
+    /** Отказ валидации — данные решения; исключение writer по-прежнему откатывает транзакцию. */
+    public record ImmediateDecision(Object result, CommandException rejection) {
+        public static ImmediateDecision applied(Object result) {
+            return new ImmediateDecision(result, null);
+        }
+
+        public static ImmediateDecision rejected(CommandException error) {
+            return new ImmediateDecision(null, error);
+        }
+    }
+
+    public record ImmediateOutcome(
+            tools.jackson.databind.JsonNode result,
+            tools.jackson.databind.JsonNode error,
+            boolean duplicate,
+            Clock clock) {}
+
+    @FunctionalInterface
+    public interface DecidingAction {
+        ImmediateDecision apply(Actor actor, Clock clock, UUID commandId);
+    }
+
+    /** Короткая команда и её квитанция фиксируются в одной транзакции, без передачи worker. */
+    public tools.jackson.databind.JsonNode immediate(
+            UUID actorId, UUID key, LogicalCommand input, ImmediateAction action) {
+        var outcome =
+                immediateDecision(
+                        actorId,
+                        key,
+                        input,
+                        (actor, clock, commandId) ->
+                                ImmediateDecision.applied(action.apply(actor, clock, commandId)));
+        return immediateResponse(outcome, input.type());
+    }
+
+    public tools.jackson.databind.JsonNode immediateResponse(
+            ImmediateOutcome outcome, String type) {
+        if (outcome.error() != null) {
+            var error = outcome.error();
+            throw new CommandException(
+                    409,
+                    error.path("code").asString(),
+                    error.path("message").asString(),
+                    documents.object(error.path("details")));
+        }
+        if (outcome.duplicate() && type.equals("ORDER_STATUS")) {
+            var result = documents.object(outcome.result());
+            result.put("result", "DUPLICATE");
+            return documents.tree(result);
+        }
+        return outcome.result();
+    }
+
+    /** Общая квитанция онлайн-статуса и sync: FAILED также терминален и идемпотентен. */
+    public ImmediateOutcome immediateDecision(
+            UUID actorId, UUID key, LogicalCommand input, DecidingAction action) {
+        var receivedAt = realClock.instant();
+        return transaction(
+                () -> {
+                    guard.lock();
+                    var actor = actor(actorId);
+                    if (actor.role() != Actor.Role.REPRESENTATIVE) {
+                        throw new CommandException(
+                                403, "FORBIDDEN", "Действие доступно представителю");
+                    }
+                    var logical = hasher.logical(input);
+                    var hash = hasher.hash(logical);
+                    var saved = store.find(actorId, key);
+                    if (saved.isPresent()) {
+                        var c = saved.get();
+                        checkReplay(c, hash, logical);
+                        if (!c.terminal()) {
+                            throw new CommandException(
+                                    503,
+                                    "TEMPORARY_UNAVAILABLE",
+                                    "Предыдущее действие ещё выполняется");
+                        }
+                        return new ImmediateOutcome(c.result(), c.error(), true, savedClock(c));
+                    }
+                    var clock =
+                            scenario.get(null).orElseThrow(BusinessCommandService::reset).clock();
+                    if (!clock.scenarioId().equals(input.scenarioId())) {
+                        throw reset();
+                    }
+                    var id = UUID.randomUUID();
+                    var decision = action.apply(actor, clock, id);
+                    var result =
+                            decision.rejection() == null ? documents.tree(decision.result()) : null;
+                    var error =
+                            decision.rejection() == null
+                                    ? null
+                                    : documents.tree(
+                                            Map.of(
+                                                    "code",
+                                                    decision.rejection().code(),
+                                                    "message",
+                                                    decision.rejection().getMessage(),
+                                                    "details",
+                                                    decision.rejection().details()));
+                    store.save(
+                            new CommandRecord(
+                                    id,
+                                    input.scenarioId(),
+                                    actorId,
+                                    key,
+                                    input.type(),
+                                    hash,
+                                    Map.of(
+                                            "logical",
+                                            logical,
+                                            "execution",
+                                            Map.of(
+                                                    "response_clock",
+                                                    documents.object(clock),
+                                                    "received_at",
+                                                    receivedAt.toString(),
+                                                    "recorded_at",
+                                                    realClock.instant().toString())),
+                                    error == null
+                                            ? ApiCommandStatus.SUCCEEDED
+                                            : ApiCommandStatus.FAILED,
+                                    result,
+                                    error,
+                                    clock.now(),
+                                    clock.now()));
+                    return new ImmediateOutcome(result, error, false, clock);
+                });
+    }
+
+    /** Пакет не имеет собственного ключа: проверяются ключи его отдельных логических действий. */
+    public record BatchContext(Clock clock, Map<UUID, CommandRecord> known) {}
+
+    public BatchContext checkRepresentativeBatch(
+            UUID actorId,
+            UUID generation,
+            Map<UUID, LogicalCommand> actions,
+            Set<UUID> dependencies) {
+        return transaction(
+                () -> {
+                    guard.lock();
+                    var actor = actor(actorId);
+                    if (actor.role() != Actor.Role.REPRESENTATIVE) {
+                        throw new CommandException(
+                                403, "FORBIDDEN", "Действие доступно представителю");
+                    }
+                    var known = new LinkedHashMap<UUID, CommandRecord>();
+                    actions.forEach(
+                            (key, action) ->
+                                    store.find(actorId, key)
+                                            .ifPresent(
+                                                    saved -> {
+                                                        var logical = hasher.logical(action);
+                                                        checkReplay(
+                                                                saved,
+                                                                hasher.hash(logical),
+                                                                logical);
+                                                        known.put(key, saved);
+                                                    }));
+                    dependencies.forEach(
+                            key -> {
+                                if (!known.containsKey(key)) {
+                                    store.find(actorId, key)
+                                            .ifPresent(saved -> known.put(key, saved));
+                                }
+                            });
+                    var current =
+                            scenario.get(null).orElseThrow(BusinessCommandService::reset).clock();
+                    if (!current.scenarioId().equals(generation)) {
+                        throw reset();
+                    }
+                    return new BatchContext(current, Map.copyOf(known));
                 });
     }
 

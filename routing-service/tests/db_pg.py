@@ -166,26 +166,41 @@ def load_scenario(conn: psycopg.Connection, scenario, scenario_id: UUID,
              f"NO-{index:04d}", order.address, order.district,
              order.product),
         )
+    config = scenario.config
     conn.execute(
         """insert into scenario_state (scenario_id, seed, config,
                service_date, model_anchor_at, real_anchor_at, speed,
                revision)
-           values (%s, %s, '{}'::jsonb, %s, %s, %s, %s, 0)""",
-        (scenario_id, scenario.seed, scenario.date, NOW,
-         datetime.now(timezone.utc), scenario.config.speed_kmh),
+           values (%s, %s, %s::jsonb, %s, %s, %s, %s, 0)""",
+        (scenario_id, scenario.seed, Jsonb({
+            "n_orders": config.n_orders,
+            "n_couriers": config.n_couriers,
+            "window_width": config.window_width,
+            "n_offices": config.n_offices,
+            "speed_kmh": config.speed_kmh,
+            "point_source": config.point_source,
+        }), scenario.date, NOW, datetime.now(timezone.utc), config.speed_kmh),
     )
 
 
 def business_event(conn: psycopg.Connection, type_name: str,
                    service_date: date, *, order_id: UUID | None = None,
-                   courier_id: UUID | None = None) -> None:
+                   courier_id: UUID | None = None,
+                   payload: dict[str, Any] | None = None,
+                   actor_id: UUID | None = None) -> None:
+    """Событие бизнес-журнала. PLAN_ACTIVATED требует activation_seq — для
+    него есть activate_plan."""
+    columns = ("id, type, service_date, order_id, courier_id, actor_id, "
+               "occurred_at, created_at, reason, payload")
+    values = ("%s, %s, %s, %s, %s, %s, %s, %s, 'тест', %s::jsonb")
+    if type_name == "PLAN_ACTIVATED":
+        columns += ", activation_seq"
+        values += ", nextval('business_event_activation_seq')"
     conn.execute(
-        """insert into business_event (id, type, service_date, order_id,
-               courier_id, actor_id, occurred_at, created_at, reason,
-               payload)
-           values (%s, %s, %s, %s, %s, null, %s, %s, 'тест', '{}'::jsonb)""",
-        (uuid4(), type_name, service_date, order_id, courier_id,
-         datetime.now(timezone.utc), datetime.now(timezone.utc)),
+        f"insert into business_event ({columns}) values ({values})",
+        (uuid4(), type_name, service_date, order_id, courier_id, actor_id,
+         datetime.now(timezone.utc), datetime.now(timezone.utc),
+         Jsonb(payload or {})),
     )
 
 
@@ -200,41 +215,51 @@ def insert_command(
     status: str = "RUNNING", algorithm: str = "greedy", now: datetime = NOW,
     plan_date: date = PLAN_DATE, speed_kmh: float = 30.0,
     window_mode: str = "soft", role: str = "DISPATCHER", enabled: bool = True,
-    actor_id: UUID | None = None,
+    actor_id: UUID | None = None, courier_id: UUID | None = None,
+    command_type: str = "INITIAL_PLANNING",
+    event: dict[str, Any] | None = None,
 ) -> UUID:
-    """Команда INITIAL_PLANNING как пишет Java: снимок и полномочия в request.
+    """Команда как пишет Java: снимок и полномочия в request jsonb.
 
-    resolved.calculation — весь AssignRequest (InitialPlanningOperation.resolve),
-    а автор команды — активный пользователь с ролью DISPATCHER (то же требует
-    Java в authorize). Writer сверяет с этим тело запроса, поколение сценария и
+    resolved.calculation — весь запрос (InitialPlanningOperation.resolve), а
+    автор — активный пользователь с ролью DISPATCHER (то же требует Java в
+    authorize). Writer сверяет с этим тело запроса, поколение сценария и
     полномочия автора (P02/P03), поэтому фикстура обязана нести и расчёт, и
     автора: команда без них отдала бы тестам то, что в реальности отказало бы.
 
-    Значения по умолчанию совпадают с телом, которое шлют db-тесты
-    (greedy, NOW, PLAN_DATE, 30.0, soft) — повтор того же запроса проходит
-    сверку, а намеренно ломают её сами тесты.
+    Значения по умолчанию совпадают с телом, которое шлют db-тесты (greedy,
+    NOW, PLAN_DATE, 30.0, soft) — повтор того же запроса проходит сверку, а
+    намеренно ломают её сами тесты. Для /reassign command_type — имя типа
+    события (ReassignmentOperations.type()), а calculation, как у Java-main,
+    состоит только из request_id, now, algorithm и event — без scope/config.
 
-    Актор создаётся сам (роль и включённость — из параметров); если передан
-    actor_id, считается, что пользователя созывал вызывающий код.
+    Актор создаётся сам (роль, включённость и courier_id — из параметров;
+    CHECK app_user_role_courier_check требует courier_id у REPRESENTATIVE и
+    NULL у DISPATCHER); если передан actor_id, считается, что пользователя
+    создал вызывающий код.
     """
     if actor_id is None:
         actor_id = uuid4()
         conn.execute(
             """insert into app_user (id, login, password_hash, name, role,
-                   enabled)
-               values (%s, %s, 'test-only-hash', 'Test dispatcher', %s, %s)""",
-            (actor_id, f"dispatcher-{actor_id}", role, enabled),
+                   courier_id, enabled)
+               values (%s, %s, 'test-only-hash', 'Test actor', %s, %s, %s)""",
+            (actor_id, f"actor-{actor_id}", role, courier_id, enabled),
         )
+    calculation: dict[str, Any] = {
+        "request_id": str(request_id),
+        "now": now.isoformat(),
+        "algorithm": algorithm,
+    }
+    if command_type == "INITIAL_PLANNING":
+        calculation["scope"] = {"date": str(plan_date)}
+        calculation["config"] = {"speed_kmh": speed_kmh,
+                                 "window_mode": window_mode}
+    if event is not None:
+        calculation["event"] = event
     request_doc = {
         "resolved": {
-            "calculation": {
-                "request_id": str(request_id),
-                "now": now.isoformat(),
-                "algorithm": algorithm,
-                "scope": {"date": str(plan_date)},
-                "config": {"speed_kmh": speed_kmh,
-                           "window_mode": window_mode},
-            },
+            "calculation": calculation,
             "calculation_attempt": 1,
             "order_versions": {str(oid): str(version)
                                for oid, version in order_versions.items()},
@@ -248,12 +273,29 @@ def insert_command(
         """insert into api_command (id, scenario_id, actor_id,
                idempotency_key, type, request_hash, request, status,
                created_at, updated_at)
-           values (%s, %s, %s, %s, 'INITIAL_PLANNING', 'hash', %s::jsonb,
-                   %s, %s, %s)""",
-        (uuid4(), scenario_id, actor_id, uuid4(), Jsonb(request_doc), status,
+           values (%s, %s, %s, %s, %s, 'hash', %s::jsonb, %s, %s, %s)""",
+        (uuid4(), scenario_id, actor_id, uuid4(), command_type,
+         Jsonb(request_doc), status,
          datetime.now(timezone.utc), datetime.now(timezone.utc)),
     )
     return actor_id
+
+
+def set_order_status(conn: psycopg.Connection, order_id: UUID,
+                     status: str) -> None:
+    """Статус заявки как после действий Java: статус, версия не трогаем."""
+    conn.execute("update service_order set status = %s where id = %s",
+                 (status, order_id))
+
+
+def activate_plan(conn: psycopg.Connection, plan_version: int,
+                  service_date: date = PLAN_DATE) -> None:
+    """План подтверждён Java: маршруты активны, есть событие PLAN_ACTIVATED
+    с payload.plan_version — только при нём считаем их активными."""
+    conn.execute("update route set is_active = true where plan_version = %s",
+                 (plan_version,))
+    business_event(conn, "PLAN_ACTIVATED", service_date,
+                   payload={"plan_version": str(plan_version)})
 
 
 @contextmanager

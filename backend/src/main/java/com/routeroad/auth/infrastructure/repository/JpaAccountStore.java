@@ -72,6 +72,7 @@ public class JpaAccountStore implements AccountStore {
                     AccountException.Kind.UNAUTHENTICATED, "Требуется вход в систему");
         }
         user.rename(name);
+        renameLinkedCourier(user.getCourierId(), name);
         return view(user);
     }
 
@@ -79,15 +80,12 @@ public class JpaAccountStore implements AccountStore {
     public Account create(
             String login, String passwordHash, String name, AppUserRole role, UUID courierId) {
         try {
-            return view(
+            var user =
                     users.saveAndFlush(
                             new AppUserEntity(
-                                    UUID.randomUUID(),
-                                    login,
-                                    passwordHash,
-                                    name,
-                                    role,
-                                    courierId)));
+                                    UUID.randomUUID(), login, passwordHash, name, role, courierId));
+            renameLinkedCourier(courierId, name);
+            return view(user);
         } catch (DataIntegrityViolationException exception) {
             // Конфликтом регистрации считаются нарушения только двух ограничений уникальности
             // аккаунта.
@@ -104,6 +102,21 @@ public class JpaAccountStore implements AccountStore {
             }
             throw exception;
         }
+    }
+
+    private void renameLinkedCourier(UUID courierId, String name) {
+        if (courierId == null) {
+            return;
+        }
+
+        var courier =
+                couriers.findById(courierId)
+                        .orElseThrow(
+                                () ->
+                                        new AccountException(
+                                                AccountException.Kind.NOT_FOUND,
+                                                "Представитель не найден"));
+        courier.rename(name);
     }
 
     private Account view(AppUserEntity user) {

@@ -29,11 +29,15 @@ public class ScenarioClockQuery {
             LocalDate date, LocalDate scenarioDate, Clock clock, Map<String, Object> config) {}
 
     public Optional<Context> get(LocalDate requestedDate) {
+        return getAt(requestedDate, realClock.instant());
+    }
+
+    /** Смена скорости использует один реальный момент для вычисления времени и обоих якорей. */
+    public Optional<Context> getAt(LocalDate requestedDate, java.time.Instant realAt) {
         return reader.findCurrent()
                 .map(
                         state -> {
-                            var elapsed =
-                                    Duration.between(state.realAnchorAt(), realClock.instant());
+                            var elapsed = Duration.between(state.realAnchorAt(), realAt);
                             var seconds =
                                     BigDecimal.valueOf(elapsed.getSeconds())
                                             .add(BigDecimal.valueOf(elapsed.getNano(), 9));

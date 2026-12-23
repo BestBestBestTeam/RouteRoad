@@ -1,9 +1,10 @@
 """Регрессии P01–P03 для совместного запуска с Java.
 
-Известные дефекты явно помечены strict xfail: зелёный основной набор не означает,
-что эти гарантии реализованы. Для воспроизведения: pytest -m db --runxfail
-tests/test_assign_integration_guards.py. Каждая БД создаётся fixture в отдельном
-временном PostgreSQL-контейнере; постоянный routeroad не используется.
+P01 (аренда по clock_timestamp после барьера), P02 (повтор сверяется с
+resolved.calculation) и P03 (поколение сценария и полномочия автора команды)
+реализованы в app/db/writing.py — маркеры xfail сняты. Каждая БД создаётся
+fixture в отдельном временном PostgreSQL-контейнере; постоянный routeroad не
+используется.
 """
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta, timezone

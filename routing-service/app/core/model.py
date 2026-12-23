@@ -96,6 +96,13 @@ LongVersion = Annotated[
 ]
 
 
+# Статусы service_order для частичного перераспределения (/reassign):
+# посещённые и начатые встречи переносятся дословно, остальное пересобирается
+# (docs/backend-python.md, «Что берёт расчёт»).
+FROZEN_STATUSES = frozenset({"COMPLETED", "IN_PROGRESS"})
+REASSIGNABLE_STATUSES = frozenset({"ASSIGNED", "EN_ROUTE", "ARRIVED"})
+
+
 class LatLng(BaseModel):
     lat: float = Field(ge=-90.0, le=90.0)
     lon: float = Field(ge=-180.0, le=180.0)
@@ -170,6 +177,10 @@ class Problem(BaseModel):
     # Пары (order_id, courier_id) после ORDER_REFUSED: этому представителю
     # эту заявку назначать нельзя (contract-python.md, раздел 8).
     excluded_pairs: list[tuple[UUID, UUID]] = Field(default_factory=list)
+    # Для /reassign: активные маршруты дня и статусы заявок. Пусты для
+    # /assign — расчёт ведёт себя ровно как до перераспределения.
+    active_routes: list[ActiveRoute] = Field(default_factory=list)
+    order_statuses: dict[UUID, str] = Field(default_factory=dict)
 
     @model_validator(mode="after")
     def _references_are_valid(self) -> "Problem":
@@ -192,6 +203,18 @@ class Problem(BaseModel):
         for order_id, courier_id in self.excluded_pairs:
             if order_id not in order_ids or courier_id not in courier_ids:
                 raise ValueError("excluded_pairs must reference known order and courier")
+        routed: set[UUID] = set()
+        for active in self.active_routes:
+            if active.courier_id not in courier_ids:
+                raise ValueError(
+                    f"active route {active.route_id} references unknown courier "
+                    f"{active.courier_id}"
+                )
+            if active.courier_id in routed:
+                raise ValueError(
+                    f"courier {active.courier_id} has more than one active route"
+                )
+            routed.add(active.courier_id)
         return self
 
 
@@ -236,6 +259,20 @@ class Route(BaseModel):
     @property
     def violated_windows(self) -> int:
         return sum(1 for stop in self.stops if stop.window_violation_s > 0)
+
+
+class ActiveRoute(BaseModel):
+    """Прочитанный из БД активный маршрут дня (route + route_stop).
+
+    /reassign пересобирает только хвост: офис и остановки заявок
+    COMPLETED/IN_PROGRESS копируются дословно, потому что их время уже
+    подтверждено прошлым активированным планом.
+    """
+
+    route_id: UUID
+    courier_id: UUID
+    plan_version: LongVersion
+    stops: list[RouteStop] = Field(min_length=1)
 
 
 class Assignment(BaseModel):

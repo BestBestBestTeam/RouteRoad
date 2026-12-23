@@ -1,10 +1,14 @@
 """POST /assign: расчёт и запись исходного плана дня.
 
-Порядок (docs/assign-request.md): сохранённый план по request_id уходит сразу;
+Порядок (контракт — docs/backend-python.md в корне репозитория, раздел
+`POST /assign`): сохранённый план по request_id уходит сразу;
 повтор того же request_id во время расчёта и третий параллельный расчёт —
 503 UNAVAILABLE; иначе снимок -> солвер -> validate_solution -> check_plan ->
 write_plan. Расчёт идёт вне транзакций и без соединения пула: соединение
 берётся только на чтение снимка и на короткую запись внутри write_plan.
+
+OR-Tools, не вернувший решение, пустой план не пишет: считаем greedy, в БД
+уходит фактический algorithm=GREEDY, в лог — WARNING, ответ всё равно 200.
 
 Ошибки — формат {"error": {"code", "message", "details"}} из app.api.main;
 STALE отдаётся кодом CONFLICT с details {"stale": true} (так согласовано с
@@ -19,6 +23,8 @@ import logging
 import os
 import threading
 import time
+from contextlib import nullcontext
+from dataclasses import replace
 from datetime import date, datetime
 from typing import Literal, Optional
 from uuid import UUID
@@ -33,7 +39,7 @@ from app.callback import (
     MODE_BEFORE_RESPONSE, CallbackSettings, send_plan_ready,
 )
 from app.core.greedy import GreedySolver
-from app.core.model import Problem
+from app.core.model import Algorithm, Problem, Solution
 from app.core.ortools_solver import OrToolsSolver
 from app.core.time_matrix import TravelTimeMatrix, matrix_for
 from app.core.validator import validate_solution
@@ -46,6 +52,7 @@ from app.db.writing import (
     ensure_replay_matches_command, write_plan,
 )
 from app.osrm.client import OsrmClient, OsrmUnavailable
+from app.osrm.geometry import route_coordinates
 from app.osrm.matrix import build_osrm_matrix, osrm_matrix_enabled
 
 router = APIRouter()
@@ -168,8 +175,8 @@ def _map_error(code: str, message: str,
         return _error(409, "CONFLICT", message, {"stale": True})
     if code == "UNAVAILABLE":
         return _error(503, "UNAVAILABLE", message)
-    if code == "VALIDATION":
-        return _error(400, "VALIDATION", message)
+    if code in ("VALIDATION", "VALIDATION_ERROR"):
+        return _error(400, "VALIDATION_ERROR", message)
     return _error(500, "INTERNAL_ERROR", "внутренняя ошибка сервера")
 
 
@@ -185,19 +192,11 @@ def _ortools_time_limit_s() -> int:
         return ORTOOLS_TIME_LIMIT_DEFAULT_S
 
 
-def _matrix_for(problem: Problem) -> TravelTimeMatrix:
-    """Матрица времени и расстояний: haversine (по умолчанию) или OSRM.
-
-    ROUTEROAD_MATRIX=osrm — таблица на все точки снимка, один раз на расчёт:
-    её же получают солвер и validate_solution (check_plan матрицу не читает и
-    в OSRM не ходит). OsrmMatrix строится и закрывает соединение до расчёта,
-    так что сеть во время солвера не дёргается вовсе. OsrmUnavailable наружу:
-    503, прямой формулой отказ OSRM не подменяется.
-    """
-    if not osrm_matrix_enabled():
+def _matrix_for(problem: Problem, client: OsrmClient | None) -> TravelTimeMatrix:
+    """Солвер и валидатор читают одну готовую матрицу без сетевых вызовов."""
+    if client is None:
         return matrix_for(problem)
-    with OsrmClient.from_env() as client:
-        matrix = build_osrm_matrix(problem, client)
+    matrix = build_osrm_matrix(problem, client)
     logger.info(
         "матрица osrm: %s запрос=%.2f с пар_без_пути=%d",
         matrix.snap_stats.summary(), matrix.request_time_s,
@@ -274,9 +273,15 @@ def _schedule_callback(
                                   sleep=callback_sleep)
 
 
-def _plan_request(body: AssignBody) -> PlanRequest:
+def _plan_request(body: AssignBody,
+                  actual_algorithm: str | None = None) -> PlanRequest:
     """PlanRequest из тела: config входит целиком — по нему сверяется
-    resolved.calculation команды (P02/P03)."""
+    resolved.calculation команды (P02/P03).
+
+    actual_algorithm — чем считали на самом деле, когда просили ortools, а
+    решения не было. algorithm при этом остаётся присланным: команда Java
+    описывает запрос, а не наш откат, и повтор должен проходить сверку.
+    """
     return PlanRequest(
         request_id=body.request_id,
         now=body.now,
@@ -284,7 +289,37 @@ def _plan_request(body: AssignBody) -> PlanRequest:
         plan_date=body.scope.date,
         speed_kmh=body.config.speed_kmh,
         window_mode=body.config.window_mode,
+        actual_algorithm=actual_algorithm,
     )
+
+
+def _solve(
+    body: AssignBody, problem: Problem, matrix: TravelTimeMatrix
+) -> tuple[Problem, Solution, str]:
+    """Решение и фактический алгоритм.
+
+    OR-Tools без решения (last_run_failed) — это не «всем заявкам нет места», а
+    «мы не успели»: решение с одним NO_CAPACITY записывать нельзя, поэтому
+    добираем greedy и пишем фактический GREEDY. Ответ при этом 200: план день
+    устраивает, просто не оптимальный. Снимок перекладывается под greedy —
+    check_plan сверяет алгоритм задачи, решения и запроса.
+    """
+    algorithm = body.algorithm
+    if algorithm == "ortools":
+        limit_s = _ortools_time_limit_s()
+        solver = OrToolsSolver(time_limit_s=limit_s)
+        solution = solver.solve(problem, matrix)
+        if solver.last_run_failed:
+            logger.warning(
+                "/assign: request_id=%s OR-Tools не вернул решение "
+                "(лимит %d с, заявок %d); пересчитываем greedy",
+                body.request_id, limit_s, len(problem.orders),
+            )
+            algorithm = "greedy"
+    if algorithm == "greedy":
+        problem = problem.model_copy(update={"algorithm": Algorithm.GREEDY})
+        solution = GreedySolver().solve(problem, matrix)
+    return problem, solution, algorithm
 
 
 def _compute_and_write(
@@ -299,38 +334,38 @@ def _compute_and_write(
                                  body.algorithm, body.config.speed_kmh)
 
     problem = snapshot.problem
-    # Одна матрица на весь расчёт: её же видят солвер и validate_solution.
-    matrix = _matrix_for(problem)
-    if body.algorithm == "ortools":
-        solution = OrToolsSolver(
-            time_limit_s=_ortools_time_limit_s()).solve(problem, matrix)
-    else:
-        solution = GreedySolver().solve(problem, matrix)
-
-    violations = validate_solution(problem, solution, matrix)
-    if violations:
-        # Подробности — только в лог, наружу 500 без деталей.
-        logger.error(
-            "validate_solution: %d нарушений: %s", len(violations),
-            [f"{v.code}: {v.message}" for v in violations[:10]],
-        )
-        raise InvalidSolution("решение не прошло validate_solution")
-
-    # Проверка правил Java до записи: не прошло — 500, БД не тронута.
-    check_plan(snapshot, solution, body.now, body.algorithm)
+    with (OsrmClient.from_env() if osrm_matrix_enabled() else nullcontext()) as client:
+        matrix = _matrix_for(problem, client)
+        problem, solution, algorithm = _solve(body, problem, matrix)
+        if algorithm != snapshot.problem.algorithm.value:
+            # Снимок перекладываем под фактический алгоритм — под ним и проверяем.
+            snapshot = replace(snapshot, problem=problem)
+        violations = validate_solution(problem, solution, matrix)
+        if violations:
+            # Подробности — только в лог, наружу 500 без деталей.
+            logger.error(
+                "validate_solution: %d нарушений: %s", len(violations),
+                [f"{v.code}: {v.message}" for v in violations[:10]],
+            )
+            raise InvalidSolution("решение не прошло validate_solution")
+        # Проверка правил Java до записи: не прошло — 500, БД не тронута.
+        check_plan(snapshot, solution, body.now, algorithm)
+        lines = route_coordinates(problem, solution, client) if client else {}
     result = write_plan(
         pool,
-        _plan_request(body),
+        _plan_request(body, actual_algorithm=algorithm),
         PlanHeaders(scenario_id=scenario_id,
                     execution_token=execution_token),
         snapshot,
         solution,
+        road_coordinates=lines,
     )
     # request_id — UUID расчёта, не секрет; заголовки и секреты в лог не идут.
+    # algorithm — фактический: при откате от ortools видно, чем считали.
     logger.info(
         "/assign: request_id=%s algorithm=%s orders=%d solve_time_ms=%s "
         "plan_version=%s routes=%d assignments=%d unassigned=%d",
-        body.request_id, body.algorithm, len(problem.orders),
+        body.request_id, algorithm, len(problem.orders),
         result.metrics.get("solve_time_ms"), result.plan_version,
         result.routes_written, result.assignments_written,
         len(result.unassigned),

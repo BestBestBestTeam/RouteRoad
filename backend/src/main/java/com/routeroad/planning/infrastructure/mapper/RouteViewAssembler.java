@@ -60,6 +60,9 @@ public class RouteViewAssembler {
         if (missingLiveStop) {
             throw new InvalidScheduleException();
         }
+        var road = route.getRoadCoordinates();
+        boolean useRoad = coordinates.size() >= 2 && road != null && road.size() >= 2;
+        var line = useRoad ? road : coordinates;
         return new RouteView(
                 route.getId(),
                 route.getCourierId(),
@@ -84,10 +87,8 @@ public class RouteViewAssembler {
                                                 s.getDistanceFromPrevM(),
                                                 s.getWindowViolationS()))
                         .toList(),
-                coordinates.size() < 2
-                        ? null
-                        : new RouteView.Geometry("LineString", List.copyOf(coordinates)),
-                "straight");
+                line.size() < 2 ? null : new RouteView.Geometry("LineString", List.copyOf(line)),
+                useRoad ? "road" : "straight");
     }
 
     private static void addCoordinate(List<List<Double>> coordinates, Double lon, Double lat) {

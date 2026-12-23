@@ -4,6 +4,7 @@ import {
   detailsSchema,
   statusResultSchema,
   refusalResultSchema,
+  delayResultSchema,
 } from '../dto';
 import { queryString, request } from '../http';
 import { readWithClock, mapPage, buildPageParams } from '../read';
@@ -66,13 +67,16 @@ export const ordersApi = {
   },
 
   /** Форма вводит минуты, контракт принимает секунды. */
-  reportDelay: (visit: Visit, minutes: number, command: ApiCommand, signal?: AbortSignal) =>
-    startOperation(
+  reportDelay: async (visit: Visit, minutes: number, command: ApiCommand, signal?: AbortSignal) => {
+    const operation = await startOperation(
       `/orders/${visit.id}/delay`,
       { delay_s: minutes * 60, occurred_at: command.occurredAt, base_version: visit.version },
       command,
       signal,
-    ),
+    );
+
+    return { ...operation, result: delayResultSchema.parse(operation.result) };
+  },
 
   /** Отказ от одной заявки сохраняет доступность для остальных встреч. */
   refuseVisit: (visit: Visit, reason: string, command: ApiCommand, signal?: AbortSignal) =>

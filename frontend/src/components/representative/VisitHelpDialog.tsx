@@ -22,7 +22,7 @@ export function VisitHelpDialog({
   const delay = useWorkdayCommand(
     (input: ReportDelayInput, command, signal) =>
       workdayApi.reportDelay(input.visit, input.minutes, command, signal),
-    'О задержке сообщено.',
+    'Задержка зарегистрирована.',
   );
   const refusal = useWorkdayCommand(
     (input: RefuseVisitInput, command, signal) =>
@@ -48,7 +48,9 @@ export function VisitHelpDialog({
         }}
       >
         <p className="text-sm leading-relaxed text-muted">
-          Сообщение будет отправлено диспетчеру. Решение по назначению принимает сервер.
+          {kind === 'delay'
+            ? 'Диспетчер увидит задержку в истории рабочего дня.'
+            : 'После отказа продолжить эту встречу будет нельзя. Другие встречи останутся доступны.'}
         </p>
         {kind === 'delay' ? (
           <label className="grid gap-2 text-sm">
@@ -87,7 +89,7 @@ export function VisitHelpDialog({
           type="submit"
           className="w-full"
           variant={kind === 'refuse' ? 'danger' : 'primary'}
-          disabled={mutation.isPending}
+          disabled={mutation.isPending || (kind === 'refuse' && reason.trim().length < 3)}
         >
           {mutation.isPending ? 'Ожидаем подтверждение…' : 'Отправить'}
         </Button>

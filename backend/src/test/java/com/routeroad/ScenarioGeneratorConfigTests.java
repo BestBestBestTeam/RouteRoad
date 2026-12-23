@@ -42,7 +42,11 @@ class ScenarioGeneratorConfigTests {
                                 "n_offices",
                                 1,
                                 "speed_kmh",
-                                30.0));
+                                30.0,
+                                "point_source",
+                                "roads"));
+        assertThat(settings("{\"point_source\":\"random\"}").generatorConfig())
+                .containsEntry("point_source", "random");
         assertThat(settings.initialAlgorithm()).isEqualTo("greedy");
         assertThat(settings.maxOrders).isEqualTo(10000);
         assertThat(settings.maxCouriers).isEqualTo(1000);
@@ -88,6 +92,7 @@ class ScenarioGeneratorConfigTests {
                 "{\"n_couriers\":51}",
                 "{\"n_offices\":2}",
                 "{\"window_width\":\"wide\"}",
+                "{\"point_source\":\"other\"}",
                 "{\"speed_kmh\":0}",
                 "{\"speed_kmh\":121}",
                 "{\"speed_kmh\":\"30\"}",

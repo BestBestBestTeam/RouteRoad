@@ -12,6 +12,10 @@ from app.core.time_matrix import SupportsLatLon, TravelTimeMatrix
 # Секунда нарушения окна дороже секунды лишнего пути в WINDOW_PENALTY_K раз.
 WINDOW_PENALTY_K = 2.0
 
+# Неизменяемая остановка маршрута: сама остановка и её точка (офис или заявка)
+# — по ней считается дорога до следующей.
+FrozenStop = tuple[RouteStop, SupportsLatLon]
+
 # Город сценария — Новосибирск (UTC+7): тексты причин всегда показываем по +07.
 DISPLAY_TZ = timezone(timedelta(hours=7))
 
@@ -26,16 +30,27 @@ def build_stops(
     matrix: TravelTimeMatrix,
     start: datetime,
     shift_end: datetime,
+    frozen: Sequence[FrozenStop] = (),
 ) -> Optional[list[RouteStop]]:
     """Маршрут офис -> заявки, весь пересчитан от start.
-    None, если последняя встреча заканчивается после shift_end."""
-    stops = [RouteStop(
-        sequence=1, type=StopType.OFFICE, office_id=office.id,
-        arrival_eta=start, departure_eta=start, distance_from_prev_m=0,
-    )]
-    clock = start
-    previous: SupportsLatLon = office
-    for sequence, order in enumerate(orders, start=2):
+    None, если последняя встреча заканчивается после shift_end.
+
+    frozen — начало дня, которое не переставляем (офис и остановки посещённых
+    и начатых встреч): копируется дословно, а пересобирается только хвост.
+    Хвост стартует от последней неизменяемой остановки в
+    max(start, её отъезд); без frozen поведение прежнее."""
+    stops = [stop.model_copy() for stop, _ in frozen]
+    if stops:
+        clock = max(start, stops[-1].departure_eta)
+        previous: SupportsLatLon = frozen[-1][1]
+    else:
+        stops.append(RouteStop(
+            sequence=1, type=StopType.OFFICE, office_id=office.id,
+            arrival_eta=start, departure_eta=start, distance_from_prev_m=0,
+        ))
+        clock = start
+        previous = office
+    for sequence, order in enumerate(orders, start=len(stops) + 1):
         arrival = clock + timedelta(seconds=matrix.travel_time_s(previous, order))
         # Раннее прибытие = ожидание до window_from, не нарушение.
         meeting_start = max(arrival, order.window_from)

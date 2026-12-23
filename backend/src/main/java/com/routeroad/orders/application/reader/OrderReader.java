@@ -33,7 +33,11 @@ public interface OrderReader {
             UUID courierId, LocalDate date, boolean allowDispatcherActions, Instant modelNow);
 
     /** Ограничения для каждой заявки возвращаются при пакетном чтении расписания и при чтении карточки. */
-    record ActionContext(boolean orderRefused, boolean dayRefused, boolean awaitingDecision) {}
+    record ActionContext(
+            boolean orderRefused,
+            boolean dayRefused,
+            boolean awaitingDecision,
+            boolean blockedByPrevious) {}
 
     ActionContext actionContext(UUID orderId, UUID courierId, LocalDate date);
 }

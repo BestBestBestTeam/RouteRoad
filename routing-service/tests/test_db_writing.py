@@ -121,6 +121,22 @@ def _rebuild_solution(conn, plan_version: int) -> tuple[Solution, datetime]:
     return solution, run[1]
 
 
+def test_road_coordinates_follow_solution_route_ids(make_db, pg_server) -> None:
+    conn = make_db()
+    scenario_id = uuid4()
+    sc, request_id, token = _setup(conn, scenario_id)
+    snapshot = load_snapshot(conn, sc.date, NOW, "greedy", 30.0)
+    solution = _solve(snapshot)
+    lines = {r.id: [(82, 55), (82.123456, 55.03), (83, 55 + i)]
+             for i, r in enumerate(solution.routes)}
+    with pool_for(pg_server, conn) as pool:
+        write_plan(pool, _request(request_id), PlanHeaders(scenario_id, token),
+                   snapshot, solution, road_coordinates=lines)
+    stored = dict(conn.execute("select courier_id, road_coordinates from route"))
+    assert stored == {r.courier_id: [list(p) for p in lines[r.id]]
+                      for r in solution.routes}
+
+
 def test_write_then_read_back(make_db, pg_server) -> None:
     """Успешная запись; все правила Java на данных, прочитанных из БД."""
     conn = make_db()

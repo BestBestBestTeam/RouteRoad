@@ -67,7 +67,9 @@ public class CourierScheduleService {
                                                                                 item.context()
                                                                                         .dayRefused(),
                                                                                 item.context()
-                                                                                        .awaitingDecision())
+                                                                                        .awaitingDecision(),
+                                                                                item.context()
+                                                                                        .blockedByPrevious())
                                                                 : item.order().availableActions()))
                         .toList();
         var details = reader.details(courier, context.date(), views);

@@ -18,7 +18,7 @@ public interface CommandHandler {
         }
     }
 
-    Map<String, Object> resolve(LogicalCommand command, Clock clock);
+    Map<String, Object> resolve(LogicalCommand command, Clock clock, Actor actor);
 
     Object compute(CommandRecord command);
 

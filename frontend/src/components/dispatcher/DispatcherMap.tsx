@@ -9,6 +9,7 @@ interface DispatcherMapProps {
   visits: MapVisit[];
   representatives: MapRepresentative[];
   routes?: RoutePlan[];
+  routeColors: ReadonlyMap<string, string>;
   office?: Office | null;
   offices?: Office[];
   selectedRepresentativeId?: string;
@@ -23,6 +24,7 @@ export function DispatcherMap({
   visits,
   representatives,
   routes = [],
+  routeColors,
   office = null,
   offices,
   selectedRepresentativeId = 'all',
@@ -48,6 +50,7 @@ export function DispatcherMap({
       <WorkdayMap
         visits={visits}
         routes={routes}
+        routeColors={routeColors}
         office={office}
         offices={offices}
         selectedRepresentativeId={selectedRepresentativeId}
