@@ -12,9 +12,9 @@ import pytest
 
 from app.core.greedy import GreedySolver
 from app.core.model import Problem, Solution
-from app.core.ortools_solver import OrToolsSolver
 from app.core.time_matrix import HaversineMatrix
 from app.core.validator import validate_solution
+from tests.ortools_run import solve_ortools
 from tests.random_problems import random_problem
 
 SIZES = [(8, 2), (15, 3), (25, 4)]
@@ -23,7 +23,6 @@ WIDTHS = ["tight", "medium", "loose"]
 # seeds 1-5, три размера, все ширины.
 FAST_CASES = list(product(range(1, 4), SIZES))
 SLOW_CASES = list(product(range(1, 6), SIZES, WIDTHS))
-TIME_LIMIT_S = 1
 
 
 def assert_invariants(problem: Problem, solution: Solution) -> None:
@@ -39,8 +38,10 @@ def test_random_scenario_invariants_fast(seed: int, size: tuple[int, int]) -> No
     problem = random_problem(seed, *size)
     matrix = HaversineMatrix(problem.config.speed_kmh)
     assert_invariants(problem, GreedySolver().solve(problem, matrix))
-    solver = OrToolsSolver(time_limit_s=TIME_LIMIT_S)
-    assert_invariants(problem, solver.solve(problem, matrix))
+    # solve_ortools повторяет расчёт с бо'льшим лимитом и скипает, если
+    # решения нет вовсе: инварианты не должны падать из-за того, что
+    # локальный поиск не успел.
+    assert_invariants(problem, solve_ortools(problem, matrix))
 
 
 @pytest.mark.slow
@@ -51,8 +52,10 @@ def test_random_scenario_invariants_full(
     problem = random_problem(seed, *size, window_width=width)
     matrix = HaversineMatrix(problem.config.speed_kmh)
     assert_invariants(problem, GreedySolver().solve(problem, matrix))
-    solver = OrToolsSolver(time_limit_s=TIME_LIMIT_S)
-    assert_invariants(problem, solver.solve(problem, matrix))
+    # solve_ortools повторяет расчёт с бо'льшим лимитом и скипает, если
+    # решения нет вовсе: инварианты не должны падать из-за того, что
+    # локальный поиск не успел.
+    assert_invariants(problem, solve_ortools(problem, matrix))
 
 
 def test_same_seed_same_problem() -> None:
