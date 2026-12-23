@@ -62,6 +62,87 @@ python scripts/demo.py
 python scripts/scenario_stats.py
 ```
 
+## Бенчмарк
+
+Быстрый дымовой прогон (12 прогонов, минуты):
+
+```bash
+python -m benchmarks.run --quick
+```
+
+Полная сетка: размеры 10x3…100x10, ширины tight/medium/loose, наборы seed
+tuning (1-10) и eval (101-130), лимит OR-Tools 5 с и 3 повтора — это часы
+работы, поэтому параллельность `--jobs` (каждый процесс заново импортирует
+OR-Tools, часть времени — на прогрев):
+
+```bash
+python -m benchmarks.run --jobs 8
+```
+
+### Матрица и точки
+
+По умолчанию время и расстояния считает haversine (прямая), а точки заявок и
+офисов берутся из пула на дорогах. На OSRM матрица строится тем же
+`app.osrm.matrix`, что и в `POST /assign`, — один экземпляр на сценарий, он же
+уходит обоим алгоритмам, всем повторам OR-Tools и `validate_solution`:
+
+```bash
+docker compose --profile osrm up -d osrm
+python -m benchmarks.run --jobs 8 --matrix osrm \
+    --osrm-url http://localhost:5000
+```
+
+Один процесс держит в полёте не более одной таблицы OSRM (`OsrmClient` шлёт
+блоки 500x500 последовательно), поэтому при `--matrix osrm` число процессов
+обрезается до `--osrm-concurrency` (по умолчанию 4): больше одновременных
+запросов к одному OSRM не будет, даже если `--jobs` больше.
+`--point-source random` — прежние случайные координаты; прогоны на `roads` и
+`random` не смешиваются ни в `--resume`, ни в сводке.
+
+Режимы сравниваются между собой в одном `runs.csv` (второй запуск с
+`--resume`): тогда в сводке появляется блок «Влияние матрицы» — `assigned`,
+`distance_per_assigned_km`, `violated_windows` и `total_violation_s` для каждого
+алгоритма на одних и тех же сценариях, `Δ = osrm − haversine`. `matrix` и
+`point_source` — колонки CSV и части ключа прогона, поэтому файл до их появления
+продолжить нельзя.
+
+Диагностика одного прогона (мощность, разбор по представителям, опоздавшие
+остановки) — с теми же `--matrix`, `--osrm-url` и `--point-source`:
+
+```bash
+python scripts/inspect_run.py --size 100x10 --width tight --seed 7 \
+    --algo ortools --matrix osrm
+```
+
+Готовые строки дописываются в `benchmarks/results/runs.csv` по мере прогона;
+после обрыва запуск продолжается с того же места:
+
+```bash
+python -m benchmarks.run --jobs 8 --resume
+```
+
+Пересобрать сводку из готового CSV без прогонов:
+
+```bash
+python -m benchmarks.run --summary-only
+```
+
+Графики из готового `runs.csv` — только набор eval (matplotlib входит в
+dev-зависимости): четыре PNG в `benchmarks/results`, линия — среднее по seed,
+полоса — min–max по seed:
+
+```bash
+python -m benchmarks.plot
+```
+
+`--matrix` и `--point-source` выбирают срез прогонов (по умолчанию
+`haversine` и `roads`).
+
+Результаты: `runs.csv` (строка на прогон) и `summary.md` (средние по группам,
+влияние матрицы, победы по сценариям, честное сравнение расстояния, худшие
+сценарии). Папка `results` в git не попадает. При изменении формата сводки
+старый `runs.csv` не подходит — скрипт скажет «пересчитай прогон».
+
 ## Запуск сервера и Docker
 
 Сервер (`POST /generate-scenario`, `GET /health`), локально — из
@@ -408,6 +489,8 @@ app/callback.py        — POST /plans/ready на Java (повторы, режи
 app/api/
     main.py            — FastAPI: /generate-scenario, /health, формат ошибок
     assign.py          — POST /assign: расчёт, запись, callback
+benchmarks/
+    run.py             — бенчмарк: сетка прогонов, runs.csv, summary.md
 docs/
     e2e-check.md       — сквозная проверка Java + PostgreSQL + Python для команды
 Контракты (модель, таблицы, правила расчёта, коды причин, HTTP-ручки) лежат в
@@ -420,6 +503,8 @@ scripts/
     osrm_prepare.ps1   — то же для Windows PowerShell
     build_road_points.py — сборка пула точек на дорогах (нужен OSRM, один раз)
     osrm_coverage_check.py — покрытие вырезки OSRM точками генератора (отчёт числами)
+    inspect_run.py     — диагностика одного прогона бенчмарка (матрица и точки
+                         — те же флаги, что в benchmarks/run.py)
 tests/
     factories.py        — фабрики модели
     random_problems.py  — тонкая обёртка над app.generator.scenario
@@ -441,5 +526,7 @@ tests/
     test_osrm_client.py, test_osrm_matrix.py,
     test_osrm_solvers.py — OSRM: запрос и блоки, матрица, солверы (MockTransport)
     test_osrm_container.py — солверы на настоящем контейнере (маркер osrm)
+    test_benchmark.py     — мини-прогон бенчмарка, колонки matrix/point_source
+                            (прогон на osrm пропускается без живого OSRM)
 Dockerfile              — образ API-сервиса (python:3.12-slim, не от root)
 ```

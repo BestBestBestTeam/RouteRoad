@@ -27,6 +27,7 @@ dev = [
     "fastapi>=0.115",  # тесты импортируют app.api
     "psycopg[binary]>=3.2",  # db-тесты
     "psycopg_pool>=3.2",
+    "matplotlib>=3.8",  # графики бенчмарка (benchmarks/plot.py)
 ]
 
 [build-system]
