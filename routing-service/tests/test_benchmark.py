@@ -1,7 +1,7 @@
 """Мини-прогон бенчмарка: --jobs 2, CSV по строке на алгоритм, метрики
 согласованы с ядром, --resume не дублирует, --summary-only даёт ту же сводку,
-matrix/point_source — колонки и ключи группировки. Прогон на --matrix osrm
-пропускается, если OSRM не отвечает."""
+matrix/point_source — колонки и ключи группировки; графики — четыре PNG
+только по eval. Прогон на --matrix osrm пропускается, если OSRM не отвечает."""
 from __future__ import annotations
 
 import csv
@@ -16,6 +16,7 @@ from app.core.validator import validate_solution
 from app.generator.scenario import POINT_SOURCE_ROADS, generate_problem
 from app.osrm.client import OSRM_URL_ENV, OsrmUnavailable
 from app.osrm.matrix import MATRIX_HAVERSINE, MATRIX_OSRM
+from benchmarks.plot import PLOT_FILENAMES, plot_benchmark, select_eval_rows
 from benchmarks.run import (
     CSV_FIELDS, LOCAL_OSRM_URL, Config, Job, PLAN_DATE, build_jobs,
     effective_workers, group_jobs, probe_osrm, read_rows, run_benchmark,
@@ -195,3 +196,69 @@ def test_mini_benchmark_osrm_matrix_and_effect_block(
                    "violated_windows Δ", "total_violation_s Δ"):
         assert column in block
     assert f"| tuning | 10x3 | medium | {POINT_SOURCE_ROADS} |" in block
+
+
+def _plot_row(**overrides: object) -> dict[str, object]:
+    row: dict[str, object] = {field: 0 for field in CSV_FIELDS}
+    row.update({
+        "seed_set": "eval", "seed": 101, "n_orders": 10, "n_couriers": 3,
+        "window_width": "medium", "matrix": MATRIX_HAVERSINE,
+        "point_source": POINT_SOURCE_ROADS, "algorithm": "greedy",
+        "time_limit_s": 0.0, "repeat": 0,
+        "assigned_count": 8, "unassigned_count": 2,
+        "total_distance_m": 4000, "total_violation_s": 30,
+        "solve_time_ms": 5,
+    })
+    row.update(overrides)
+    return row
+
+
+def _write_rows(path: Path, rows: list[dict[str, object]]) -> None:
+    with open(path, "w", newline="", encoding="utf-8") as handle:
+        writer = csv.DictWriter(handle, fieldnames=CSV_FIELDS)
+        writer.writeheader()
+        writer.writerows(rows)
+
+
+def test_plot_writes_four_png_for_eval_only(tmp_path: Path) -> None:
+    """Графики строятся по eval и выбранной матрице; tuning и osrm не в них."""
+    rows: list[dict[str, object]] = []
+    for seed in (101, 102):
+        rows.append(_plot_row(seed=seed))
+        rows.append(_plot_row(seed=seed, algorithm="ortools",
+                              time_limit_s=5.0, solve_time_ms=1500 + seed,
+                              assigned_count=9, unassigned_count=1,
+                              total_distance_m=4500))
+        rows.append(_plot_row(seed=seed, window_width="tight",
+                              algorithm="ortools", time_limit_s=5.0,
+                              solve_time_ms=1600, total_violation_s=120))
+        rows.append(_plot_row(seed=seed, n_orders=30, n_couriers=5,
+                              assigned_count=20, unassigned_count=10,
+                              total_distance_m=20000))
+    rows.append(_plot_row(seed=1, seed_set="tuning"))
+    rows.append(_plot_row(seed=102, matrix=MATRIX_OSRM))
+    _write_rows(tmp_path / "runs.csv", rows)
+
+    selected = select_eval_rows(read_rows(tmp_path / "runs.csv"),
+                                MATRIX_HAVERSINE, POINT_SOURCE_ROADS)
+    assert len(selected) == 8
+    assert {r["seed_set"] for r in selected} == {"eval"}
+
+    written = plot_benchmark(tmp_path, log=lambda message: None)
+    assert sorted(p.name for p in written) == sorted(PLOT_FILENAMES)
+    for path in written:
+        assert path.exists()
+        assert path.read_bytes()[:8] == b"\x89PNG\r\n\x1a\n"
+
+
+def test_plot_requires_csv_and_eval_rows(tmp_path: Path) -> None:
+    with pytest.raises(SystemExit) as excinfo:
+        plot_benchmark(tmp_path, log=lambda message: None)
+    assert "не найден" in str(excinfo.value)
+
+    _write_rows(tmp_path / "runs.csv", [_plot_row(seed=1,
+                                                  seed_set="tuning")])
+    with pytest.raises(SystemExit) as excinfo:
+        plot_benchmark(tmp_path, log=lambda message: None)
+    message = str(excinfo.value)
+    assert "eval" in message and MATRIX_HAVERSINE in message

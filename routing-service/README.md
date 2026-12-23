@@ -127,6 +127,17 @@ python -m benchmarks.run --jobs 8 --resume
 python -m benchmarks.run --summary-only
 ```
 
+Графики из готового `runs.csv` — только набор eval (matplotlib входит в
+dev-зависимости): четыре PNG в `benchmarks/results`, линия — среднее по seed,
+полоса — min–max по seed:
+
+```bash
+python -m benchmarks.plot
+```
+
+`--matrix` и `--point-source` выбирают срез прогонов (по умолчанию
+`haversine` и `roads`).
+
 Результаты: `runs.csv` (строка на прогон) и `summary.md` (средние по группам,
 влияние матрицы, победы по сценариям, честное сравнение расстояния, худшие
 сценарии). Папка `results` в git не попадает. При изменении формата сводки
